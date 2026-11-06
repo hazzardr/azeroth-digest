@@ -1,15 +1,40 @@
 # Changelog
 
-## 1.0.0 (2025-12-31)
+Notable changes to azeroth-digest. The format follows
+[Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow
+[Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
 
-### Features
+### Added
 
-* add hello world discord commands ([20d1d73](https://github.com/hazzardr/azeroth-digest/commit/20d1d732d53b1218f2178bc411b8dea04616ccac))
-* add initial discord connection ([f1e6f59](https://github.com/hazzardr/azeroth-digest/commit/f1e6f598df983a447345a2239460164ae4b5ce4e))
-* scrape pricing data from TSM ([#2](https://github.com/hazzardr/azeroth-digest/issues/2)) ([eabf561](https://github.com/hazzardr/azeroth-digest/commit/eabf5617ab8968e636bc5c2259837eb0fdeeff43))
+- Auction prices are stored in SQLite (`AZDG_DB`, default `data/azdg.db`) as
+  hourly per-item aggregates: lowest and median unit buyout, units listed and
+  listing count. Migrations run on startup.
+- Random-suffix variants of an item ("of the Bear", "of the Eagle") are priced
+  separately.
+- Scrapes skip auction houses that haven't been republished, at the cost of
+  one `304` each, so running a scrape more often than hourly is cheap.
+- Releases publish `azeroth-digest_Linux_x86_64.tar.gz` and a checksums file
+  to Forgejo.
 
+### Changed
 
-### Bug Fixes
+- **Breaking:** auction prices come from the Battle.net API for WoW: Forever
+  instead of TradeSkillMaster. `pricing scrape` takes `--region`, `--ruleset`
+  and `--ah`, and reads `AZDG_BNET_CLIENT_ID` and `AZDG_BNET_CLIENT_SECRET`.
 
-* security workflow permissions ([82cba13](https://github.com/hazzardr/azeroth-digest/commit/82cba13f8116403f87e9b6fce4811f1fee66017e))
+### Removed
+
+- **Breaking:** TradeSkillMaster scraping, with `pricing scrape --token` and
+  `AZDG_TSM_TOKEN`.
+
+## [1.0.0] - 2026-01-10
+
+### Added
+
+- Discord connection with a `/ping` command.
+- Pricing data scraped from TradeSkillMaster.
+
+[Unreleased]: https://code.brihome.me/brian/azeroth-digest/compare/v1.0.0...HEAD
+[1.0.0]: https://code.brihome.me/brian/azeroth-digest/releases/tag/v1.0.0
