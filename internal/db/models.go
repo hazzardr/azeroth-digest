@@ -21,6 +21,7 @@ type Character struct {
 	RaceName      string
 	Faction       string
 	UpdatedAt     time.Time
+	ImageUrl      string
 }
 
 type CharacterProfession struct {
@@ -39,6 +40,13 @@ type CharacterRecipe struct {
 	ProfessionID int64
 	RecipeID     int64
 	Name         string
+}
+
+type DigestProfession struct {
+	DiscordUserID int64
+	Region        string
+	CharacterID   int64
+	ProfessionID  int64
 }
 
 type ItemPrice struct {

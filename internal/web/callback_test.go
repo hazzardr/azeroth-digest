@@ -39,7 +39,7 @@ func TestBattlenetCallback(t *testing.T) {
 		wantCalled bool
 		wantNotify bool
 	}{
-		{"success", "?state=s1&code=c1", nil, http.StatusOK, "are linked", true, true},
+		{"success", "?state=s1&code=c1", nil, http.StatusOK, "Account successfully linked!", true, true},
 		{"player cancelled", "?error=access_denied&state=s1", nil, http.StatusOK, "cancelled", false, false},
 		{"missing code", "?state=s1", nil, http.StatusBadRequest, "incomplete", false, false},
 		{"reused link", "?state=s1&code=c1", link.ErrUnknownState, http.StatusBadRequest, "already used", true, false},

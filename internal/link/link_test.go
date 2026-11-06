@@ -6,6 +6,7 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -22,6 +23,10 @@ type fakeBattlenet struct {
 	mu      sync.Mutex
 	profile string // account profile body; "" means 404
 	codes   []string
+	// tailoringSkill is Shuggie's Tailoring skill, so a test can level it between refreshes; 0 means 40.
+	tailoringSkill int
+	// professionsDown makes Shuggie's professions come back empty, like a profile the API stopped publishing.
+	professionsDown bool
 }
 
 const userToken = "user-token-123"
@@ -55,9 +60,29 @@ func (f *fakeBattlenet) handler(t *testing.T) http.Handler {
 		}
 		_, _ = w.Write([]byte(body))
 	})
+	const shuggieMedia = "GET /profile/wow/character/shuggie-nite/character-media"
+	mux.HandleFunc(shuggieMedia, func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte(`{"assets":[{"key":"avatar","value":"https://render.example/shuggie-avatar.jpg"},
+			{"key":"main-raw","value":"https://render.example/shuggie-main.png"}]}`))
+	})
+	// Davina has no render (404), so she falls back to the Priest icon.
+	mux.HandleFunc("GET /data/wow/media/playable-class/5", func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte(`{"assets":[{"key":"icon","value":"https://render.example/priest.jpg"}]}`))
+	})
 	mux.HandleFunc("GET /profile/wow/character/shuggie-nite/professions", func(w http.ResponseWriter, _ *http.Request) {
+		f.mu.Lock()
+		skill, down := f.tailoringSkill, f.professionsDown
+		f.mu.Unlock()
+		if down {
+			_, _ = w.Write([]byte(`{}`))
+			return
+		}
+		if skill == 0 {
+			skill = 40
+		}
 		_, _ = w.Write([]byte(`{
-			"primaries":[{"profession":{"name":"Tailoring","id":197},"tiers":[{"skill_points":40,"max_skill_points":75,
+			"primaries":[{"profession":{"name":"Tailoring","id":197},"tiers":[{"skill_points":` + strconv.Itoa(skill) +
+			`,"max_skill_points":75,
 				"tier":{"name":"Tailoring","id":2948},
 				"known_recipes":[{"name":"Brown Linen Vest","id":2386},{"name":"Linen Cloak","id":2387}]}]}],
 			"secondaries":[{"profession":{"name":"Cooking","id":185},"tiers":[{"skill_points":1,"max_skill_points":75,
@@ -205,14 +230,20 @@ func TestCompleteStoresCharactersAndProfessions(t *testing.T) {
 		t.Errorf("Shuggie = %+v", shuggie)
 	}
 	want := []link.Profession{
-		{Name: "Tailoring", Skill: 40, MaxSkill: 75},
-		{Name: "Cooking", Skill: 1, MaxSkill: 75, Secondary: true},
+		{ID: 197, Name: "Tailoring", Skill: 40, MaxSkill: 75},
+		{ID: 185, Name: "Cooking", Skill: 1, MaxSkill: 75, Secondary: true},
 	}
 	if len(shuggie.Professions) != 2 || shuggie.Professions[0] != want[0] || shuggie.Professions[1] != want[1] {
 		t.Errorf("Shuggie's professions = %+v, want %+v", shuggie.Professions, want)
 	}
 	if davina.Name != "Davina" || len(davina.Professions) != 0 {
 		t.Errorf("Davina (professions not published) = %+v, want linked with none", davina)
+	}
+	if shuggie.ImageURL != "https://render.example/shuggie-avatar.jpg" {
+		t.Errorf("Shuggie's image = %q, want the avatar render", shuggie.ImageURL)
+	}
+	if davina.ImageURL != "https://render.example/priest.jpg" {
+		t.Errorf("Davina's image = %q, want the Priest icon (no render)", davina.ImageURL)
 	}
 	if n := h.count(t, "character_recipes"); n != 3 {
 		t.Errorf("character_recipes = %d, want 3", n)
@@ -318,5 +349,147 @@ func TestUnlinkDeletesEverything(t *testing.T) {
 	}
 	if ok, err := h.linker.Unlink(t.Context(), 1001); err != nil || ok {
 		t.Errorf("second Unlink = %v, %v; want false", ok, err)
+	}
+}
+
+func (h *harness) characters(t *testing.T, discordUserID int64) []link.Character {
+	t.Helper()
+	chars, err := h.linker.Characters(t.Context(), discordUserID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return chars
+}
+
+// selected lists "Character: Profession" for every chosen profession.
+func selected(chars []link.Character) []string {
+	var out []string
+	for _, c := range chars {
+		for _, p := range c.Professions {
+			if p.Selected {
+				out = append(out, c.Name+": "+p.Name)
+			}
+		}
+	}
+	return out
+}
+
+const (
+	shuggieID = 5341202
+	davinaID  = 716333
+	tailoring = 197
+	cooking   = 185
+)
+
+func TestSaveChoicesSurvivesRelink(t *testing.T) {
+	h := newHarness(t)
+	if _, err := h.linker.Complete(t.Context(), h.start(t, 1001), "code-1"); err != nil {
+		t.Fatal(err)
+	}
+	if err := h.linker.SaveChoices(t.Context(), 1001, map[int64][]int{shuggieID: {tailoring}}); err != nil {
+		t.Fatal(err)
+	}
+	if got := selected(h.characters(t, 1001)); len(got) != 1 || got[0] != "Shuggie: Tailoring" {
+		t.Fatalf("selected = %v, want Shuggie: Tailoring", got)
+	}
+
+	// Saving a character again replaces its choices; an empty list clears them.
+	if err := h.linker.SaveChoices(t.Context(), 1001, map[int64][]int{shuggieID: {tailoring, cooking}}); err != nil {
+		t.Fatal(err)
+	}
+	if got := selected(h.characters(t, 1001)); len(got) != 2 {
+		t.Fatalf("selected = %v, want Tailoring and Cooking", got)
+	}
+
+	// Linking again rewrites the character rows but keeps the choices.
+	if _, err := h.linker.Complete(t.Context(), h.start(t, 1001), "code-2"); err != nil {
+		t.Fatal(err)
+	}
+	if got := selected(h.characters(t, 1001)); len(got) != 2 {
+		t.Errorf("after re-link, selected = %v, want both choices kept", got)
+	}
+
+	if err := h.linker.SaveChoices(t.Context(), 1001, map[int64][]int{shuggieID: {}}); err != nil {
+		t.Fatal(err)
+	}
+	if got := selected(h.characters(t, 1001)); len(got) != 0 {
+		t.Errorf("after clearing, selected = %v, want none", got)
+	}
+}
+
+func TestSaveChoicesIgnoresOtherPeoplesCharacters(t *testing.T) {
+	h := newHarness(t)
+	if _, err := h.linker.Complete(t.Context(), h.start(t, 1001), "code-1"); err != nil {
+		t.Fatal(err)
+	}
+	// User 2002 has no characters; a forged modal naming 1001's character stores nothing.
+	if err := h.linker.SaveChoices(t.Context(), 2002, map[int64][]int{shuggieID: {tailoring}}); err != nil {
+		t.Fatal(err)
+	}
+	// Nor can 1001 choose a profession their character doesn't have.
+	if err := h.linker.SaveChoices(t.Context(), 1001, map[int64][]int{davinaID: {tailoring}}); err != nil {
+		t.Fatal(err)
+	}
+	if n := h.count(t, "digest_professions"); n != 0 {
+		t.Errorf("digest_professions = %d, want 0", n)
+	}
+}
+
+func TestRelinkDropsChoicesForMissingCharacters(t *testing.T) {
+	h := newHarness(t)
+	if _, err := h.linker.Complete(t.Context(), h.start(t, 1001), "code-1"); err != nil {
+		t.Fatal(err)
+	}
+	if err := h.linker.SaveChoices(t.Context(), 1001, map[int64][]int{shuggieID: {tailoring}}); err != nil {
+		t.Fatal(err)
+	}
+	h.bnet.profile = profileWith("42", "davina-asaria") // Shuggie deleted in game
+	if _, err := h.linker.Complete(t.Context(), h.start(t, 1001), "code-2"); err != nil {
+		t.Fatal(err)
+	}
+	if n := h.count(t, "digest_professions"); n != 0 {
+		t.Errorf("digest_professions = %d after Shuggie left the account, want 0", n)
+	}
+}
+
+func TestRefreshSelectedUpdatesSkills(t *testing.T) {
+	h := newHarness(t)
+	if _, err := h.linker.Complete(t.Context(), h.start(t, 1001), "code-1"); err != nil {
+		t.Fatal(err)
+	}
+	if err := h.linker.SaveChoices(t.Context(), 1001, map[int64][]int{shuggieID: {tailoring}}); err != nil {
+		t.Fatal(err)
+	}
+
+	h.bnet.tailoringSkill = 61 // levelled up in game
+	if err := h.linker.RefreshSelected(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	shuggie := h.characters(t, 1001)[0]
+	if p := shuggie.Professions[0]; p.Name != "Tailoring" || p.Skill != 61 || !p.Selected {
+		t.Errorf("after refresh, Tailoring = %+v, want skill 61 and still selected", p)
+	}
+
+	// A blank professions response changes nothing, rather than wiping the character.
+	h.bnet.professionsDown = true
+	if err := h.linker.RefreshSelected(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if n := h.count(t, "character_professions"); n != 2 {
+		t.Errorf("character_professions = %d after a blank refresh, want 2 kept", n)
+	}
+}
+
+func TestRefreshSkipsUnselectedCharacters(t *testing.T) {
+	h := newHarness(t)
+	if _, err := h.linker.Complete(t.Context(), h.start(t, 1001), "code-1"); err != nil {
+		t.Fatal(err)
+	}
+	h.bnet.tailoringSkill = 61
+	if err := h.linker.RefreshSelected(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if p := h.characters(t, 1001)[0].Professions[0]; p.Skill != 40 {
+		t.Errorf("unselected character refreshed: Tailoring skill %d, want 40", p.Skill)
 	}
 }

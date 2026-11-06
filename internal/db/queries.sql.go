@@ -11,6 +11,22 @@ import (
 	"time"
 )
 
+const deleteCharacterProfessions = `-- name: DeleteCharacterProfessions :exec
+DELETE FROM character_professions
+WHERE region = ? AND character_id = ?
+`
+
+type DeleteCharacterProfessionsParams struct {
+	Region      string
+	CharacterID int64
+}
+
+// Cascades to recipes; the refresh stores the character's current professions fresh.
+func (q *Queries) DeleteCharacterProfessions(ctx context.Context, arg DeleteCharacterProfessionsParams) error {
+	_, err := q.db.ExecContext(ctx, deleteCharacterProfessions, arg.Region, arg.CharacterID)
+	return err
+}
+
 const deleteCharactersForUser = `-- name: DeleteCharactersForUser :exec
 DELETE FROM characters
 WHERE discord_user_id = ?
@@ -19,6 +35,22 @@ WHERE discord_user_id = ?
 // Cascades to professions and recipes; a re-link stores the account's current characters fresh.
 func (q *Queries) DeleteCharactersForUser(ctx context.Context, discordUserID int64) error {
 	_, err := q.db.ExecContext(ctx, deleteCharactersForUser, discordUserID)
+	return err
+}
+
+const deleteDigestProfessionsForCharacter = `-- name: DeleteDigestProfessionsForCharacter :exec
+DELETE FROM digest_professions
+WHERE discord_user_id = ? AND region = ? AND character_id = ?
+`
+
+type DeleteDigestProfessionsForCharacterParams struct {
+	DiscordUserID int64
+	Region        string
+	CharacterID   int64
+}
+
+func (q *Queries) DeleteDigestProfessionsForCharacter(ctx context.Context, arg DeleteDigestProfessionsForCharacterParams) error {
+	_, err := q.db.ExecContext(ctx, deleteDigestProfessionsForCharacter, arg.DiscordUserID, arg.Region, arg.CharacterID)
 	return err
 }
 
@@ -63,10 +95,30 @@ func (q *Queries) DeleteOtherLinksToAccount(ctx context.Context, arg DeleteOther
 	return err
 }
 
+const deleteStaleDigestProfessions = `-- name: DeleteStaleDigestProfessions :exec
+DELETE FROM digest_professions
+WHERE digest_professions.discord_user_id = ?
+  AND NOT EXISTS (
+      SELECT 1
+      FROM character_professions p
+      JOIN characters c ON c.region = p.region AND c.character_id = p.character_id
+      WHERE c.discord_user_id = digest_professions.discord_user_id
+        AND p.region = digest_professions.region
+        AND p.character_id = digest_professions.character_id
+        AND p.profession_id = digest_professions.profession_id
+  )
+`
+
+// Drops choices for characters or professions the user's account no longer has.
+func (q *Queries) DeleteStaleDigestProfessions(ctx context.Context, discordUserID int64) error {
+	_, err := q.db.ExecContext(ctx, deleteStaleDigestProfessions, discordUserID)
+	return err
+}
+
 const insertCharacter = `-- name: InsertCharacter :exec
 INSERT INTO characters (region, character_id, discord_user_id, slug, name, surname, level, class_name, race_name,
-                        faction, updated_at)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                        faction, image_url, updated_at)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 `
 
 type InsertCharacterParams struct {
@@ -80,6 +132,7 @@ type InsertCharacterParams struct {
 	ClassName     string
 	RaceName      string
 	Faction       string
+	ImageUrl      string
 	UpdatedAt     time.Time
 }
 
@@ -95,6 +148,7 @@ func (q *Queries) InsertCharacter(ctx context.Context, arg InsertCharacterParams
 		arg.ClassName,
 		arg.RaceName,
 		arg.Faction,
+		arg.ImageUrl,
 		arg.UpdatedAt,
 	)
 	return err
@@ -150,6 +204,36 @@ func (q *Queries) InsertCharacterRecipe(ctx context.Context, arg InsertCharacter
 		arg.ProfessionID,
 		arg.RecipeID,
 		arg.Name,
+	)
+	return err
+}
+
+const insertDigestProfession = `-- name: InsertDigestProfession :exec
+INSERT INTO digest_professions (discord_user_id, region, character_id, profession_id)
+SELECT c.discord_user_id, p.region, p.character_id, p.profession_id
+FROM character_professions p
+JOIN characters c ON c.region = p.region AND c.character_id = p.character_id
+WHERE c.discord_user_id = ?1
+  AND p.region = ?2
+  AND p.character_id = ?3
+  AND p.profession_id = ?4
+ON CONFLICT DO NOTHING
+`
+
+type InsertDigestProfessionParams struct {
+	DiscordUserID int64
+	Region        string
+	CharacterID   int64
+	ProfessionID  int64
+}
+
+// Only stores a profession the user's own character has, so a forged modal can't select anyone else's.
+func (q *Queries) InsertDigestProfession(ctx context.Context, arg InsertDigestProfessionParams) error {
+	_, err := q.db.ExecContext(ctx, insertDigestProfession,
+		arg.DiscordUserID,
+		arg.Region,
+		arg.CharacterID,
+		arg.ProfessionID,
 	)
 	return err
 }
@@ -374,7 +458,7 @@ func (q *Queries) ListCharacterProfessions(ctx context.Context, discordUserID in
 }
 
 const listCharacters = `-- name: ListCharacters :many
-SELECT region, character_id, slug, name, surname, level, class_name, race_name, faction, updated_at
+SELECT region, character_id, slug, name, surname, level, class_name, race_name, faction, image_url, updated_at
 FROM characters
 WHERE discord_user_id = ?
 ORDER BY level DESC, name, surname
@@ -390,6 +474,7 @@ type ListCharactersRow struct {
 	ClassName   string
 	RaceName    string
 	Faction     string
+	ImageUrl    string
 	UpdatedAt   time.Time
 }
 
@@ -412,8 +497,81 @@ func (q *Queries) ListCharacters(ctx context.Context, discordUserID int64) ([]Li
 			&i.ClassName,
 			&i.RaceName,
 			&i.Faction,
+			&i.ImageUrl,
 			&i.UpdatedAt,
 		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listDigestProfessions = `-- name: ListDigestProfessions :many
+SELECT character_id, profession_id
+FROM digest_professions
+WHERE discord_user_id = ?
+`
+
+type ListDigestProfessionsRow struct {
+	CharacterID  int64
+	ProfessionID int64
+}
+
+func (q *Queries) ListDigestProfessions(ctx context.Context, discordUserID int64) ([]ListDigestProfessionsRow, error) {
+	rows, err := q.db.QueryContext(ctx, listDigestProfessions, discordUserID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListDigestProfessionsRow
+	for rows.Next() {
+		var i ListDigestProfessionsRow
+		if err := rows.Scan(&i.CharacterID, &i.ProfessionID); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listSelectedCharacters = `-- name: ListSelectedCharacters :many
+SELECT DISTINCT c.region, c.character_id, c.slug
+FROM characters c
+JOIN digest_professions d ON d.region = c.region AND d.character_id = c.character_id
+WHERE c.region = ?
+ORDER BY c.character_id
+`
+
+type ListSelectedCharactersRow struct {
+	Region      string
+	CharacterID int64
+	Slug        string
+}
+
+// Characters with at least one profession in someone's digest, for the hourly refresh.
+func (q *Queries) ListSelectedCharacters(ctx context.Context, region string) ([]ListSelectedCharactersRow, error) {
+	rows, err := q.db.QueryContext(ctx, listSelectedCharacters, region)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListSelectedCharactersRow
+	for rows.Next() {
+		var i ListSelectedCharactersRow
+		if err := rows.Scan(&i.Region, &i.CharacterID, &i.Slug); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -444,6 +602,23 @@ func (q *Queries) TakeLinkState(ctx context.Context, stateHash []byte) (TakeLink
 	var i TakeLinkStateRow
 	err := row.Scan(&i.DiscordUserID, &i.ExpiresAt)
 	return i, err
+}
+
+const touchCharacter = `-- name: TouchCharacter :exec
+UPDATE characters
+SET updated_at = ?
+WHERE region = ? AND character_id = ?
+`
+
+type TouchCharacterParams struct {
+	UpdatedAt   time.Time
+	Region      string
+	CharacterID int64
+}
+
+func (q *Queries) TouchCharacter(ctx context.Context, arg TouchCharacterParams) error {
+	_, err := q.db.ExecContext(ctx, touchCharacter, arg.UpdatedAt, arg.Region, arg.CharacterID)
+	return err
 }
 
 const upsertLinkedAccount = `-- name: UpsertLinkedAccount :exec

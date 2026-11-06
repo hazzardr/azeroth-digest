@@ -16,6 +16,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"sync"
 	"time"
 
 	"golang.org/x/oauth2"
@@ -50,22 +51,31 @@ type Linker struct {
 	HTTP *http.Client
 	// Now is the clock; nil means time.Now.
 	Now func() time.Time
+
+	classIconsMu sync.Mutex
+	classIcons   map[int]string // class ID -> icon URL; static data, so cached for the process
 }
 
 // Character is a linked character with its professions.
 type Character struct {
+	ID            int64
 	Name, Surname string
 	Level         int
 	Class, Race   string
 	Faction       string
-	Professions   []Profession
+	// ImageURL is the character's portrait, or its class icon; "" if neither could be read.
+	ImageURL    string
+	Professions []Profession
 }
 
 // Profession is one profession a character has learned.
 type Profession struct {
+	ID              int
 	Name            string
 	Skill, MaxSkill int
 	Secondary       bool
+	// Selected means the user wants this profession in their digest.
+	Selected bool
 }
 
 // Linked is the result of a completed link.
@@ -167,8 +177,9 @@ func (l *Linker) fetchCharacter(ctx context.Context, ac blizzard.AccountCharacte
 	}
 	sc := storedCharacter{
 		Character: Character{
-			Name: ac.Name, Surname: ac.Surname, Level: ac.Level,
+			ID: ac.ID, Name: ac.Name, Surname: ac.Surname, Level: ac.Level,
 			Class: ac.PlayableClass.Name, Race: ac.PlayableRace.Name, Faction: ac.Faction.Name,
+			ImageURL: l.characterImage(ctx, slug, ac.PlayableClass.ID),
 		},
 		id:   ac.ID,
 		slug: slug,
@@ -190,7 +201,7 @@ func (l *Linker) fetchCharacter(ctx context.Context, ac blizzard.AccountCharacte
 }
 
 func toProfession(p blizzard.ProfessionProgress, secondary bool) Profession {
-	prof := Profession{Name: p.Profession.Name, Secondary: secondary}
+	prof := Profession{ID: p.Profession.ID, Name: p.Profession.Name, Secondary: secondary}
 	if len(p.Tiers) > 0 { // Classic-era professions have one tier
 		prof.Skill, prof.MaxSkill = p.Tiers[0].SkillPoints, p.Tiers[0].MaxSkillPoints
 	}
@@ -226,6 +237,10 @@ func (l *Linker) store(ctx context.Context, discordUserID, accountID int64, char
 			return fmt.Errorf("store character %s: %w", c.slug, err)
 		}
 	}
+	// Digest choices outlive the character rows; drop the ones whose character or profession is gone.
+	if err := q.DeleteStaleDigestProfessions(ctx, discordUserID); err != nil {
+		return fmt.Errorf("drop stale digest choices: %w", err)
+	}
 	if err := tx.Commit(); err != nil {
 		return fmt.Errorf("commit: %w", err)
 	}
@@ -238,10 +253,17 @@ func storeCharacter(ctx context.Context, q *db.Queries, region string, discordUs
 	if err := q.InsertCharacter(ctx, db.InsertCharacterParams{
 		Region: region, CharacterID: c.id, DiscordUserID: discordUserID, Slug: c.slug,
 		Name: c.Name, Surname: c.Surname, Level: int64(c.Level),
-		ClassName: c.Class, RaceName: c.Race, Faction: c.Faction, UpdatedAt: now,
+		ClassName: c.Class, RaceName: c.Race, Faction: c.Faction, ImageUrl: c.ImageURL, UpdatedAt: now,
 	}); err != nil {
 		return err
 	}
+	return storeProfessions(ctx, q, region, c.id, c.professions)
+}
+
+// storeProfessions inserts a character's professions and known recipes.
+func storeProfessions(ctx context.Context, q *db.Queries, region string, characterID int64,
+	profs blizzard.CharacterProfessions,
+) error {
 	insert := func(p blizzard.ProfessionProgress, secondary bool) error {
 		prof := toProfession(p, secondary)
 		var sec int64
@@ -249,7 +271,7 @@ func storeCharacter(ctx context.Context, q *db.Queries, region string, discordUs
 			sec = 1
 		}
 		if err := q.InsertCharacterProfession(ctx, db.InsertCharacterProfessionParams{
-			Region: region, CharacterID: c.id, ProfessionID: int64(p.Profession.ID), Name: prof.Name,
+			Region: region, CharacterID: characterID, ProfessionID: int64(p.Profession.ID), Name: prof.Name,
 			Secondary: sec, SkillPoints: int64(prof.Skill), MaxSkillPoints: int64(prof.MaxSkill),
 		}); err != nil {
 			return fmt.Errorf("profession %d: %w", p.Profession.ID, err)
@@ -257,7 +279,7 @@ func storeCharacter(ctx context.Context, q *db.Queries, region string, discordUs
 		for _, tier := range p.Tiers {
 			for _, r := range tier.KnownRecipes {
 				if err := q.InsertCharacterRecipe(ctx, db.InsertCharacterRecipeParams{
-					Region: region, CharacterID: c.id, ProfessionID: int64(p.Profession.ID),
+					Region: region, CharacterID: characterID, ProfessionID: int64(p.Profession.ID),
 					RecipeID: int64(r.ID), Name: r.Name,
 				}); err != nil {
 					return fmt.Errorf("recipe %d: %w", r.ID, err)
@@ -266,17 +288,48 @@ func storeCharacter(ctx context.Context, q *db.Queries, region string, discordUs
 		}
 		return nil
 	}
-	for _, p := range c.professions.Primaries {
+	for _, p := range profs.Primaries {
 		if err := insert(p, false); err != nil {
 			return err
 		}
 	}
-	for _, p := range c.professions.Secondaries {
+	for _, p := range profs.Secondaries {
 		if err := insert(p, true); err != nil {
 			return err
 		}
 	}
 	return nil
+}
+
+// characterImage is the character's portrait, falling back to its class icon. Images are decoration, so a
+// failure is logged and gives "".
+func (l *Linker) characterImage(ctx context.Context, slug string, classID int) string {
+	avatar, err := l.App.CharacterAvatar(ctx, slug)
+	if err != nil {
+		slog.WarnContext(ctx, "read character portrait", slog.String("character", slug), slog.Any("err", err))
+	}
+	if avatar != "" {
+		return avatar
+	}
+	return l.classIcon(ctx, classID)
+}
+
+func (l *Linker) classIcon(ctx context.Context, classID int) string {
+	l.classIconsMu.Lock()
+	defer l.classIconsMu.Unlock()
+	if icon, ok := l.classIcons[classID]; ok {
+		return icon
+	}
+	icon, err := l.App.ClassIcon(ctx, classID)
+	if err != nil {
+		slog.WarnContext(ctx, "read class icon", slog.Int("class", classID), slog.Any("err", err))
+		return "" // not cached: try again next time
+	}
+	if l.classIcons == nil {
+		l.classIcons = map[int]string{}
+	}
+	l.classIcons[classID] = icon
+	return icon
 }
 
 // Unlink deletes the Discord user's link and characters. It reports whether there was a link.
@@ -286,34 +339,6 @@ func (l *Linker) Unlink(ctx context.Context, discordUserID int64) (bool, error) 
 		return false, fmt.Errorf("delete linked account: %w", err)
 	}
 	return n > 0, nil
-}
-
-// Characters lists the Discord user's linked characters, highest level first.
-func (l *Linker) Characters(ctx context.Context, discordUserID int64) ([]Character, error) {
-	q := db.New(l.DB)
-	rows, err := q.ListCharacters(ctx, discordUserID)
-	if err != nil {
-		return nil, fmt.Errorf("list characters: %w", err)
-	}
-	profRows, err := q.ListCharacterProfessions(ctx, discordUserID)
-	if err != nil {
-		return nil, fmt.Errorf("list professions: %w", err)
-	}
-	profs := map[int64][]Profession{}
-	for _, p := range profRows {
-		profs[p.CharacterID] = append(profs[p.CharacterID], Profession{
-			Name: p.Name, Skill: int(p.SkillPoints), MaxSkill: int(p.MaxSkillPoints), Secondary: p.Secondary == 1,
-		})
-	}
-	chars := make([]Character, 0, len(rows))
-	for _, r := range rows {
-		chars = append(chars, Character{
-			Name: r.Name, Surname: r.Surname, Level: int(r.Level),
-			Class: r.ClassName, Race: r.RaceName, Faction: r.Faction,
-			Professions: profs[r.CharacterID],
-		})
-	}
-	return chars, nil
 }
 
 func hashState(state string) []byte {

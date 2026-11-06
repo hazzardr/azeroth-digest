@@ -12,7 +12,12 @@ Notable changes to azeroth-digest. The format follows
   Forever characters with their professions and known recipes. The login
   button works once, for 10 minutes, and only for the person who ran `/link`.
   No Battle.net token is stored. The bot DMs a summary when it's done.
-- `/characters` lists your linked characters and professions.
+- After `/link`, the bot DMs a card of your characters, with portraits and
+  skills, and a **Choose professions** button that opens a checklist of each
+  character's professions for your digest. Your choices survive re-linking.
+- `/characters` shows the same card, to change your choices later.
+- The hourly scrape also refreshes the professions and recipes of every
+  character with a profession in someone's digest.
 - `/unlink` deletes your link, characters and professions.
 - `serve` logs one line per HTTP request: method, path and status, never the
   query.

@@ -48,12 +48,16 @@ var (
 type Bot struct {
 	client   *bot.Client
 	commands []SlashCommand
+	deps     *Deps
 }
 
 // NewBot builds the bot. deps may be nil when only syncing commands.
 func NewBot(discordToken string, deps *Deps) (*Bot, error) {
-	b := &Bot{commands: commandList(deps)}
+	b := &Bot{commands: commandList(deps), deps: deps}
 	r := initializeEventListeners(b.commands)
+	if deps != nil {
+		registerDigestHandlers(r, deps)
+	}
 
 	client, err := disgo.New(discordToken,
 		bot.WithGatewayConfigOpts(

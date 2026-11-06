@@ -69,8 +69,8 @@ WHERE discord_user_id = ?;
 
 -- name: InsertCharacter :exec
 INSERT INTO characters (region, character_id, discord_user_id, slug, name, surname, level, class_name, race_name,
-                        faction, updated_at)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+                        faction, image_url, updated_at)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
 
 -- name: InsertCharacterProfession :exec
 INSERT INTO character_professions (region, character_id, profession_id, name, secondary, skill_points,
@@ -88,7 +88,7 @@ DELETE FROM linked_accounts
 WHERE discord_user_id = ?;
 
 -- name: ListCharacters :many
-SELECT region, character_id, slug, name, surname, level, class_name, race_name, faction, updated_at
+SELECT region, character_id, slug, name, surname, level, class_name, race_name, faction, image_url, updated_at
 FROM characters
 WHERE discord_user_id = ?
 ORDER BY level DESC, name, surname;
@@ -99,3 +99,56 @@ FROM character_professions p
 JOIN characters c ON c.region = p.region AND c.character_id = p.character_id
 WHERE c.discord_user_id = ?
 ORDER BY p.character_id, p.secondary, p.name;
+
+-- name: ListDigestProfessions :many
+SELECT character_id, profession_id
+FROM digest_professions
+WHERE discord_user_id = ?;
+
+-- name: DeleteDigestProfessionsForCharacter :exec
+DELETE FROM digest_professions
+WHERE discord_user_id = ? AND region = ? AND character_id = ?;
+
+-- name: InsertDigestProfession :exec
+-- Only stores a profession the user's own character has, so a forged modal can't select anyone else's.
+INSERT INTO digest_professions (discord_user_id, region, character_id, profession_id)
+SELECT c.discord_user_id, p.region, p.character_id, p.profession_id
+FROM character_professions p
+JOIN characters c ON c.region = p.region AND c.character_id = p.character_id
+WHERE c.discord_user_id = sqlc.arg(discord_user_id)
+  AND p.region = sqlc.arg(region)
+  AND p.character_id = sqlc.arg(character_id)
+  AND p.profession_id = sqlc.arg(profession_id)
+ON CONFLICT DO NOTHING;
+
+-- name: DeleteStaleDigestProfessions :exec
+-- Drops choices for characters or professions the user's account no longer has.
+DELETE FROM digest_professions
+WHERE digest_professions.discord_user_id = ?
+  AND NOT EXISTS (
+      SELECT 1
+      FROM character_professions p
+      JOIN characters c ON c.region = p.region AND c.character_id = p.character_id
+      WHERE c.discord_user_id = digest_professions.discord_user_id
+        AND p.region = digest_professions.region
+        AND p.character_id = digest_professions.character_id
+        AND p.profession_id = digest_professions.profession_id
+  );
+
+-- name: ListSelectedCharacters :many
+-- Characters with at least one profession in someone's digest, for the hourly refresh.
+SELECT DISTINCT c.region, c.character_id, c.slug
+FROM characters c
+JOIN digest_professions d ON d.region = c.region AND d.character_id = c.character_id
+WHERE c.region = ?
+ORDER BY c.character_id;
+
+-- name: DeleteCharacterProfessions :exec
+-- Cascades to recipes; the refresh stores the character's current professions fresh.
+DELETE FROM character_professions
+WHERE region = ? AND character_id = ?;
+
+-- name: TouchCharacter :exec
+UPDATE characters
+SET updated_at = ?
+WHERE region = ? AND character_id = ?;

@@ -2,12 +2,9 @@ package discord
 
 import (
 	"slices"
-	"strings"
 	"testing"
 
 	"github.com/disgoorg/disgo/discord"
-
-	"azeroth-digest/internal/link"
 )
 
 // Every command must be installable to a user account and usable only in the bot's DM. A command without these
@@ -25,22 +22,5 @@ func TestCommandsAreDMOnly(t *testing.T) {
 		if !slices.Equal(slash.Contexts, botDMOnly) {
 			t.Errorf("%s: contexts %v, want bot DM only", cmd.Path, slash.Contexts)
 		}
-	}
-}
-
-func TestFormatCharactersFitsInOneMessage(t *testing.T) {
-	chars := make([]link.Character, 200)
-	for i := range chars {
-		chars[i] = link.Character{
-			Name: "Shuggie", Surname: "Nite", Level: 15, Faction: "Horde", Race: "Orc", Class: "Mage",
-			Professions: []link.Profession{{Name: "Tailoring", Skill: 40, MaxSkill: 75}},
-		}
-	}
-	got := formatCharacters(chars)
-	if len(got) > maxMessage || !strings.Contains(got, "more") {
-		t.Errorf("200 characters: %d bytes, want at most %d ending in a count of the rest", len(got), maxMessage)
-	}
-	if one := formatCharacters(chars[:1]); one != "**Shuggie Nite**: level 15 Horde Orc Mage\n-# Tailoring 40/75" {
-		t.Errorf("one character = %q", one)
 	}
 }

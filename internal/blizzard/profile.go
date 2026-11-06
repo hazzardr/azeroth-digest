@@ -135,3 +135,45 @@ func (c *Client) CharacterProfessions(ctx context.Context, slug string) (Charact
 	}
 	return p, err
 }
+
+// media is the API's list of rendered images for a character or game object.
+type media struct {
+	Assets []struct {
+		Key   string `json:"key"`
+		Value string `json:"value"`
+	} `json:"assets"`
+}
+
+func (m media) asset(key string) string {
+	for _, a := range m.Assets {
+		if a.Key == key {
+			return a.Value
+		}
+	}
+	return ""
+}
+
+// CharacterAvatar is the URL of the character's small portrait render, or "" if Blizzard hasn't rendered one
+// (404).
+func (c *Client) CharacterAvatar(ctx context.Context, slug string) (string, error) {
+	var m media
+	_, err := c.get(ctx, "/profile/wow/character/"+url.PathEscape(slug)+"/character-media",
+		c.region.ProfileNamespace(), time.Time{}, &m)
+	if se := (*StatusError)(nil); errors.As(err, &se) && se.StatusCode == http.StatusNotFound {
+		return "", nil
+	}
+	if err != nil {
+		return "", err
+	}
+	return m.asset("avatar"), nil
+}
+
+// ClassIcon is the URL of a playable class's icon.
+func (c *Client) ClassIcon(ctx context.Context, classID int) (string, error) {
+	var m media
+	if _, err := c.get(ctx, fmt.Sprintf("/data/wow/media/playable-class/%d", classID),
+		c.region.StaticNamespace(), time.Time{}, &m); err != nil {
+		return "", err
+	}
+	return m.asset("icon"), nil
+}
