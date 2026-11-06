@@ -26,6 +26,7 @@ Notable changes to azeroth-digest. The format follows
   characters with no professions yet, so they become choosable without
   linking again once Blizzard publishes them.
 - Only characters with a profession can go in your digest.
+- The web pages use the bot's Discord profile picture as their favicon.
 - `/unlink` deletes your link, characters and professions.
 - `serve` logs one line per HTTP request: method, path and status, never the
   query.

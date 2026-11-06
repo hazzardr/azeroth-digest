@@ -75,6 +75,9 @@ type Linker interface {
 func (s *Server) Routes() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /{$}", s.landing)
+	mux.HandleFunc("GET /favicon.ico", serveIcon("favicon.png"))
+	mux.HandleFunc("GET /favicon.png", serveIcon("favicon.png"))
+	mux.HandleFunc("GET /apple-touch-icon.png", serveIcon("apple-touch-icon.png"))
 	mux.HandleFunc("GET /healthz", healthz(s.Checks))
 	mux.HandleFunc("GET "+CallbackPath, s.battlenetCallback)
 	return requestLog(mux)

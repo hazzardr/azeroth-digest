@@ -36,3 +36,20 @@ func TestLanding(t *testing.T) {
 		t.Error("GET /nope should 404, not serve the landing page")
 	}
 }
+
+func TestIcons(t *testing.T) {
+	routes := (&web.Server{}).Routes()
+	for _, path := range []string{"/favicon.ico", "/favicon.png", "/apple-touch-icon.png"} {
+		rr := httptest.NewRecorder()
+		routes.ServeHTTP(rr, httptest.NewRequestWithContext(t.Context(), http.MethodGet, path, nil))
+		if rr.Code != http.StatusOK || rr.Header().Get("Content-Type") != "image/png" ||
+			!strings.HasPrefix(rr.Body.String(), "\x89PNG") {
+			t.Errorf("GET %s = %d %s, want a PNG", path, rr.Code, rr.Header().Get("Content-Type"))
+		}
+	}
+	rr := httptest.NewRecorder()
+	routes.ServeHTTP(rr, httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/", nil))
+	if !strings.Contains(rr.Body.String(), `<link rel="icon" type="image/png" sizes="64x64" href="/favicon.png">`) {
+		t.Error("landing page doesn't link the favicon")
+	}
+}

@@ -124,7 +124,7 @@ func TestLinkedPageShowsCharacters(t *testing.T) {
 				t.Error("page loads an image from outside Blizzard's render host")
 			}
 			if csp := rr.Header().Get("Content-Security-Policy"); !strings.Contains(csp,
-				"img-src https://render.worldofwarcraft.com;") {
+				"img-src 'self' https://render.worldofwarcraft.com;") {
 				t.Errorf("CSP %q should allow only Blizzard's render host for images", csp)
 			}
 		})
