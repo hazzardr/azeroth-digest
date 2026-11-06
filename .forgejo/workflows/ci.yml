@@ -1,0 +1,59 @@
+name: CI
+
+# The one full check run, on the PR. release.yml checks this run's status on
+# the tagged commit instead of testing again, so tag only commits from main
+# that passed CI on their PR. (Same model as brian/racket.)
+on:
+    pull_request:
+        branches:
+            - main
+    workflow_dispatch:
+
+jobs:
+    check:
+        name: Check
+        runs-on: docker
+        # Built on devops (brian/hosted, roles/forgejo/files/go-ci-image): node
+        # for the JS actions plus Go, so there's no setup-go download. Keep its
+        # Go minor in step with go.mod.
+        container:
+            image: localhost/brihome-go-ci:1.27
+        steps:
+            - name: Checkout
+              uses: https://github.com/actions/checkout@v4
+
+            # Module and build caches, at the image's paths. The key changes
+            # only with go.sum, so code changes rebuild just this repo's
+            # packages.
+            - name: Cache Go modules and build output
+              uses: https://github.com/actions/cache@v4
+              with:
+                  path: |
+                      /go/pkg/mod
+                      /root/.cache/go-build
+                  key: go-1.27-${{ hashFiles('go.sum') }}
+                  restore-keys: go-1.27-
+
+            - name: Build and test
+              run: |
+                  go mod download
+                  go mod tidy -diff
+                  go build ./...
+                  go vet ./...
+                  go test -race ./...
+
+            - name: Check GoReleaser config
+              uses: https://github.com/goreleaser/goreleaser-action@v7
+              with:
+                  # Keep in step with release.yml.
+                  version: "v2.6.1"
+                  args: check
+
+            - name: Run golangci-lint
+              uses: https://github.com/golangci/golangci-lint-action@v7
+              with:
+                  version: v2.15.0
+                  install-mode: binary
+
+            - name: Run govulncheck
+              run: go run golang.org/x/vuln/cmd/govulncheck@latest ./...
