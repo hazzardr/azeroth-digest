@@ -1,0 +1,42 @@
+[tools]
+go = "1.27.3"
+golangci-lint = "2.15.0"
+lefthook = "2.1.16"
+# Keep in step with the GoReleaser version in .forgejo/workflows/ci.yml and release.yml.
+goreleaser = "2.6.1"
+
+[env]
+# Local settings (Discord and Battle.net credentials); see .env.example.
+_.file = ".env"
+
+[tasks.bot]
+description = "Run the Discord bot"
+run = "go run . bot serve"
+
+[tasks.sync]
+description = "Sync slash commands with Discord (needed after adding a command)"
+run = "go run . bot sync"
+
+[tasks.scrape]
+description = "Snapshot auction houses from the Battle.net API"
+run = "go run . pricing scrape"
+
+[tasks.build]
+description = "Build the local binary"
+run = "go build -ldflags='-s' -o=./bin/azeroth-digest ."
+
+[tasks.clean]
+description = "Delete build output"
+run = "rm -rf bin dist"
+
+[tasks.lint]
+description = "Run golangci-lint"
+run = "golangci-lint run"
+
+[tasks.test]
+description = "Run tests"
+run = "go test -race -v ./..."
+
+[tasks.fmt]
+description = "Format the project"
+run = "golangci-lint fmt"
