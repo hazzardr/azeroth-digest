@@ -50,9 +50,10 @@ func (s *ScrapeCommand) Run() error {
 				slog.String("region", s.Region),
 				slog.Int("ruleset", rulesetID),
 				slog.Int("ah", r.AuctionHouse),
+				slog.Int("stored", r.Stored),
+				slog.Int("not_modified", r.NotModified),
 				slog.Int("listings", r.Listings),
 				slog.Int("items", r.Items),
-				slog.Bool("unchanged", r.Stored == 0),
 			)
 		}
 		if err != nil {

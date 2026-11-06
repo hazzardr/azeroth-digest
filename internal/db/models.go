@@ -12,6 +12,7 @@ import (
 type ItemPrice struct {
 	SnapshotID       int64
 	ItemID           int64
+	BonusLists       string
 	MinUnitBuyout    sql.NullInt64
 	MedianUnitBuyout sql.NullInt64
 	Quantity         int64

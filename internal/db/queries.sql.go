@@ -12,13 +12,14 @@ import (
 )
 
 const insertItemPrice = `-- name: InsertItemPrice :exec
-INSERT INTO item_prices (snapshot_id, item_id, min_unit_buyout, median_unit_buyout, quantity, auctions)
-VALUES (?, ?, ?, ?, ?, ?)
+INSERT INTO item_prices (snapshot_id, item_id, bonus_lists, min_unit_buyout, median_unit_buyout, quantity, auctions)
+VALUES (?, ?, ?, ?, ?, ?, ?)
 `
 
 type InsertItemPriceParams struct {
 	SnapshotID       int64
 	ItemID           int64
+	BonusLists       string
 	MinUnitBuyout    sql.NullInt64
 	MedianUnitBuyout sql.NullInt64
 	Quantity         int64
@@ -29,6 +30,7 @@ func (q *Queries) InsertItemPrice(ctx context.Context, arg InsertItemPriceParams
 	_, err := q.db.ExecContext(ctx, insertItemPrice,
 		arg.SnapshotID,
 		arg.ItemID,
+		arg.BonusLists,
 		arg.MinUnitBuyout,
 		arg.MedianUnitBuyout,
 		arg.Quantity,
@@ -71,7 +73,7 @@ func (q *Queries) InsertSnapshot(ctx context.Context, arg InsertSnapshotParams) 
 }
 
 const latestItemPrices = `-- name: LatestItemPrices :many
-SELECT s.auction_house_id, s.kind, s.last_modified, p.min_unit_buyout, p.median_unit_buyout, p.quantity, p.auctions
+SELECT s.auction_house_id, s.kind, s.last_modified, p.bonus_lists, p.min_unit_buyout, p.median_unit_buyout, p.quantity, p.auctions
 FROM item_prices p
 JOIN snapshots s ON s.id = p.snapshot_id
 WHERE p.item_id = ?1
@@ -84,7 +86,7 @@ WHERE p.item_id = ?1
         AND s2.auction_house_id = s.auction_house_id
         AND s2.kind = s.kind
   )
-ORDER BY s.auction_house_id, s.kind
+ORDER BY s.auction_house_id, s.kind, p.bonus_lists
 `
 
 type LatestItemPricesParams struct {
@@ -96,13 +98,14 @@ type LatestItemPricesRow struct {
 	AuctionHouseID   int64
 	Kind             string
 	LastModified     time.Time
+	BonusLists       string
 	MinUnitBuyout    sql.NullInt64
 	MedianUnitBuyout sql.NullInt64
 	Quantity         int64
 	Auctions         int64
 }
 
-// An item's prices in the newest snapshot of each auction house and kind it appears in, for one region.
+// An item's prices, per variant, in the newest snapshot of each auction house and kind it appears in.
 func (q *Queries) LatestItemPrices(ctx context.Context, arg LatestItemPricesParams) ([]LatestItemPricesRow, error) {
 	rows, err := q.db.QueryContext(ctx, latestItemPrices, arg.ItemID, arg.Region)
 	if err != nil {
@@ -116,6 +119,7 @@ func (q *Queries) LatestItemPrices(ctx context.Context, arg LatestItemPricesPara
 			&i.AuctionHouseID,
 			&i.Kind,
 			&i.LastModified,
+			&i.BonusLists,
 			&i.MinUnitBuyout,
 			&i.MedianUnitBuyout,
 			&i.Quantity,
@@ -132,4 +136,33 @@ func (q *Queries) LatestItemPrices(ctx context.Context, arg LatestItemPricesPara
 		return nil, err
 	}
 	return items, nil
+}
+
+const latestSnapshotTime = `-- name: LatestSnapshotTime :one
+SELECT last_modified
+FROM snapshots
+WHERE region = ? AND ruleset_id = ? AND auction_house_id = ? AND kind = ?
+ORDER BY last_modified DESC
+LIMIT 1
+`
+
+type LatestSnapshotTimeParams struct {
+	Region         string
+	RulesetID      int64
+	AuctionHouseID int64
+	Kind           string
+}
+
+// The newest stored publication of one AH and kind, for If-Modified-Since. sql.ErrNoRows: none stored yet.
+// Times are stored in UTC in one fixed format, so text order is time order.
+func (q *Queries) LatestSnapshotTime(ctx context.Context, arg LatestSnapshotTimeParams) (time.Time, error) {
+	row := q.db.QueryRowContext(ctx, latestSnapshotTime,
+		arg.Region,
+		arg.RulesetID,
+		arg.AuctionHouseID,
+		arg.Kind,
+	)
+	var last_modified time.Time
+	err := row.Scan(&last_modified)
+	return last_modified, err
 }

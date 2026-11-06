@@ -61,6 +61,43 @@ func TestAggregateCommoditiesWeightsMedianByQuantity(t *testing.T) {
 	}
 }
 
+func TestAggregateAuctionsSplitsVariants(t *testing.T) {
+	withBonus := func(itemID int, buyout int64, bonus ...int) blizzard.Auction {
+		a := auction(itemID, buyout, 1)
+		a.Item.BonusLists = bonus
+		return a
+	}
+	got := pricing.AggregateAuctions([]blizzard.Auction{
+		withBonus(727, 300, 12718), // "of the Bear"
+		withBonus(727, 500, 12718),
+		withBonus(727, 1000, 12722), // a pricier suffix
+		withBonus(727, 50),          // no suffix
+		withBonus(9, 70, 3, 1, 2),   // unsorted multi-bonus: normalized to "1:2:3"
+		withBonus(9, 90, 1, 2, 3),
+	})
+	// Min and median coincide for every variant here (item 9's two units, 70 and 90, have lower median 70).
+	v := func(itemID int64, bonus string, unit, n int64) pricing.ItemStats {
+		return pricing.ItemStats{
+			ItemID: itemID, BonusLists: bonus, MinUnitBuyout: price(unit), MedianUnitBuyout: price(unit),
+			Quantity: n, Auctions: n,
+		}
+	}
+	want := []pricing.ItemStats{
+		v(9, "1:2:3", 70, 2),
+		v(727, "", 50, 1),
+		v(727, "12718", 300, 2),
+		v(727, "12722", 1000, 1),
+	}
+	if len(got) != len(want) {
+		t.Fatalf("got %d variants, want %d: %+v", len(got), len(want), got)
+	}
+	for i := range want {
+		if got[i] != want[i] {
+			t.Errorf("variant %d:\n got %+v\nwant %+v", i, got[i], want[i])
+		}
+	}
+}
+
 func TestAggregateEmpty(t *testing.T) {
 	if got := pricing.AggregateAuctions(nil); len(got) != 0 {
 		t.Errorf("AggregateAuctions(nil) = %+v, want empty", got)

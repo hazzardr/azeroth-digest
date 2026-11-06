@@ -4,13 +4,18 @@ import (
 	"cmp"
 	"database/sql"
 	"slices"
+	"strconv"
+	"strings"
 
 	"azeroth-digest/internal/blizzard"
 )
 
-// ItemStats is one item's aggregate over a snapshot's listings. Prices are copper per unit.
+// ItemStats is one item variant's aggregate over a snapshot's listings. Prices are copper per unit.
 type ItemStats struct {
 	ItemID int64
+	// Variant: bonus IDs sorted ascending and joined with ':'; "" for none (and for every commodity).
+	// Random-suffix gear differs only here.
+	BonusLists string
 	// Lowest unit buyout. Invalid when every listing of the item is bid-only.
 	MinUnitBuyout sql.NullInt64
 	// Unit buyout of the median unit listed (weighted by quantity, lower median). Invalid as above.
@@ -40,40 +45,60 @@ func (a *accumulator) add(quantity, unitPrice int64, hasPrice bool) {
 	}
 }
 
-// AggregateAuctions summarizes non-commodity listings by item. A listing's unit price is buyout / quantity,
-// rounded down; bid-only listings count toward Quantity and Auctions only.
+// variant identifies an item variant: item ID plus its normalized bonus list.
+type variant struct {
+	itemID     int64
+	bonusLists string
+}
+
+// AggregateAuctions summarizes non-commodity listings by item variant. A listing's unit price is
+// buyout / quantity, rounded down; bid-only listings count toward Quantity and Auctions only.
 func AggregateAuctions(auctions []blizzard.Auction) []ItemStats {
-	acc := map[int64]*accumulator{}
+	acc := map[variant]*accumulator{}
 	for _, a := range auctions {
 		q := int64(max(a.Quantity, 1))
-		get(acc, int64(a.Item.ID)).add(q, a.Buyout/q, a.Buyout > 0)
+		get(acc, variant{int64(a.Item.ID), bonusKey(a.Item.BonusLists)}).add(q, a.Buyout/q, a.Buyout > 0)
 	}
 	return finish(acc)
 }
 
-// AggregateCommodities summarizes commodity listings by item.
+// AggregateCommodities summarizes commodity listings by item. Commodities have no variants.
 func AggregateCommodities(commodities []blizzard.Commodity) []ItemStats {
-	acc := map[int64]*accumulator{}
+	acc := map[variant]*accumulator{}
 	for _, c := range commodities {
-		get(acc, int64(c.Item.ID)).add(int64(c.Quantity), c.UnitPrice, true)
+		get(acc, variant{itemID: int64(c.Item.ID)}).add(int64(c.Quantity), c.UnitPrice, true)
 	}
 	return finish(acc)
 }
 
-func get(acc map[int64]*accumulator, itemID int64) *accumulator {
-	a, ok := acc[itemID]
+// bonusKey normalizes bonus IDs to the stored form: sorted ascending, ':'-joined, "" for none. The API already
+// sends them sorted, but the key mustn't depend on that.
+func bonusKey(ids []int) string {
+	if len(ids) == 0 {
+		return ""
+	}
+	sorted := slices.Sorted(slices.Values(ids))
+	parts := make([]string, len(sorted))
+	for i, id := range sorted {
+		parts[i] = strconv.Itoa(id)
+	}
+	return strings.Join(parts, ":")
+}
+
+func get(acc map[variant]*accumulator, v variant) *accumulator {
+	a, ok := acc[v]
 	if !ok {
 		a = &accumulator{}
-		acc[itemID] = a
+		acc[v] = a
 	}
 	return a
 }
 
-// finish computes per-item prices, sorted by item ID for deterministic output.
-func finish(acc map[int64]*accumulator) []ItemStats {
+// finish computes per-variant prices, sorted by item ID then variant for deterministic output.
+func finish(acc map[variant]*accumulator) []ItemStats {
 	out := make([]ItemStats, 0, len(acc))
-	for itemID, a := range acc {
-		s := ItemStats{ItemID: itemID, Quantity: a.quantity, Auctions: a.auctions}
+	for v, a := range acc {
+		s := ItemStats{ItemID: v.itemID, BonusLists: v.bonusLists, Quantity: a.quantity, Auctions: a.auctions}
 		if len(a.priced) > 0 {
 			slices.SortFunc(a.priced, func(x, y pricedUnits) int { return cmp.Compare(x.unitPrice, y.unitPrice) })
 			s.MinUnitBuyout = sql.NullInt64{Int64: a.priced[0].unitPrice, Valid: true}
@@ -81,7 +106,9 @@ func finish(acc map[int64]*accumulator) []ItemStats {
 		}
 		out = append(out, s)
 	}
-	slices.SortFunc(out, func(x, y ItemStats) int { return cmp.Compare(x.ItemID, y.ItemID) })
+	slices.SortFunc(out, func(x, y ItemStats) int {
+		return cmp.Or(cmp.Compare(x.ItemID, y.ItemID), cmp.Compare(x.BonusLists, y.BonusLists))
+	})
 	return out
 }
 

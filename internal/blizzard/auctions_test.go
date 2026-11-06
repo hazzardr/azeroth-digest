@@ -61,7 +61,7 @@ func TestRulesetsAndAuctionHouses(t *testing.T) {
 }
 
 func TestAuctions(t *testing.T) {
-	snap, err := newTestServer(t).Auctions(t.Context(), 1, 113)
+	snap, err := newTestServer(t).Auctions(t.Context(), 1, 113, time.Time{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -85,7 +85,7 @@ func TestAuctions(t *testing.T) {
 }
 
 func TestCommodities(t *testing.T) {
-	snap, err := newTestServer(t).Commodities(t.Context(), 1, 113)
+	snap, err := newTestServer(t).Commodities(t.Context(), 1, 113, time.Time{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -95,7 +95,7 @@ func TestCommodities(t *testing.T) {
 }
 
 func TestNotFoundReturnsStatusError(t *testing.T) {
-	_, err := newTestServer(t).Auctions(t.Context(), 1, 999)
+	_, err := newTestServer(t).Auctions(t.Context(), 1, 999, time.Time{})
 	var se *blizzard.StatusError
 	if !errors.As(err, &se) || se.StatusCode != http.StatusNotFound {
 		t.Errorf("err = %v, want *StatusError with 404", err)
@@ -108,5 +108,49 @@ func TestParseRegion(t *testing.T) {
 	}
 	if _, err := blizzard.ParseRegion("cn"); err == nil {
 		t.Error("ParseRegion(cn) should fail")
+	}
+}
+
+func TestConditionalRequest(t *testing.T) {
+	published := time.Date(2026, 11, 5, 21, 17, 20, 0, time.UTC)
+	var gotHeader string
+	mux := http.NewServeMux()
+	mux.HandleFunc("/data/wow/ruleset/1/auctions/113", func(w http.ResponseWriter, r *http.Request) {
+		gotHeader = r.Header.Get("If-Modified-Since")
+		if since, err := http.ParseTime(gotHeader); err == nil && !published.After(since) {
+			w.WriteHeader(http.StatusNotModified)
+			return
+		}
+		w.Header().Set("Last-Modified", lastModified)
+		_, _ = w.Write([]byte(`{"auctions":[]}`))
+	})
+	srv := httptest.NewServer(mux)
+	t.Cleanup(srv.Close)
+	c := blizzard.NewClientWithHTTP(blizzard.RegionUS, srv.URL, srv.Client())
+
+	// Unconditional: no header, full response.
+	if _, err := c.Auctions(t.Context(), 1, 113, time.Time{}); err != nil {
+		t.Fatalf("unconditional: %v", err)
+	}
+	if gotHeader != "" {
+		t.Errorf("unconditional request sent If-Modified-Since %q", gotHeader)
+	}
+
+	// Since the publication: 304, header in the standard two-digit-day format, converted to UTC.
+	_, err := c.Auctions(t.Context(), 1, 113, published.In(time.FixedZone("EST", -5*3600)))
+	if !errors.Is(err, blizzard.ErrNotModified) {
+		t.Errorf("err = %v, want ErrNotModified", err)
+	}
+	if want := "Thu, 05 Nov 2026 21:17:20 GMT"; gotHeader != want {
+		t.Errorf("If-Modified-Since = %q, want %q", gotHeader, want)
+	}
+
+	// Since an older time: the new publication.
+	snap, err := c.Auctions(t.Context(), 1, 113, published.Add(-time.Hour))
+	if err != nil {
+		t.Fatalf("older since: %v", err)
+	}
+	if !snap.LastModified.Equal(published) {
+		t.Errorf("LastModified = %v, want %v", snap.LastModified, published)
 	}
 }

@@ -20,8 +20,9 @@ const (
 
 // Scraper fetches auction houses and stores per-item price aggregates.
 //
-// Blizzard republishes each AH roughly hourly and reports when via Last-Modified. A publication that is
-// already stored is skipped, so the scraper can run as often as you like.
+// Blizzard republishes each AH roughly hourly and reports when via Last-Modified. Each request carries the
+// newest stored Last-Modified as If-Modified-Since, so an unchanged AH costs a 304 with no body instead of a
+// multi-megabyte download, and the scraper can run as often as you like.
 type Scraper struct {
 	Client *blizzard.Client
 	DB     *sql.DB
@@ -29,12 +30,14 @@ type Scraper struct {
 	Now func() time.Time
 }
 
-// Result describes what happened to one auction house.
+// Result describes what happened to one auction house. Each AH has two kinds of snapshot, auctions and
+// commodities, fetched and stored independently.
 type Result struct {
 	AuctionHouse int
-	Listings     int // auctions + commodities in this publication
-	Items        int // distinct items across both kinds
-	Stored       int // snapshots newly stored: 0 (unchanged), 1 or 2
+	Stored       int // kinds newly stored
+	NotModified  int // kinds unchanged since the stored snapshot (304)
+	Listings     int // listings in the kinds that were downloaded
+	Items        int // distinct item IDs in the kinds that were downloaded
 }
 
 // Scrape stores the given auction houses in a ruleset. If ahIDs is empty, every auction house in the ruleset
@@ -65,48 +68,72 @@ func (s *Scraper) Scrape(ctx context.Context, rulesetID int, ahIDs []int) ([]Res
 	return results, errors.Join(errs...)
 }
 
+// fetched is one downloaded snapshot, aggregated and ready to store.
+type fetched struct {
+	lastModified time.Time
+	listings     int
+	stats        []ItemStats
+}
+
 func (s *Scraper) scrapeOne(ctx context.Context, rulesetID, ahID int) (Result, error) {
 	res := Result{AuctionHouse: ahID}
+	items := map[int64]struct{}{}
 
-	auctions, err := s.Client.Auctions(ctx, rulesetID, ahID)
-	if err != nil {
-		return res, fmt.Errorf("auctions: %w", err)
-	}
-	commodities, err := s.Client.Commodities(ctx, rulesetID, ahID)
-	if err != nil {
-		return res, fmt.Errorf("commodities: %w", err)
-	}
-	res.Listings = len(auctions.Auctions) + len(commodities.Commodities)
-
-	auctionStats := AggregateAuctions(auctions.Auctions)
-	commodityStats := AggregateCommodities(commodities.Commodities)
-	res.Items = countDistinct(auctionStats, commodityStats)
-
-	for _, snap := range []struct {
-		kind     string
-		at       time.Time
-		listings int
-		stats    []ItemStats
+	kinds := []struct {
+		name  string
+		fetch func(since time.Time) (fetched, error)
 	}{
-		{kindAuctions, auctions.LastModified, len(auctions.Auctions), auctionStats},
-		{kindCommodities, commodities.LastModified, len(commodities.Commodities), commodityStats},
-	} {
-		stored, err := s.store(ctx, db.InsertSnapshotParams{
+		{kindAuctions, func(since time.Time) (fetched, error) {
+			snap, err := s.Client.Auctions(ctx, rulesetID, ahID, since)
+			return fetched{snap.LastModified, len(snap.Auctions), AggregateAuctions(snap.Auctions)}, err
+		}},
+		{kindCommodities, func(since time.Time) (fetched, error) {
+			snap, err := s.Client.Commodities(ctx, rulesetID, ahID, since)
+			return fetched{snap.LastModified, len(snap.Commodities), AggregateCommodities(snap.Commodities)}, err
+		}},
+	}
+	for _, kind := range kinds {
+		key := db.LatestSnapshotTimeParams{
 			Region:         string(s.Client.Region()),
 			RulesetID:      int64(rulesetID),
 			AuctionHouseID: int64(ahID),
-			Kind:           snap.kind,
-			LastModified:   s.publishedAt(snap.at, snap.kind),
-			FetchedAt:      s.now(),
-			Listings:       int64(snap.listings),
-		}, snap.stats)
+			Kind:           kind.name,
+		}
+		since, err := db.New(s.DB).LatestSnapshotTime(ctx, key)
+		if err != nil && !errors.Is(err, sql.ErrNoRows) { // ErrNoRows: nothing stored yet, fetch unconditionally
+			return res, fmt.Errorf("latest %s snapshot: %w", kind.name, err)
+		}
+
+		f, err := kind.fetch(since)
+		if errors.Is(err, blizzard.ErrNotModified) {
+			res.NotModified++
+			continue
+		}
 		if err != nil {
-			return res, fmt.Errorf("store %s: %w", snap.kind, err)
+			return res, fmt.Errorf("%s: %w", kind.name, err)
+		}
+		res.Listings += f.listings
+		for _, st := range f.stats {
+			items[st.ItemID] = struct{}{}
+		}
+
+		stored, err := s.store(ctx, db.InsertSnapshotParams{
+			Region:         key.Region,
+			RulesetID:      key.RulesetID,
+			AuctionHouseID: key.AuctionHouseID,
+			Kind:           kind.name,
+			LastModified:   s.publishedAt(f.lastModified, kind.name),
+			FetchedAt:      s.now(),
+			Listings:       int64(f.listings),
+		}, f.stats)
+		if err != nil {
+			return res, fmt.Errorf("store %s: %w", kind.name, err)
 		}
 		if stored {
 			res.Stored++
 		}
 	}
+	res.Items = len(items)
 	return res, nil
 }
 
@@ -131,12 +158,13 @@ func (s *Scraper) store(ctx context.Context, snap db.InsertSnapshotParams, stats
 		if err := q.InsertItemPrice(ctx, db.InsertItemPriceParams{
 			SnapshotID:       snapshotID,
 			ItemID:           st.ItemID,
+			BonusLists:       st.BonusLists,
 			MinUnitBuyout:    st.MinUnitBuyout,
 			MedianUnitBuyout: st.MedianUnitBuyout,
 			Quantity:         st.Quantity,
 			Auctions:         st.Auctions,
 		}); err != nil {
-			return false, fmt.Errorf("insert item %d: %w", st.ItemID, err)
+			return false, fmt.Errorf("insert item %d [%s]: %w", st.ItemID, st.BonusLists, err)
 		}
 	}
 	if err := tx.Commit(); err != nil {
@@ -160,14 +188,4 @@ func (s *Scraper) publishedAt(lastModified time.Time, kind string) time.Time {
 		return s.now()
 	}
 	return lastModified.UTC()
-}
-
-func countDistinct(lists ...[]ItemStats) int {
-	seen := map[int64]struct{}{}
-	for _, l := range lists {
-		for _, st := range l {
-			seen[st.ItemID] = struct{}{}
-		}
-	}
-	return len(seen)
 }

@@ -4,6 +4,7 @@ package blizzard
 import (
 	"context"
 	"encoding/json/v2"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -48,7 +49,11 @@ func (r Region) StaticNamespace() string { return "static-forever-" + string(r) 
 // ProfileNamespace holds characters and guilds.
 func (r Region) ProfileNamespace() string { return "profile-forever-" + string(r) }
 
-// StatusError is returned for any non-200 response.
+// ErrNotModified is returned when a conditional request (If-Modified-Since) gets 304: the document hasn't been
+// republished since the given time.
+var ErrNotModified = errors.New("blizzard api: not modified")
+
+// StatusError is returned for any non-200 response other than 304.
 // The API answers 404 for an existing namespace with nothing at the path, and 403 for an unknown namespace.
 type StatusError struct {
 	StatusCode int
@@ -91,8 +96,9 @@ func NewClientWithHTTP(region Region, baseURL string, httpClient *http.Client) *
 func (c *Client) Region() Region { return c.region }
 
 // get fetches path in namespace, decodes the body into v, and returns the response's Last-Modified time
-// (zero if absent).
-func (c *Client) get(ctx context.Context, path, namespace string, v any) (time.Time, error) {
+// (zero if absent). If ifModifiedSince is non-zero the request is conditional, and ErrNotModified means the
+// document is unchanged since then (Blizzard answers 304 with an empty body).
+func (c *Client) get(ctx context.Context, path, namespace string, ifModifiedSince time.Time, v any) (time.Time, error) {
 	u, err := url.Parse(c.baseURL + path)
 	if err != nil {
 		return time.Time{}, fmt.Errorf("build url: %w", err)
@@ -106,12 +112,19 @@ func (c *Client) get(ctx context.Context, path, namespace string, v any) (time.T
 	if err != nil {
 		return time.Time{}, fmt.Errorf("build request: %w", err)
 	}
+	if !ifModifiedSince.IsZero() {
+		// Blizzard accepts the standard two-digit-day format even though it sends one-digit days itself.
+		req.Header.Set("If-Modified-Since", ifModifiedSince.UTC().Format(http.TimeFormat))
+	}
 	resp, err := c.http.Do(req)
 	if err != nil {
 		return time.Time{}, fmt.Errorf("GET %s: %w", u.Path, err)
 	}
 	defer resp.Body.Close()
 
+	if resp.StatusCode == http.StatusNotModified {
+		return time.Time{}, ErrNotModified
+	}
 	if resp.StatusCode != http.StatusOK {
 		body, _ := io.ReadAll(io.LimitReader(resp.Body, 512))
 		return time.Time{}, &StatusError{StatusCode: resp.StatusCode, URL: u.Path, Body: string(body)}

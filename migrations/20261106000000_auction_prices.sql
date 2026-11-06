@@ -18,8 +18,16 @@
 -- AH id returns identical listings under every ruleset, so the scraper only
 -- fetches one; it's kept in the key in case Blizzard starts partitioning.
 --
--- item_prices keeps aggregates, not raw listings (a full region is ~12k items
--- per hour versus ~600k listings). Prices are copper per unit:
+-- item_prices keeps aggregates, not raw listings, one row per item variant
+-- (a full region is ~35k rows per hour versus ~550k listings).
+--
+-- bonus_lists: the variant, as the listing's bonus IDs sorted ascending and
+-- joined with ':' ('' for none, and always '' for commodities). Random-suffix
+-- gear ("of the Bear", "of the Eagle", ...) differs only here and prices very
+-- differently, so each suffix is its own row. Item context (how it dropped)
+-- and modifiers (e.g. player level) aren't part of the variant.
+--
+-- Prices are copper per unit:
 --   auctions:    buyout / quantity; bid-only listings (no buyout) count toward
 --                quantity and auctions but not toward the price columns
 --   commodities: unit_price
@@ -40,11 +48,12 @@ CREATE TABLE snapshots (
 CREATE TABLE item_prices (
     snapshot_id        INTEGER NOT NULL REFERENCES snapshots (id) ON DELETE CASCADE,
     item_id            INTEGER NOT NULL,
+    bonus_lists        TEXT    NOT NULL DEFAULT '',
     min_unit_buyout    INTEGER, -- NULL: only bid-only listings
     median_unit_buyout INTEGER, -- NULL: only bid-only listings
     quantity           INTEGER NOT NULL,
     auctions           INTEGER NOT NULL,
-    PRIMARY KEY (snapshot_id, item_id)
+    PRIMARY KEY (snapshot_id, item_id, bonus_lists)
 ) WITHOUT ROWID;
 
 -- Price history for one item across snapshots.

@@ -83,7 +83,7 @@ func (c *Client) Rulesets(ctx context.Context) ([]int, error) {
 			ID int `json:"id"`
 		} `json:"rulesets"`
 	}
-	if _, err := c.get(ctx, "/data/wow/ruleset/index", c.region.DynamicNamespace(), &doc); err != nil {
+	if _, err := c.get(ctx, "/data/wow/ruleset/index", c.region.DynamicNamespace(), time.Time{}, &doc); err != nil {
 		return nil, err
 	}
 	ids := make([]int, len(doc.Rulesets))
@@ -96,7 +96,7 @@ func (c *Client) Rulesets(ctx context.Context) ([]int, error) {
 // Ruleset fetches one ruleset's details.
 func (c *Client) Ruleset(ctx context.Context, rulesetID int) (Ruleset, error) {
 	var rs Ruleset
-	_, err := c.get(ctx, fmt.Sprintf("/data/wow/ruleset/%d", rulesetID), c.region.DynamicNamespace(), &rs)
+	_, err := c.get(ctx, fmt.Sprintf("/data/wow/ruleset/%d", rulesetID), c.region.DynamicNamespace(), time.Time{}, &rs)
 	return rs, err
 }
 
@@ -106,20 +106,21 @@ func (c *Client) AuctionHouses(ctx context.Context, rulesetID int) ([]AuctionHou
 		Auctions []AuctionHouseRef `json:"auctions"`
 	}
 	path := fmt.Sprintf("/data/wow/ruleset/%d/auctions/index", rulesetID)
-	if _, err := c.get(ctx, path, c.region.DynamicNamespace(), &doc); err != nil {
+	if _, err := c.get(ctx, path, c.region.DynamicNamespace(), time.Time{}, &doc); err != nil {
 		return nil, err
 	}
 	return doc.Auctions, nil
 }
 
-// Auctions fetches all non-commodity listings for one auction house.
-func (c *Client) Auctions(ctx context.Context, rulesetID, ahID int) (AuctionSnapshot, error) {
+// Auctions fetches all non-commodity listings for one auction house. With a non-zero since, it returns
+// ErrNotModified instead when the AH hasn't been republished since then.
+func (c *Client) Auctions(ctx context.Context, rulesetID, ahID int, since time.Time) (AuctionSnapshot, error) {
 	var doc struct {
 		Name     string    `json:"name"`
 		Auctions []Auction `json:"auctions"`
 	}
 	path := fmt.Sprintf("/data/wow/ruleset/%d/auctions/%d", rulesetID, ahID)
-	lm, err := c.get(ctx, path, c.region.DynamicNamespace(), &doc)
+	lm, err := c.get(ctx, path, c.region.DynamicNamespace(), since, &doc)
 	if err != nil {
 		return AuctionSnapshot{}, err
 	}
@@ -133,13 +134,13 @@ func (c *Client) Auctions(ctx context.Context, rulesetID, ahID int) (AuctionSnap
 	}, nil
 }
 
-// Commodities fetches all commodity listings for one auction house.
-func (c *Client) Commodities(ctx context.Context, rulesetID, ahID int) (CommoditySnapshot, error) {
+// Commodities fetches all commodity listings for one auction house. since works as in Auctions.
+func (c *Client) Commodities(ctx context.Context, rulesetID, ahID int, since time.Time) (CommoditySnapshot, error) {
 	var doc struct {
 		Auctions []Commodity `json:"auctions"`
 	}
 	path := fmt.Sprintf("/data/wow/ruleset/%d/auctions/%d/commodities", rulesetID, ahID)
-	lm, err := c.get(ctx, path, c.region.DynamicNamespace(), &doc)
+	lm, err := c.get(ctx, path, c.region.DynamicNamespace(), since, &doc)
 	if err != nil {
 		return CommoditySnapshot{}, err
 	}
