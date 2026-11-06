@@ -152,3 +152,20 @@ WHERE region = ? AND character_id = ?;
 UPDATE characters
 SET updated_at = ?
 WHERE region = ? AND character_id = ?;
+
+-- name: ListCharactersWithoutProfessions :many
+-- Linked characters with no professions stored, usually because Blizzard hasn't published their profile yet;
+-- the hourly refresh checks them so new professions show up without a re-link.
+SELECT c.region, c.character_id, c.slug
+FROM characters c
+WHERE c.region = ?
+  AND NOT EXISTS (
+      SELECT 1 FROM character_professions p
+      WHERE p.region = c.region AND p.character_id = c.character_id
+  )
+ORDER BY c.character_id;
+
+-- name: UpdateCharacterImage :exec
+UPDATE characters
+SET image_url = ?
+WHERE region = ? AND character_id = ?;

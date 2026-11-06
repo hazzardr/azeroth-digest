@@ -81,17 +81,25 @@ func (l *Linker) SaveChoices(ctx context.Context, discordUserID int64, choices m
 	return nil
 }
 
-// RefreshSelected re-reads the professions and recipes of every character with a profession in someone's
-// digest, from the public profile with the app token. It keeps going after a per-character failure and returns
-// the joined errors.
-func (l *Linker) RefreshSelected(ctx context.Context) error {
-	rows, err := db.New(l.DB).ListSelectedCharacters(ctx, string(l.Region))
+// RefreshCharacters keeps stored professions current without a re-link. It re-reads the professions and
+// recipes of every character with a profession in someone's digest, and checks every linked character that
+// has none yet (usually one Blizzard hasn't published), picking up its portrait too once it appears. It reads
+// public profiles with the app token, keeps going after a per-character failure and returns the joined errors.
+func (l *Linker) RefreshCharacters(ctx context.Context) error {
+	q := db.New(l.DB)
+	region := string(l.Region)
+	selected, err := q.ListSelectedCharacters(ctx, region)
 	if err != nil {
 		return fmt.Errorf("list selected characters: %w", err)
 	}
+	pending, err := q.ListCharactersWithoutProfessions(ctx, region)
+	if err != nil {
+		return fmt.Errorf("list characters without professions: %w", err)
+	}
+
 	var errs []error
-	refreshed := 0
-	for _, r := range rows {
+	refreshed, found := 0, 0
+	for _, r := range selected {
 		ok, err := l.refreshCharacter(ctx, r.CharacterID, r.Slug)
 		if err != nil {
 			if ctx.Err() != nil {
@@ -104,9 +112,38 @@ func (l *Linker) RefreshSelected(ctx context.Context) error {
 			refreshed++
 		}
 	}
-	slog.InfoContext(ctx, "refreshed selected characters",
-		slog.Int("selected", len(rows)), slog.Int("refreshed", refreshed), slog.Int("failed", len(errs)))
+	for _, r := range pending {
+		ok, err := l.refreshCharacter(ctx, r.CharacterID, r.Slug)
+		if err == nil && ok {
+			found++
+			err = l.refreshImage(ctx, r.CharacterID, r.Slug)
+		}
+		if err != nil {
+			if ctx.Err() != nil {
+				return ctx.Err()
+			}
+			errs = append(errs, fmt.Errorf("character %s: %w", r.Slug, err))
+		}
+	}
+	slog.InfoContext(ctx, "refreshed characters",
+		slog.Int("selected", len(selected)), slog.Int("refreshed", refreshed),
+		slog.Int("without_professions", len(pending)), slog.Int("newly_found", found), slog.Int("failed", len(errs)))
 	return errors.Join(errs...)
+}
+
+// refreshImage stores the character's portrait if Blizzard has rendered one; otherwise the stored class icon
+// stays.
+func (l *Linker) refreshImage(ctx context.Context, characterID int64, slug string) error {
+	avatar, err := l.App.CharacterAvatar(ctx, slug)
+	if err != nil || avatar == "" {
+		return err
+	}
+	if err := db.New(l.DB).UpdateCharacterImage(ctx, db.UpdateCharacterImageParams{
+		ImageUrl: avatar, Region: string(l.Region), CharacterID: characterID,
+	}); err != nil {
+		return fmt.Errorf("store portrait: %w", err)
+	}
+	return nil
 }
 
 // refreshCharacter replaces one character's professions. It reports false, changing nothing, when the API

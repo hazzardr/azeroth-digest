@@ -27,6 +27,8 @@ type fakeBattlenet struct {
 	tailoringSkill int
 	// professionsDown makes Shuggie's professions come back empty, like a profile the API stopped publishing.
 	professionsDown bool
+	// davinaPublished makes Davina's profile appear (a portrait and Cooking), as if she'd levelled in game.
+	davinaPublished bool
 }
 
 const userToken = "user-token-123"
@@ -65,7 +67,23 @@ func (f *fakeBattlenet) handler(t *testing.T) http.Handler {
 		_, _ = w.Write([]byte(`{"assets":[{"key":"avatar","value":"https://render.example/shuggie-avatar.jpg"},
 			{"key":"main-raw","value":"https://render.example/shuggie-main.png"}]}`))
 	})
-	// Davina has no render (404), so she falls back to the Priest icon.
+	davina := func(body string) http.HandlerFunc {
+		return func(w http.ResponseWriter, r *http.Request) {
+			f.mu.Lock()
+			published := f.davinaPublished
+			f.mu.Unlock()
+			if !published {
+				http.NotFound(w, r)
+				return
+			}
+			_, _ = w.Write([]byte(body))
+		}
+	}
+	mux.HandleFunc("GET /profile/wow/character/davina-asaria/professions", davina(`{"secondaries":[
+		{"profession":{"name":"Cooking","id":185},"tiers":[{"skill_points":5,"max_skill_points":75}]}]}`))
+	mux.HandleFunc("GET /profile/wow/character/davina-asaria/character-media", davina(
+		`{"assets":[{"key":"avatar","value":"https://render.example/davina-avatar.jpg"}]}`))
+	// Until then Davina has no render (404), so she falls back to the Priest icon.
 	mux.HandleFunc("GET /data/wow/media/playable-class/5", func(w http.ResponseWriter, _ *http.Request) {
 		_, _ = w.Write([]byte(`{"assets":[{"key":"icon","value":"https://render.example/priest.jpg"}]}`))
 	})
@@ -462,7 +480,7 @@ func TestRefreshSelectedUpdatesSkills(t *testing.T) {
 	}
 
 	h.bnet.tailoringSkill = 61 // levelled up in game
-	if err := h.linker.RefreshSelected(t.Context()); err != nil {
+	if err := h.linker.RefreshCharacters(t.Context()); err != nil {
 		t.Fatal(err)
 	}
 	shuggie := h.characters(t, 1001)[0]
@@ -472,7 +490,7 @@ func TestRefreshSelectedUpdatesSkills(t *testing.T) {
 
 	// A blank professions response changes nothing, rather than wiping the character.
 	h.bnet.professionsDown = true
-	if err := h.linker.RefreshSelected(t.Context()); err != nil {
+	if err := h.linker.RefreshCharacters(t.Context()); err != nil {
 		t.Fatal(err)
 	}
 	if n := h.count(t, "character_professions"); n != 2 {
@@ -486,10 +504,35 @@ func TestRefreshSkipsUnselectedCharacters(t *testing.T) {
 		t.Fatal(err)
 	}
 	h.bnet.tailoringSkill = 61
-	if err := h.linker.RefreshSelected(t.Context()); err != nil {
+	if err := h.linker.RefreshCharacters(t.Context()); err != nil {
 		t.Fatal(err)
 	}
 	if p := h.characters(t, 1001)[0].Professions[0]; p.Skill != 40 {
 		t.Errorf("unselected character refreshed: Tailoring skill %d, want 40", p.Skill)
+	}
+}
+
+func TestRefreshFindsNewlyPublishedCharacters(t *testing.T) {
+	h := newHarness(t)
+	if _, err := h.linker.Complete(t.Context(), h.start(t, 1001), "code-1"); err != nil {
+		t.Fatal(err)
+	}
+	if err := h.linker.RefreshCharacters(t.Context()); err != nil { // still unpublished: nothing changes
+		t.Fatal(err)
+	}
+	if davina := h.characters(t, 1001)[1]; len(davina.Professions) != 0 {
+		t.Fatalf("unpublished Davina has professions %+v", davina.Professions)
+	}
+
+	h.bnet.davinaPublished = true
+	if err := h.linker.RefreshCharacters(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	davina := h.characters(t, 1001)[1]
+	if len(davina.Professions) != 1 || davina.Professions[0].Name != "Cooking" || davina.Professions[0].Skill != 5 {
+		t.Errorf("after Blizzard published her, Davina's professions = %+v, want Cooking 5", davina.Professions)
+	}
+	if davina.ImageURL != "https://render.example/davina-avatar.jpg" {
+		t.Errorf("Davina's image = %q, want her new portrait instead of the class icon", davina.ImageURL)
 	}
 }

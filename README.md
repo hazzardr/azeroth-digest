@@ -87,7 +87,9 @@ and run `azeroth-digest serve`. They can rely on the following.
 - **Scraping:** once at startup, then at :20 past every hour, just after
   Blizzard republishes at about :17. An unchanged auction house costs one
   `304`, so restarts are cheap. Each run then re-reads the professions of
-  characters with a profession in someone's digest.
+  characters with a profession in someone's digest, and checks linked
+  characters that have none yet, since Blizzard publishes new and
+  low-level characters late.
 - **Data:** one SQLite file at `AZDG_DB`. SQLite writes a rollback journal
   beside it, so the service user needs write access to the directory. Back it
   up with `sqlite3 -readonly <db> ".backup <file>"`, which is safe while the

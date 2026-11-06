@@ -17,7 +17,11 @@ Notable changes to azeroth-digest. The format follows
   character's professions for your digest. Your choices survive re-linking.
 - `/characters` shows the same card, to change your choices later.
 - The hourly scrape also refreshes the professions and recipes of every
-  character with a profession in someone's digest.
+  character with a profession in someone's digest, and checks linked
+  characters with no professions yet, so they become choosable without
+  linking again once Blizzard publishes them.
+- Only characters with a profession can go in your digest; the page after
+  logging in says how many of yours have one.
 - `/unlink` deletes your link, characters and professions.
 - `serve` logs one line per HTTP request: method, path and status, never the
   query.

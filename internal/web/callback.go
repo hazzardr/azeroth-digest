@@ -66,11 +66,41 @@ func (s *Server) battlenetCallback(w http.ResponseWriter, r *http.Request) {
 	if s.OnLinked != nil {
 		s.OnLinked(context.WithoutCancel(ctx), linked)
 	}
-	renderPage(w, http.StatusOK, pageSuccess, "Account successfully linked!",
-		fmt.Sprintf("Welcome to Azeroth Digest! We found %s on your Battle.net account.",
-			plural(len(linked.Characters), "WoW: Forever character")),
-		"Head back to Discord: your DM with Azeroth Digest has your characters. "+
-			"Choose the professions you want in your digest, and you're all set. You can close this tab.")
+	message, next := linkedSummary(linked)
+	renderPage(w, http.StatusOK, pageSuccess, "Account successfully linked!", message, next)
+}
+
+// linkedSummary explains what was found, and that only characters with a profession can go in the digest.
+func linkedSummary(linked link.Linked) (string, string) {
+	withProfessions := 0
+	for _, c := range linked.Characters {
+		if len(c.Professions) > 0 {
+			withProfessions++
+		}
+	}
+	found := fmt.Sprintf("Welcome to Azeroth Digest! We found %s on your Battle.net account",
+		plural(len(linked.Characters), "WoW: Forever character"))
+	const later = "Characters without professions show up once they've learned one: Blizzard can take a while to " +
+		"publish new or low-level characters, and Azeroth Digest checks for them every hour."
+	switch {
+	case withProfessions == 0:
+		return found + ", but none of them has a profession yet. Only characters with professions can go in " +
+				"your digest.",
+			later + " You can close this tab."
+	case withProfessions == len(linked.Characters):
+		return found + ".",
+			"Head back to Discord: your DM with Azeroth Digest lists them. Choose the professions you want in " +
+				"your digest, and you're all set. You can close this tab."
+	default:
+		verb := "have"
+		if withProfessions == 1 {
+			verb = "has"
+		}
+		return fmt.Sprintf("%s, and %d of them %s professions you can add to your digest.",
+				found, withProfessions, verb),
+			"Head back to Discord to choose them in your DM with Azeroth Digest. " + later +
+				" You can close this tab."
+	}
 }
 
 func plural(n int, noun string) string {

@@ -18,6 +18,7 @@ type fakeLinker struct {
 	calls        int
 	discordUser  int64
 	numCharacter int
+	chars        []link.Character // returned when set, instead of numCharacter blank ones
 }
 
 func (f *fakeLinker) Complete(_ context.Context, state, code string) (link.Linked, error) {
@@ -26,7 +27,11 @@ func (f *fakeLinker) Complete(_ context.Context, state, code string) (link.Linke
 	if f.err != nil {
 		return link.Linked{}, f.err
 	}
-	return link.Linked{DiscordUserID: f.discordUser, Characters: make([]link.Character, f.numCharacter)}, nil
+	chars := f.chars
+	if chars == nil {
+		chars = make([]link.Character, f.numCharacter)
+	}
+	return link.Linked{DiscordUserID: f.discordUser, Characters: chars}, nil
 }
 
 func TestBattlenetCallback(t *testing.T) {
@@ -79,6 +84,30 @@ func TestBattlenetCallback(t *testing.T) {
 			}
 			if strings.Contains(rr.Body.String(), "c1") || strings.Contains(rr.Body.String(), "s1") {
 				t.Error("page echoes the request's state or code")
+			}
+		})
+	}
+}
+
+func TestLinkedSummaryExplainsProfessionlessCharacters(t *testing.T) {
+	withProf := link.Character{Professions: []link.Profession{{Name: "Tailoring"}}}
+	tests := []struct {
+		name  string
+		chars []link.Character
+		want  string
+	}{
+		{"some", []link.Character{withProf, {}, {}}, "3 WoW: Forever characters on your Battle.net account, and 1 of"},
+		{"all", []link.Character{withProf}, "1 WoW: Forever character on your Battle.net account."},
+		{"none", []link.Character{{}, {}}, "none of them has a profession yet"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			rr := httptest.NewRecorder()
+			linker := &fakeLinker{chars: tt.chars}
+			(&web.Server{Linker: linker}).Routes().ServeHTTP(rr, httptest.NewRequestWithContext(t.Context(),
+				http.MethodGet, web.CallbackPath+"?state=s&code=c", nil))
+			if !strings.Contains(rr.Body.String(), tt.want) {
+				t.Errorf("page doesn't say %q:\n%s", tt.want, rr.Body.String())
 			}
 		})
 	}

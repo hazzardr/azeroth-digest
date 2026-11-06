@@ -513,6 +513,48 @@ func (q *Queries) ListCharacters(ctx context.Context, discordUserID int64) ([]Li
 	return items, nil
 }
 
+const listCharactersWithoutProfessions = `-- name: ListCharactersWithoutProfessions :many
+SELECT c.region, c.character_id, c.slug
+FROM characters c
+WHERE c.region = ?
+  AND NOT EXISTS (
+      SELECT 1 FROM character_professions p
+      WHERE p.region = c.region AND p.character_id = c.character_id
+  )
+ORDER BY c.character_id
+`
+
+type ListCharactersWithoutProfessionsRow struct {
+	Region      string
+	CharacterID int64
+	Slug        string
+}
+
+// Linked characters with no professions stored, usually because Blizzard hasn't published their profile yet;
+// the hourly refresh checks them so new professions show up without a re-link.
+func (q *Queries) ListCharactersWithoutProfessions(ctx context.Context, region string) ([]ListCharactersWithoutProfessionsRow, error) {
+	rows, err := q.db.QueryContext(ctx, listCharactersWithoutProfessions, region)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListCharactersWithoutProfessionsRow
+	for rows.Next() {
+		var i ListCharactersWithoutProfessionsRow
+		if err := rows.Scan(&i.Region, &i.CharacterID, &i.Slug); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listDigestProfessions = `-- name: ListDigestProfessions :many
 SELECT character_id, profession_id
 FROM digest_professions
@@ -618,6 +660,23 @@ type TouchCharacterParams struct {
 
 func (q *Queries) TouchCharacter(ctx context.Context, arg TouchCharacterParams) error {
 	_, err := q.db.ExecContext(ctx, touchCharacter, arg.UpdatedAt, arg.Region, arg.CharacterID)
+	return err
+}
+
+const updateCharacterImage = `-- name: UpdateCharacterImage :exec
+UPDATE characters
+SET image_url = ?
+WHERE region = ? AND character_id = ?
+`
+
+type UpdateCharacterImageParams struct {
+	ImageUrl    string
+	Region      string
+	CharacterID int64
+}
+
+func (q *Queries) UpdateCharacterImage(ctx context.Context, arg UpdateCharacterImageParams) error {
+	_, err := q.db.ExecContext(ctx, updateCharacterImage, arg.ImageUrl, arg.Region, arg.CharacterID)
 	return err
 }
 

@@ -132,9 +132,9 @@ func (s *ServeCommand) Run() error {
 		pricing.Hourly(ctx, s.ScrapeMinute, func(ctx context.Context) {
 			// Each AH's failure is already logged; the next run retries.
 			_ = scraper.ScrapeRulesets(ctx, s.Ruleset, nil)
-			// Keep the skills of characters in someone's digest current.
-			if err := linker.RefreshSelected(ctx); err != nil && ctx.Err() == nil {
-				slog.WarnContext(ctx, "refresh selected characters", slog.Any("err", err))
+			// Keep characters' professions current: those in someone's digest, and those with none yet.
+			if err := linker.RefreshCharacters(ctx); err != nil && ctx.Err() == nil {
+				slog.WarnContext(ctx, "refresh characters", slog.Any("err", err))
 			}
 		})
 	})
