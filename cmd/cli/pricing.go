@@ -6,11 +6,12 @@ import (
 	"log/slog"
 
 	"azeroth-digest/internal/blizzard"
+	"azeroth-digest/internal/db"
 	"azeroth-digest/internal/pricing"
 )
 
 type PricingCommand struct {
-	Scrape ScrapeCommand `cmd:"" help:"Snapshot WoW: Forever auction houses from the Battle.net API."`
+	Scrape ScrapeCommand `cmd:"" help:"Store WoW: Forever auction house prices from the Battle.net API."`
 }
 
 type ScrapeCommand struct {
@@ -21,7 +22,7 @@ type ScrapeCommand struct {
 	Region  string `default:"us" enum:"us,eu,kr,tw" help:"API region."`
 	Ruleset []int  `default:"1"  help:"Ruleset IDs to scrape (1 PvP, 2 Normal, 3 Roleplay, 15 Roleplay PvP)."`
 	AH      []int  `             help:"Auction house IDs to scrape. Default: every AH in each ruleset."`
-	Out     string `default:"data/pricing" type:"path" help:"Directory to write snapshots to."`
+	DB      string `default:"data/azdg.db" env:"AZDG_DB" type:"path" help:"SQLite database path."`
 }
 
 func (s *ScrapeCommand) Run() error {
@@ -30,9 +31,15 @@ func (s *ScrapeCommand) Run() error {
 		return err
 	}
 	ctx := context.Background()
+	sqlDB, err := db.Open(ctx, s.DB)
+	if err != nil {
+		return err
+	}
+	defer sqlDB.Close()
+
 	scraper := &pricing.Scraper{
 		Client: blizzard.NewClient(ctx, region, s.ClientID, s.ClientSecret),
-		OutDir: s.Out,
+		DB:     sqlDB,
 	}
 
 	var failed bool
@@ -43,9 +50,9 @@ func (s *ScrapeCommand) Run() error {
 				slog.String("region", s.Region),
 				slog.Int("ruleset", rulesetID),
 				slog.Int("ah", r.AuctionHouse),
-				slog.Bool("empty", r.Empty),
-				slog.Bool("unchanged", r.Skipped),
-				slog.Any("files", r.Files),
+				slog.Int("listings", r.Listings),
+				slog.Int("items", r.Items),
+				slog.Bool("unchanged", r.Stored == 0),
 			)
 		}
 		if err != nil {

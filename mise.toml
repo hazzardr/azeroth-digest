@@ -2,12 +2,16 @@
 go = "1.27.3"
 golangci-lint = "2.15.0"
 lefthook = "2.1.16"
+sqlc = "1.31.1"
+# Keep in step with github.com/pressly/goose/v3 in go.mod.
+"go:github.com/pressly/goose/v3/cmd/goose" = "3.29.0"
 # Keep in step with the GoReleaser version in .forgejo/workflows/ci.yml and release.yml.
 goreleaser = "2.6.1"
 
 [env]
 # Local settings (Discord and Battle.net credentials); see .env.example.
 _.file = ".env"
+AZDG_DB = "{{env.AZDG_DB | default(value='data/azdg.db')}}"
 
 [tasks.bot]
 description = "Run the Discord bot"
@@ -40,3 +44,19 @@ run = "go test -race -v ./..."
 [tasks.fmt]
 description = "Format the project"
 run = "golangci-lint fmt"
+
+[tasks.generate]
+description = "Generate database code from migrations/ and internal/db/queries.sql"
+run = "sqlc generate"
+
+[tasks."db:migrate"]
+description = "Apply database migrations (the app also applies them on startup)"
+run = "mkdir -p $(dirname $AZDG_DB) && goose -dir migrations sqlite3 $AZDG_DB up"
+
+[tasks."db:migration:status"]
+description = "Show database migration status"
+run = "goose -dir migrations sqlite3 $AZDG_DB status"
+
+[tasks."db:migration:create"]
+description = "Create a migration: mise run db:migration:create -- NAME"
+run = "goose -dir migrations create"

@@ -1,39 +1,44 @@
-// Package pricing snapshots WoW: Forever auction house data from the Battle.net API.
+// Package pricing snapshots WoW: Forever auction house prices from the Battle.net API into SQLite.
 package pricing
 
 import (
 	"context"
-	"encoding/json/v2"
+	"database/sql"
 	"errors"
 	"fmt"
 	"log/slog"
-	"os"
-	"path/filepath"
 	"time"
 
 	"azeroth-digest/internal/blizzard"
+	"azeroth-digest/internal/db"
 )
 
-// Scraper writes auction house snapshots to disk.
+const (
+	kindAuctions    = "auctions"
+	kindCommodities = "commodities"
+)
+
+// Scraper fetches auction houses and stores per-item price aggregates.
 //
-// Layout: {OutDir}/{region}/ruleset-{id}/ah-{id}/{last-modified}-{auctions|commodities}.json
-// The API refreshes roughly hourly and reports when via Last-Modified, so a snapshot that is already on
-// disk is skipped instead of rewritten.
+// Blizzard republishes each AH roughly hourly and reports when via Last-Modified. A publication that is
+// already stored is skipped, so the scraper can run as often as you like.
 type Scraper struct {
 	Client *blizzard.Client
-	OutDir string
+	DB     *sql.DB
+	// Now is the clock for fetched_at; nil means time.Now.
+	Now func() time.Time
 }
 
 // Result describes what happened to one auction house.
 type Result struct {
 	AuctionHouse int
-	Files        []string // newly written files
-	Skipped      bool     // snapshot already on disk
-	Empty        bool     // auction house has no listings
+	Listings     int // auctions + commodities in this publication
+	Items        int // distinct items across both kinds
+	Stored       int // snapshots newly stored: 0 (unchanged), 1 or 2
 }
 
-// Scrape snapshots the given auction houses in a ruleset. If ahIDs is empty, every auction house in the
-// ruleset is scraped. It keeps going after a per-house failure and returns the joined errors.
+// Scrape stores the given auction houses in a ruleset. If ahIDs is empty, every auction house in the ruleset
+// is scraped. It keeps going after a per-house failure and returns the joined errors.
 func (s *Scraper) Scrape(ctx context.Context, rulesetID int, ahIDs []int) ([]Result, error) {
 	if len(ahIDs) == 0 {
 		houses, err := s.Client.AuctionHouses(ctx, rulesetID)
@@ -71,69 +76,98 @@ func (s *Scraper) scrapeOne(ctx context.Context, rulesetID, ahID int) (Result, e
 	if err != nil {
 		return res, fmt.Errorf("commodities: %w", err)
 	}
-	if len(auctions.Auctions) == 0 && len(commodities.Commodities) == 0 {
-		res.Empty = true
-		return res, nil
-	}
+	res.Listings = len(auctions.Auctions) + len(commodities.Commodities)
 
-	dir := filepath.Join(s.OutDir, string(s.Client.Region()),
-		fmt.Sprintf("ruleset-%d", rulesetID), fmt.Sprintf("ah-%d", ahID))
+	auctionStats := AggregateAuctions(auctions.Auctions)
+	commodityStats := AggregateCommodities(commodities.Commodities)
+	res.Items = countDistinct(auctionStats, commodityStats)
+
 	for _, snap := range []struct {
-		kind string
-		at   time.Time
-		data any
+		kind     string
+		at       time.Time
+		listings int
+		stats    []ItemStats
 	}{
-		{"auctions", auctions.LastModified, auctions},
-		{"commodities", commodities.LastModified, commodities},
+		{kindAuctions, auctions.LastModified, len(auctions.Auctions), auctionStats},
+		{kindCommodities, commodities.LastModified, len(commodities.Commodities), commodityStats},
 	} {
-		path := filepath.Join(dir, snapshotName(snap.at, snap.kind))
-		wrote, err := writeIfAbsent(path, snap.data)
+		stored, err := s.store(ctx, db.InsertSnapshotParams{
+			Region:         string(s.Client.Region()),
+			RulesetID:      int64(rulesetID),
+			AuctionHouseID: int64(ahID),
+			Kind:           snap.kind,
+			LastModified:   s.publishedAt(snap.at, snap.kind),
+			FetchedAt:      s.now(),
+			Listings:       int64(snap.listings),
+		}, snap.stats)
 		if err != nil {
-			return res, err
+			return res, fmt.Errorf("store %s: %w", snap.kind, err)
 		}
-		if wrote {
-			res.Files = append(res.Files, path)
+		if stored {
+			res.Stored++
 		}
 	}
-	res.Skipped = len(res.Files) == 0
 	return res, nil
 }
 
-func snapshotName(lastModified time.Time, kind string) string {
-	if lastModified.IsZero() {
-		// No Last-Modified header: fall back to fetch time so we never overwrite.
-		slog.Warn("auction response missing Last-Modified, using fetch time", slog.String("kind", kind))
-		lastModified = time.Now()
-	}
-	return lastModified.UTC().Format("20060102T150405Z") + "-" + kind + ".json"
-}
-
-// writeIfAbsent writes v as JSON to path unless the file exists. It writes to a temp file and renames, so a
-// crash never leaves a partial snapshot behind.
-func writeIfAbsent(path string, v any) (bool, error) {
-	if _, err := os.Stat(path); err == nil {
-		return false, nil
-	} else if !errors.Is(err, os.ErrNotExist) {
-		return false, fmt.Errorf("stat %s: %w", path, err)
-	}
-	if err := os.MkdirAll(filepath.Dir(path), 0o750); err != nil {
-		return false, fmt.Errorf("create dir: %w", err)
-	}
-	tmp, err := os.CreateTemp(filepath.Dir(path), ".snapshot-*")
+// store writes one snapshot and its item prices in a transaction. It returns false, writing nothing, when the
+// publication is already stored. Empty snapshots are stored too, as a record that the AH was empty.
+func (s *Scraper) store(ctx context.Context, snap db.InsertSnapshotParams, stats []ItemStats) (bool, error) {
+	tx, err := s.DB.BeginTx(ctx, nil)
 	if err != nil {
-		return false, fmt.Errorf("create temp file: %w", err)
+		return false, fmt.Errorf("begin: %w", err)
 	}
-	defer os.Remove(tmp.Name()) // no-op once renamed
+	defer tx.Rollback() //nolint:errcheck // no-op after Commit
 
-	if err := json.MarshalWrite(tmp, v); err != nil {
-		tmp.Close()
-		return false, fmt.Errorf("encode %s: %w", path, err)
+	q := db.New(tx)
+	snapshotID, err := q.InsertSnapshot(ctx, snap)
+	if errors.Is(err, sql.ErrNoRows) {
+		return false, nil // ON CONFLICT DO NOTHING: already have this publication
 	}
-	if err := tmp.Close(); err != nil {
-		return false, fmt.Errorf("close %s: %w", tmp.Name(), err)
+	if err != nil {
+		return false, fmt.Errorf("insert snapshot: %w", err)
 	}
-	if err := os.Rename(tmp.Name(), path); err != nil {
-		return false, fmt.Errorf("rename to %s: %w", path, err)
+	for _, st := range stats {
+		if err := q.InsertItemPrice(ctx, db.InsertItemPriceParams{
+			SnapshotID:       snapshotID,
+			ItemID:           st.ItemID,
+			MinUnitBuyout:    st.MinUnitBuyout,
+			MedianUnitBuyout: st.MedianUnitBuyout,
+			Quantity:         st.Quantity,
+			Auctions:         st.Auctions,
+		}); err != nil {
+			return false, fmt.Errorf("insert item %d: %w", st.ItemID, err)
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		return false, fmt.Errorf("commit: %w", err)
 	}
 	return true, nil
+}
+
+func (s *Scraper) now() time.Time {
+	if s.Now != nil {
+		return s.Now().UTC()
+	}
+	return time.Now().UTC()
+}
+
+// publishedAt is the snapshot's identity in time. Blizzard has always sent Last-Modified; if it ever doesn't,
+// fall back to the fetch time, which stores a new snapshot on every run instead of dropping data.
+func (s *Scraper) publishedAt(lastModified time.Time, kind string) time.Time {
+	if lastModified.IsZero() {
+		slog.Warn("auction response missing Last-Modified, using fetch time", slog.String("kind", kind))
+		return s.now()
+	}
+	return lastModified.UTC()
+}
+
+func countDistinct(lists ...[]ItemStats) int {
+	seen := map[int64]struct{}{}
+	for _, l := range lists {
+		for _, st := range l {
+			seen[st.ItemID] = struct{}{}
+		}
+	}
+	return len(seen)
 }

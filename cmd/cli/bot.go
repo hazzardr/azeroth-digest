@@ -17,7 +17,7 @@ type BotCommand struct {
 
 type ServeCommand struct {
 	Token string `required:"true" env:"AZDG_DISC_TOKEN" help:"Discord bot token."`
-	DSN   string `required:"true" default:"data/azdg.duckdb" help:"database path"`
+	DB    string `required:"true" default:"data/azdg.db" env:"AZDG_DB" type:"path" help:"SQLite database path."`
 }
 type SyncCommand struct {
 	Token string `required:"true" env:"AZDG_DISC_TOKEN" help:"Discord bot token."`
