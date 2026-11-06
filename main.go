@@ -5,9 +5,10 @@ import (
 	"os"
 	"time"
 
+	"azeroth-digest/cmd/cli"
+
 	"github.com/alecthomas/kong"
 	"github.com/charmbracelet/log"
-	"github.com/hazzardr/azeroth-digest/cmd/cli"
 )
 
 func main() {

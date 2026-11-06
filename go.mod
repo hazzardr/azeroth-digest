@@ -1,4 +1,4 @@
-module github.com/hazzardr/azeroth-digest
+module azeroth-digest
 
 go 1.25.0
 

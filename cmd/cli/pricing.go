@@ -5,7 +5,7 @@ import (
 	"log/slog"
 	"time"
 
-	"github.com/hazzardr/azeroth-digest/internal/pricing"
+	"azeroth-digest/internal/pricing"
 )
 
 type PricingCommand struct {

@@ -7,7 +7,7 @@ import (
 	"os/signal"
 	"syscall"
 
-	"github.com/hazzardr/azeroth-digest/internal/discord"
+	"azeroth-digest/internal/discord"
 )
 
 type BotCommand struct {
