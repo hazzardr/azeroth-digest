@@ -8,6 +8,10 @@ Notable changes to azeroth-digest. The format follows
 
 ### Added
 
+- `azeroth-digest serve` runs everything in one long-running process: the
+  Discord bot, an HTTP server with `GET /healthz`, and an auction house scrape
+  at startup and at :20 past every hour. It's configured by `AZDG_HOST`,
+  `PORT` and `AZDG_REGION` alongside the existing variables.
 - Auction prices are stored in SQLite (`AZDG_DB`, default `data/azdg.db`) as
   hourly per-item aggregates: lowest and median unit buyout, units listed and
   listing count. Migrations run on startup.
@@ -23,6 +27,8 @@ Notable changes to azeroth-digest. The format follows
 - **Breaking:** auction prices come from the Battle.net API for WoW: Forever
   instead of TradeSkillMaster. `pricing scrape` takes `--region`, `--ruleset`
   and `--ah`, and reads `AZDG_BNET_CLIENT_ID` and `AZDG_BNET_CLIENT_SECRET`.
+- **Breaking:** `bot serve` is replaced by `serve`. `bot sync` is unchanged.
+- A failed command now exits with status 1 instead of 0.
 
 ### Removed
 

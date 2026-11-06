@@ -2,8 +2,6 @@ package cli
 
 import (
 	"context"
-	"errors"
-	"log/slog"
 
 	"azeroth-digest/internal/blizzard"
 	"azeroth-digest/internal/db"
@@ -42,27 +40,5 @@ func (s *ScrapeCommand) Run() error {
 		DB:     sqlDB,
 	}
 
-	var failed bool
-	for _, rulesetID := range s.Ruleset {
-		results, err := scraper.Scrape(ctx, rulesetID, s.AH)
-		for _, r := range results {
-			slog.Info("auction house scraped",
-				slog.String("region", s.Region),
-				slog.Int("ruleset", rulesetID),
-				slog.Int("ah", r.AuctionHouse),
-				slog.Int("stored", r.Stored),
-				slog.Int("not_modified", r.NotModified),
-				slog.Int("listings", r.Listings),
-				slog.Int("items", r.Items),
-			)
-		}
-		if err != nil {
-			slog.Error("scrape errors", slog.Int("ruleset", rulesetID), slog.Any("err", err))
-			failed = true
-		}
-	}
-	if failed {
-		return errors.New("one or more auction houses failed to scrape")
-	}
-	return nil
+	return scraper.ScrapeRulesets(ctx, s.Ruleset, s.AH)
 }

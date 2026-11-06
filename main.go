@@ -27,8 +27,8 @@ func main() {
 		kong.UsageOnError(),
 	)
 
-	err := ctx.Run()
-	if err != nil {
-		slog.Error("failed to start azeroth-digest", "error", err)
+	if err := ctx.Run(); err != nil {
+		slog.Error("azeroth-digest failed", slog.Any("err", err))
+		os.Exit(1)
 	}
 }

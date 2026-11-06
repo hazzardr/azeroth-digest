@@ -2,7 +2,6 @@ package discord
 
 import (
 	"context"
-	"time"
 
 	"github.com/disgoorg/disgo"
 	"github.com/disgoorg/disgo/bot"
@@ -53,12 +52,9 @@ func NewBot(discordToken string) (*Bot, error) {
 	return b, nil
 }
 
-// Start starts the bot, initializing the discord client against the gateway.
-func (b *Bot) Start() error {
-	if err := b.client.OpenGateway(context.Background()); err != nil {
-		return err
-	}
-	return nil
+// Start connects the bot to the Discord gateway. ctx bounds only the connection attempt.
+func (b *Bot) Start(ctx context.Context) error {
+	return b.client.OpenGateway(ctx)
 }
 
 func (b *Bot) SyncCommands() error {
@@ -70,9 +66,8 @@ func (b *Bot) SyncCommands() error {
 	return err
 }
 
-func (b *Bot) GracefulShutdown(timeout time.Duration) {
-	ctx, cancel := context.WithTimeout(context.Background(), timeout)
-	defer cancel()
+// Close disconnects from the gateway, waiting for it until ctx is done.
+func (b *Bot) Close(ctx context.Context) {
 	b.client.Close(ctx)
 }
 

@@ -13,9 +13,9 @@ goreleaser = "2.6.1"
 _.file = ".env"
 AZDG_DB = "{{env.AZDG_DB | default(value='data/azdg.db')}}"
 
-[tasks.bot]
-description = "Run the Discord bot"
-run = "go run . bot serve"
+[tasks.serve]
+description = "Run the bot, the HTTP server, and the hourly scrape"
+run = "go run . serve"
 
 [tasks.sync]
 description = "Sync slash commands with Discord (needed after adding a command)"
