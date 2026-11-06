@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"time"
 
 	"github.com/disgoorg/disgo"
@@ -11,7 +12,6 @@ import (
 	"github.com/disgoorg/disgo/discord"
 	"github.com/disgoorg/disgo/gateway"
 	"github.com/disgoorg/disgo/handler"
-	"github.com/disgoorg/disgo/handler/middleware"
 	"github.com/disgoorg/disgo/rest"
 	"github.com/disgoorg/snowflake/v2"
 
@@ -131,9 +131,22 @@ func (b *Bot) Close(ctx context.Context) {
 
 func initializeEventListeners(commands []SlashCommand) *handler.Mux {
 	r := handler.New()
-	r.Use(middleware.Logger)
+	r.Use(logInteraction)
 	for _, cmd := range commands {
 		r.SlashCommand(cmd.Path, cmd.HandleFunc)
 	}
 	return r
+}
+
+// logInteraction logs who ran which command. It replaces disgo's middleware.Logger, which logs the whole
+// interaction, including its token: anyone holding that can reply as the bot for 15 minutes.
+func logInteraction(next handler.Handler) handler.Handler {
+	return func(e *handler.InteractionEvent) error {
+		attrs := []slog.Attr{slog.String("user", e.User().ID.String())}
+		if cmd, ok := e.Interaction.(discord.ApplicationCommandInteraction); ok {
+			attrs = append(attrs, slog.String("command", cmd.Data.CommandName()))
+		}
+		slog.LogAttrs(e.Ctx, slog.LevelInfo, "interaction", attrs...)
+		return next(e)
+	}
 }

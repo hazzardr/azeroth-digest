@@ -89,7 +89,9 @@ and run `azeroth-digest serve`. They can rely on the following.
   WAL, so read-only opens work while the server is stopped.
 - **Migrations** run on startup and only go forward. Roll back by restoring a
   backup taken before the upgrade, not by installing the old binary alone.
-- **Logs** go to stderr.
+- **Logs** go to stderr: one line per HTTP request (method, path and status,
+  never the query) and per Discord command (command and user), plus app
+  events.
 - **Stopping:** on SIGTERM or SIGINT the scrape stops, HTTP requests in
   flight get up to 10 seconds, and the Discord gateway closes. Each snapshot
   is stored in one transaction, so a stop mid-scrape loses nothing already

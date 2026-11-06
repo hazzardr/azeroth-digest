@@ -14,6 +14,8 @@ Notable changes to azeroth-digest. The format follows
   No Battle.net token is stored. The bot DMs a summary when it's done.
 - `/characters` lists your linked characters and professions.
 - `/unlink` deletes your link, characters and professions.
+- `serve` logs one line per HTTP request: method, path and status, never the
+  query.
 - `AZDG_BASE_URL` sets the public URL Battle.net redirects to after login
   (default `http://localhost:$PORT`). Register `AZDG_BASE_URL` +
   `/auth/battlenet/callback` on the Battle.net client.
@@ -48,6 +50,11 @@ Notable changes to azeroth-digest. The format follows
   Install in the Developer Portal (see the README), then run `bot sync`.
 - The bot asks Discord for no gateway intents, so Message Content no longer
   needs to be enabled in the Developer Portal.
+
+### Fixed
+
+- The bot no longer writes each Discord interaction's token to the log; it
+  logs the command and user instead.
 
 ### Removed
 
