@@ -20,16 +20,17 @@ import (
 const (
 	welcomeIntro = "## Account linked!\n" +
 		"Welcome to Azeroth Digest. These are the WoW: Forever characters on your Battle.net account. " +
-		"Choose the professions you want in your personalized digest; you can change them any time with /characters."
+		"Choose the professions you want in your digest, and it will follow the auction house prices behind " +
+		"those recipes. Change them any time with /characters."
 	charactersIntro = "## Your characters"
-	savedIntro      = "## Your characters\n✅ Saved. Your digest follows the ticked professions."
+	savedIntro      = "## Your characters\n✅ Saved. Your digest follows auction house prices for the ticked professions."
 )
 
 func linkCommand(d *Deps) SlashCommand {
 	return SlashCommand{
 		Metadata: discord.SlashCommandCreate{
 			Name:             "link",
-			Description:      "Link your Battle.net account to get a profession digest for your characters",
+			Description:      "Link Battle.net so your digest can track auction house prices for your recipes",
 			IntegrationTypes: userInstall,
 			Contexts:         botDMOnly,
 		},
@@ -42,7 +43,8 @@ func linkCommand(d *Deps) SlashCommand {
 			}
 			card := discord.NewContainer(
 				discord.NewTextDisplay("## Link your Battle.net account\n"+
-					"Log in with Battle.net to get a personalized profession digest for your WoW: Forever characters."),
+					"Log in with Battle.net so Azeroth Digest knows your WoW: Forever characters' professions and "+
+					"recipes. Your digest then tracks auction house prices for the crafts and materials behind them."),
 				discord.NewSmallSeparator(),
 				discord.NewTextDisplay(fmt.Sprintf("-# The button works once and expires in %d minutes. "+
 					"Azeroth Digest reads your character list once and never keeps your Battle.net login.",
@@ -84,7 +86,7 @@ func charactersCommand(d *Deps) SlashCommand {
 	return SlashCommand{
 		Metadata: discord.SlashCommandCreate{
 			Name:             "characters",
-			Description:      "Show your linked characters and choose the professions in your digest",
+			Description:      "Show your characters and choose which professions your digest tracks",
 			IntegrationTypes: userInstall,
 			Contexts:         botDMOnly,
 		},
