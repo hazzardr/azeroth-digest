@@ -1,38 +1,60 @@
 package cli
 
 import (
-	"fmt"
+	"context"
+	"errors"
 	"log/slog"
-	"time"
 
+	"azeroth-digest/internal/blizzard"
 	"azeroth-digest/internal/pricing"
 )
 
 type PricingCommand struct {
-	Scrape ScrapeCommand `cmd:"" help:"Scrape pricing data from TSM API."`
+	Scrape ScrapeCommand `cmd:"" help:"Snapshot WoW: Forever auction houses from the Battle.net API."`
 }
 
 type ScrapeCommand struct {
-	Token    string `required:"true" help:"TSM client secret / API token"`
-	Out      string `required:"true" help:"Output format" default:"file"`
-	URL      string `required:"true" help:"URL to TSM API" default:"https://pricing-api.tradeskillmaster.com"`
-	ClientID string `required:"true" help:"TSM client ID" default:"c260f00d-1071-409a-992f-dda2e5498536"`
-	AH       int    `required:"true" help:"Auction house ID to scrape" default:"554"`
+	// Credentials come from the environment only, so they never appear in process listings or shell history.
+	ClientID     string `required:"" env:"AZDG_BNET_CLIENT_ID"     help:"Battle.net API client ID."     hidden:""`
+	ClientSecret string `required:"" env:"AZDG_BNET_CLIENT_SECRET" help:"Battle.net API client secret." hidden:""`
+
+	Region  string `default:"us" enum:"us,eu,kr,tw" help:"API region."`
+	Ruleset []int  `default:"1"  help:"Ruleset IDs to scrape (1 PvP, 2 Normal, 3 Roleplay, 15 Roleplay PvP)."`
+	AH      []int  `             help:"Auction house IDs to scrape. Default: every AH in each ruleset."`
+	Out     string `default:"data/pricing" type:"path" help:"Directory to write snapshots to."`
 }
 
 func (s *ScrapeCommand) Run() error {
-	client, err := pricing.NewClient(s.Token, s.URL)
+	region, err := blizzard.ParseRegion(s.Region)
 	if err != nil {
-		return fmt.Errorf("could not initialize client: %w", err)
+		return err
 	}
-	fp, err := client.WriteAHPricesToFile(s.AH)
-	if err != nil {
-		return fmt.Errorf("could not scrape pricing data: %w", err)
+	ctx := context.Background()
+	scraper := &pricing.Scraper{
+		Client: blizzard.NewClient(ctx, region, s.ClientID, s.ClientSecret),
+		OutDir: s.Out,
 	}
-	slog.Info(
-		"retrieved pricing data successfully",
-		slog.String("filePath", fp),
-		slog.Time("timeStamp", time.Now()),
-	)
+
+	var failed bool
+	for _, rulesetID := range s.Ruleset {
+		results, err := scraper.Scrape(ctx, rulesetID, s.AH)
+		for _, r := range results {
+			slog.Info("auction house scraped",
+				slog.String("region", s.Region),
+				slog.Int("ruleset", rulesetID),
+				slog.Int("ah", r.AuctionHouse),
+				slog.Bool("empty", r.Empty),
+				slog.Bool("unchanged", r.Skipped),
+				slog.Any("files", r.Files),
+			)
+		}
+		if err != nil {
+			slog.Error("scrape errors", slog.Int("ruleset", rulesetID), slog.Any("err", err))
+			failed = true
+		}
+	}
+	if failed {
+		return errors.New("one or more auction houses failed to scrape")
+	}
 	return nil
 }
