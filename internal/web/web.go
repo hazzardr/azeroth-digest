@@ -3,11 +3,11 @@ package web
 
 import (
 	"context"
+	"encoding/json/v2"
 	"errors"
 	"fmt"
 	"log/slog"
 	"net/http"
-	"strings"
 	"time"
 )
 
@@ -18,7 +18,18 @@ const CheckTimeout = 5 * time.Second
 type Check struct {
 	Name string
 	Run  func(context.Context) error
+	// Critical means the app can't work without it, so /healthz reports "fail" (503). A failed non-critical
+	// check, such as an upstream API that's down, reports "warn" (200): the process is fine and restarting it
+	// wouldn't help.
+	Critical bool
 }
+
+// Health statuses, from the IETF health check draft (draft-inadarei-api-health-check).
+const (
+	StatusPass = "pass"
+	StatusWarn = "warn"
+	StatusFail = "fail"
+)
 
 // RunChecks runs every check, each with CheckTimeout, and returns their errors (nil for a pass) in order.
 func RunChecks(ctx context.Context, checks []Check) []error {
@@ -32,6 +43,7 @@ func RunChecks(ctx context.Context, checks []Check) []error {
 }
 
 // CheckAll runs the checks and joins the failures into one error naming each failed check, or returns nil.
+// Every check counts here, critical or not: it's for startup, where any broken dependency should stop the app.
 func CheckAll(ctx context.Context, checks []Check) error {
 	var failed []error
 	for i, err := range RunChecks(ctx, checks) {
@@ -49,25 +61,49 @@ func Routes(checks []Check) http.Handler {
 	return mux
 }
 
-// healthz runs every check and answers one "name: ok" or "name: failed" line per check: 200 when all pass,
-// 503 otherwise. Error details go to the log, not the response, which needs no sign-in.
+// Health is the /healthz response body, in the draft's application/health+json format.
+type Health struct {
+	Status string                   `json:"status"`
+	Checks map[string][]CheckResult `json:"checks"`
+}
+
+// CheckResult is one check's entry in Health.Checks.
+type CheckResult struct {
+	Status string    `json:"status"`
+	Time   time.Time `json:"time"`
+}
+
+// healthz runs every check. The overall status is the worst one: "fail" (503) if a critical check failed,
+// "warn" (200) if only non-critical ones did, "pass" (200) otherwise. Error details go to the log, not the
+// response, which needs no sign-in.
 func healthz(checks []Check) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		var body strings.Builder
-		status := http.StatusOK
+		health := Health{Status: StatusPass, Checks: make(map[string][]CheckResult, len(checks))}
 		for i, err := range RunChecks(r.Context(), checks) {
-			result := "ok"
+			result := CheckResult{Status: StatusPass, Time: time.Now().UTC()}
 			if err != nil {
-				result = "failed"
-				status = http.StatusServiceUnavailable
+				result.Status = StatusWarn
+				if checks[i].Critical {
+					result.Status = StatusFail
+				}
 				slog.ErrorContext(r.Context(), "health check failed",
-					slog.String("check", checks[i].Name), slog.Any("err", err))
+					slog.String("check", checks[i].Name), slog.String("status", result.Status), slog.Any("err", err))
 			}
-			fmt.Fprintf(&body, "%s: %s\n", checks[i].Name, result)
+			health.Checks[checks[i].Name] = []CheckResult{result}
+			if result.Status == StatusFail || (result.Status == StatusWarn && health.Status == StatusPass) {
+				health.Status = result.Status
+			}
 		}
-		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+
+		code := http.StatusOK
+		if health.Status == StatusFail {
+			code = http.StatusServiceUnavailable
+		}
+		w.Header().Set("Content-Type", "application/health+json")
 		w.Header().Set("Cache-Control", "no-store")
-		w.WriteHeader(status)
-		_, _ = w.Write([]byte(body.String()))
+		w.WriteHeader(code)
+		if err := json.MarshalWrite(w, health, json.Deterministic(true)); err != nil {
+			slog.ErrorContext(r.Context(), "write health response", slog.Any("err", err))
+		}
 	}
 }

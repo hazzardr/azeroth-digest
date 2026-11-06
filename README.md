@@ -48,13 +48,24 @@ and run `azeroth-digest serve`. They can rely on the following.
   | `AZDG_REGION` | Default `us` |
 
 - **Serving:** plain HTTP on `AZDG_HOST:PORT`; TLS ends in front of it.
-- **Health:** `GET /healthz` checks the database, the Discord gateway and the
-  Battle.net API (one small authenticated request), and answers one line per
-  check, such as `discord: ok` or `battlenet: failed`. It answers `200` when
-  every check passes and `503` otherwise, and logs the failure details. The
-  same checks run at startup, after the Discord login, and any failure stops
-  the process with status 1 before it serves or scrapes. A bad Discord token
-  or Battle.net secret therefore fails the deploy instead of the first scrape.
+- **Health:** `GET /healthz` answers `application/health+json` in the
+  [IETF health check draft](https://datatracker.ietf.org/doc/html/draft-inadarei-api-health-check)
+  format, with an overall `status` and one entry per check under `checks`:
+  `database`, `discord` (the gateway) and `battlenet` (one small
+  authenticated request).
+
+  | Status | Meaning | HTTP |
+  |---|---|---|
+  | `pass` | Every check passed | `200` |
+  | `warn` | Discord or Battle.net is failing; the process is fine, and restarting it won't help | `200` |
+  | `fail` | The database is failing | `503` |
+
+  Restart or fail a deploy only on `503`; alert on `warn` if you like. Failure
+  details go to the log, not the response.
+- **Startup:** the same checks run after the Discord login, and any failure,
+  `warn` included, stops the process with status 1 before it serves or
+  scrapes. A bad Discord token or Battle.net secret therefore fails the deploy
+  instead of the first scrape.
 - **Scraping:** once at startup, then at :20 past every hour, just after
   Blizzard republishes at about :17. An unchanged auction house costs one
   `304`, so restarts are cheap.

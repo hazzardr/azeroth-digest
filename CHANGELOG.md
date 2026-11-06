@@ -14,8 +14,9 @@ Notable changes to azeroth-digest. The format follows
   `PORT` and `AZDG_REGION` alongside the existing variables.
 - `serve` checks the database, Discord and Battle.net at startup and exits
   with status 1 if any fails, so a bad token stops it straight away.
-  `GET /healthz` runs the same checks and reports each one, answering `503`
-  if any fails.
+  `GET /healthz` runs the same checks and answers `application/health+json`:
+  `pass`, `warn` (Discord or Battle.net failing, still `200`) or `fail`
+  (database failing, `503`).
 - Auction prices are stored in SQLite (`AZDG_DB`, default `data/azdg.db`) as
   hourly per-item aggregates: lowest and median unit buyout, units listed and
   listing count. Migrations run on startup.

@@ -2,6 +2,7 @@ package web_test
 
 import (
 	"context"
+	"encoding/json/v2"
 	"errors"
 	"net/http"
 	"net/http/httptest"
@@ -12,35 +13,66 @@ import (
 )
 
 func TestHealthz(t *testing.T) {
-	var discordErr error
+	var dbErr, discordErr error
 	checks := []web.Check{
-		{Name: "database", Run: func(context.Context) error { return nil }},
+		{Name: "database", Critical: true, Run: func(context.Context) error { return dbErr }},
 		{Name: "discord", Run: func(context.Context) error { return discordErr }},
 	}
 	routes := web.Routes(checks)
-	get := func() *httptest.ResponseRecorder {
+	get := func(t *testing.T) (int, web.Health, string) {
+		t.Helper()
 		rr := httptest.NewRecorder()
 		routes.ServeHTTP(rr, httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/healthz", nil))
-		return rr
+		if ct := rr.Header().Get("Content-Type"); ct != "application/health+json" {
+			t.Errorf("Content-Type = %q, want application/health+json", ct)
+		}
+		body := rr.Body.String()
+		var h web.Health
+		if err := json.Unmarshal([]byte(body), &h); err != nil {
+			t.Fatalf("decode %q: %v", body, err)
+		}
+		return rr.Code, h, body
+	}
+	statuses := func(h web.Health) map[string]string {
+		m := map[string]string{}
+		for name, results := range h.Checks {
+			m[name] = results[0].Status
+		}
+		return m
 	}
 
-	if rr := get(); rr.Code != http.StatusOK || rr.Body.String() != "database: ok\ndiscord: ok\n" {
-		t.Errorf("healthy: %d %q, want 200 with every check ok", rr.Code, rr.Body.String())
+	tests := []struct {
+		name            string
+		dbErr, discErr  error
+		wantCode        int
+		wantStatus      string
+		wantDB, wantDis string
+	}{
+		{"all pass", nil, nil, http.StatusOK, "pass", "pass", "pass"},
+		{"upstream down is a warning", nil, errors.New("gateway Disconnected"), http.StatusOK, "warn", "pass", "warn"},
+		{"database down fails", errors.New("closed"), nil, http.StatusServiceUnavailable, "fail", "fail", "pass"},
+		{"fail outranks warn", errors.New("closed"), errors.New("x"), http.StatusServiceUnavailable, "fail", "fail", "warn"},
 	}
-
-	discordErr = errors.New("gateway Disconnected")
-	rr := get()
-	if rr.Code != http.StatusServiceUnavailable || rr.Body.String() != "database: ok\ndiscord: failed\n" {
-		t.Errorf("discord down: %d %q, want 503 naming the failed check", rr.Code, rr.Body.String())
-	}
-	if strings.Contains(rr.Body.String(), "Disconnected") {
-		t.Error("error details should stay in the log, not the public response")
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			dbErr, discordErr = tt.dbErr, tt.discErr
+			code, h, body := get(t)
+			got := statuses(h)
+			if code != tt.wantCode || h.Status != tt.wantStatus ||
+				got["database"] != tt.wantDB || got["discord"] != tt.wantDis {
+				t.Errorf("got %d %s, want %d status %s database %s discord %s",
+					code, body, tt.wantCode, tt.wantStatus, tt.wantDB, tt.wantDis)
+			}
+			if strings.Contains(body, "Disconnected") || strings.Contains(body, "closed") {
+				t.Error("error details should stay in the log, not the public response")
+			}
+		})
 	}
 }
 
 func TestCheckAll(t *testing.T) {
 	checks := []web.Check{
-		{Name: "database", Run: func(context.Context) error { return nil }},
+		{Name: "database", Critical: true, Run: func(context.Context) error { return nil }},
 		{Name: "battlenet", Run: func(ctx context.Context) error {
 			if _, ok := ctx.Deadline(); !ok {
 				t.Error("checks should run with a deadline")
@@ -48,6 +80,7 @@ func TestCheckAll(t *testing.T) {
 			return errors.New("401")
 		}},
 	}
+	// Startup treats every check as required, critical or not.
 	err := web.CheckAll(t.Context(), checks)
 	if err == nil || err.Error() != "battlenet: 401" {
 		t.Errorf("CheckAll = %v, want only the failed check, named", err)

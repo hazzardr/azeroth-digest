@@ -85,7 +85,7 @@ func (s *ServeCommand) Run() error {
 
 	client := blizzard.NewClient(ctx, region, s.ClientID, s.ClientSecret)
 	checks := []web.Check{
-		{Name: "database", Run: sqlDB.PingContext},
+		{Name: "database", Run: sqlDB.PingContext, Critical: true},
 		{Name: "discord", Run: bot.Check},
 		{Name: "battlenet", Run: client.Check},
 	}
