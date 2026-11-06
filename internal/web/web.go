@@ -9,6 +9,8 @@ import (
 	"log/slog"
 	"net/http"
 	"time"
+
+	"azeroth-digest/internal/link"
 )
 
 // CheckTimeout bounds each health check, so a stuck dependency fails its check instead of hanging it.
@@ -54,10 +56,24 @@ func CheckAll(ctx context.Context, checks []Check) error {
 	return errors.Join(failed...)
 }
 
+// Server holds what the HTTP handlers need.
+type Server struct {
+	Checks []Check
+	Linker Linker
+	// OnLinked runs after a successful link, e.g. to DM the user a summary. Optional.
+	OnLinked func(context.Context, link.Linked)
+}
+
+// Linker completes Battle.net links; *link.Linker implements it.
+type Linker interface {
+	Complete(ctx context.Context, state, code string) (link.Linked, error)
+}
+
 // Routes is the whole route table.
-func Routes(checks []Check) http.Handler {
+func (s *Server) Routes() http.Handler {
 	mux := http.NewServeMux()
-	mux.HandleFunc("GET /healthz", healthz(checks))
+	mux.HandleFunc("GET /healthz", healthz(s.Checks))
+	mux.HandleFunc("GET "+CallbackPath, s.battlenetCallback)
 	return mux
 }
 

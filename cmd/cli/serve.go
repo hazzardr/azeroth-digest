@@ -7,8 +7,10 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"net/url"
 	"os"
 	"os/signal"
+	"strings"
 	"sync"
 	"syscall"
 	"time"
@@ -16,6 +18,7 @@ import (
 	"azeroth-digest/internal/blizzard"
 	"azeroth-digest/internal/db"
 	"azeroth-digest/internal/discord"
+	"azeroth-digest/internal/link"
 	"azeroth-digest/internal/pricing"
 	"azeroth-digest/internal/web"
 )
@@ -26,6 +29,8 @@ const (
 	// shutdownTimeout bounds how long a stop waits for HTTP requests in flight, and for the Discord gateway to
 	// close.
 	shutdownTimeout = 10 * time.Second
+	// writeTimeout bounds a response. The Battle.net callback makes several API calls, so it's generous.
+	writeTimeout = 45 * time.Second
 )
 
 // ServeCommand is the long-running process: the Discord bot, the HTTP server, and the hourly scrape.
@@ -39,6 +44,9 @@ type ServeCommand struct {
 	DB   string `default:"data/azdg.db" env:"AZDG_DB"   type:"path" help:"SQLite database path."`
 	Host string `default:"127.0.0.1"    env:"AZDG_HOST"             help:"HTTP listen address."`
 	Port string `default:"8080"         env:"PORT"                  help:"HTTP listen port."`
+	// BaseURL is the public URL; Battle.net redirects to BaseURL + web.CallbackPath, which must be registered on
+	// the Battle.net client exactly.
+	BaseURL string `env:"AZDG_BASE_URL" help:"Public URL of the HTTP server. Default http://localhost:PORT."`
 
 	Region       string `default:"us" enum:"us,eu,kr,tw" env:"AZDG_REGION" help:"API region to scrape."`
 	Ruleset      []int  `default:"1"                                       help:"Ruleset IDs to scrape."`
@@ -52,6 +60,10 @@ func (s *ServeCommand) Run() error {
 	}
 	if s.ScrapeMinute < 0 || s.ScrapeMinute > 59 {
 		return fmt.Errorf("--scrape-minute must be 0-59, got %d", s.ScrapeMinute)
+	}
+	baseURL, err := parseBaseURL(s.BaseURL, s.Port)
+	if err != nil {
+		return err
 	}
 
 	// A stop signal cancels ctx: the scrape stops, then HTTP and Discord shut down.
@@ -72,7 +84,15 @@ func (s *ServeCommand) Run() error {
 	}
 	defer listener.Close() // already closed by Serve/Shutdown on the normal path
 
-	bot, err := connectDiscord(ctx, s.DiscordToken)
+	client := blizzard.NewClient(ctx, region, s.ClientID, s.ClientSecret)
+	linker := &link.Linker{
+		DB:     sqlDB,
+		OAuth:  blizzard.OAuthConfig(s.ClientID, s.ClientSecret, baseURL+web.CallbackPath),
+		Region: region,
+		App:    client,
+	}
+
+	bot, err := connectDiscord(ctx, s.DiscordToken, &discord.Deps{Linker: linker})
 	if err != nil {
 		return err
 	}
@@ -83,7 +103,6 @@ func (s *ServeCommand) Run() error {
 	}()
 	slog.InfoContext(ctx, "discord connected")
 
-	client := blizzard.NewClient(ctx, region, s.ClientID, s.ClientSecret)
 	checks := []web.Check{
 		{Name: "database", Run: sqlDB.PingContext, Critical: true},
 		{Name: "discord", Run: bot.Check},
@@ -95,15 +114,17 @@ func (s *ServeCommand) Run() error {
 	}
 	slog.InfoContext(ctx, "startup checks passed")
 
+	routes := &web.Server{Checks: checks, Linker: linker, OnLinked: bot.NotifyLinked}
 	server := &http.Server{
-		Handler:      web.Routes(checks),
+		Handler:      routes.Routes(),
 		ReadTimeout:  5 * time.Second,
-		WriteTimeout: shutdownTimeout,
+		WriteTimeout: writeTimeout,
 		IdleTimeout:  120 * time.Second,
 	}
 	served := make(chan error, 1)
 	go func() { served <- server.Serve(listener) }()
-	slog.InfoContext(ctx, "http listening", slog.String("addr", addr))
+	slog.InfoContext(ctx, "http listening", slog.String("addr", addr),
+		slog.String("battlenet_redirect", linker.OAuth.RedirectURL))
 
 	scraper := &pricing.Scraper{Client: client, DB: sqlDB}
 	var wg sync.WaitGroup
@@ -122,19 +143,25 @@ func (s *ServeCommand) Run() error {
 	case <-ctx.Done():
 		slog.Info("shutting down")
 	}
+	return errors.Join(serveErr, shutdown(server, &wg))
+}
 
-	shutdownCtx, cancel := context.WithTimeout(context.Background(), shutdownTimeout)
+// shutdown stops HTTP, giving requests in flight shutdownTimeout, and waits for the scrape to stop. The scrape
+// commits each snapshot in one transaction, so cancelling it mid-run loses nothing already stored.
+func shutdown(server *http.Server, scrape *sync.WaitGroup) error {
+	ctx, cancel := context.WithTimeout(context.Background(), shutdownTimeout)
 	defer cancel()
-	if err := server.Shutdown(shutdownCtx); err != nil {
-		serveErr = errors.Join(serveErr, fmt.Errorf("shut down http: %w", err))
+	var err error
+	if shutdownErr := server.Shutdown(ctx); shutdownErr != nil {
+		err = fmt.Errorf("shut down http: %w", shutdownErr)
 	}
-	wg.Wait() // the scrape commits each snapshot in one transaction, so cancelling it mid-run loses nothing stored
-	return serveErr
+	scrape.Wait()
+	return err
 }
 
 // connectDiscord logs the bot in and waits for the gateway, so a bad token fails startup.
-func connectDiscord(ctx context.Context, token string) (*discord.Bot, error) {
-	bot, err := discord.NewBot(token)
+func connectDiscord(ctx context.Context, token string, deps *discord.Deps) (*discord.Bot, error) {
+	bot, err := discord.NewBot(token, deps)
 	if err != nil {
 		return nil, fmt.Errorf("create discord bot: %w", err)
 	}
@@ -147,4 +174,21 @@ func connectDiscord(ctx context.Context, token string) (*discord.Bot, error) {
 		return nil, fmt.Errorf("connect to discord: %w", err)
 	}
 	return bot, nil
+}
+
+// parseBaseURL checks the public URL: http(s), a host, and no path, since routes live at the root. Empty means
+// http://localhost:PORT, for local runs.
+func parseBaseURL(raw, port string) (string, error) {
+	if raw == "" {
+		raw = "http://localhost:" + port
+	}
+	raw = strings.TrimSuffix(raw, "/")
+	u, err := url.Parse(raw)
+	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
+		return "", fmt.Errorf("AZDG_BASE_URL must be an http(s) URL like https://azdg.example.com, got %q", raw)
+	}
+	if u.Path != "" || u.RawQuery != "" || u.Fragment != "" || u.User != nil {
+		return "", fmt.Errorf("AZDG_BASE_URL must be just a scheme and host, with no path, got %q", raw)
+	}
+	return raw, nil
 }

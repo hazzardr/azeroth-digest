@@ -16,7 +16,7 @@ type SyncCommand struct {
 }
 
 func (s *SyncCommand) Run() error {
-	b, err := discord.NewBot(s.Token)
+	b, err := discord.NewBot(s.Token, nil)
 	if err != nil {
 		return fmt.Errorf("failed to create discord bot: %w", err)
 	}

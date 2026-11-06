@@ -8,6 +8,15 @@ Notable changes to azeroth-digest. The format follows
 
 ### Added
 
+- `/link` links your Battle.net account from the bot's DM and stores your WoW:
+  Forever characters with their professions and known recipes. The login
+  button works once, for 10 minutes, and only for the person who ran `/link`.
+  No Battle.net token is stored. The bot DMs a summary when it's done.
+- `/characters` lists your linked characters and professions.
+- `/unlink` deletes your link, characters and professions.
+- `AZDG_BASE_URL` sets the public URL Battle.net redirects to after login
+  (default `http://localhost:$PORT`). Register `AZDG_BASE_URL` +
+  `/auth/battlenet/callback` on the Battle.net client.
 - `azeroth-digest serve` runs everything in one long-running process: the
   Discord bot, an HTTP server with `GET /healthz`, and an auction house scrape
   at startup and at :20 past every hour. It's configured by `AZDG_HOST`,

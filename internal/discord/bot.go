@@ -14,6 +14,8 @@ import (
 	"github.com/disgoorg/disgo/handler/middleware"
 	"github.com/disgoorg/disgo/rest"
 	"github.com/disgoorg/snowflake/v2"
+
+	"azeroth-digest/internal/link"
 )
 
 type SlashCommand struct {
@@ -22,8 +24,18 @@ type SlashCommand struct {
 	HandleFunc handler.SlashCommandHandler
 }
 
-var commands = []SlashCommand{
-	pingCommand,
+// Deps are what the command handlers need. Syncing commands passes nil: it only reads their metadata.
+type Deps struct {
+	Linker *link.Linker
+}
+
+func commandList(d *Deps) []SlashCommand {
+	return []SlashCommand{
+		pingCommand,
+		linkCommand(d),
+		unlinkCommand(d),
+		charactersCommand(d),
+	}
 }
 
 // The bot is DM-only: users install it to their own account (not to a server) and use its commands in their DM
@@ -34,12 +46,14 @@ var (
 )
 
 type Bot struct {
-	client *bot.Client
+	client   *bot.Client
+	commands []SlashCommand
 }
 
-func NewBot(discordToken string) (*Bot, error) {
-	b := &Bot{}
-	r := initializeEventListeners()
+// NewBot builds the bot. deps may be nil when only syncing commands.
+func NewBot(discordToken string, deps *Deps) (*Bot, error) {
+	b := &Bot{commands: commandList(deps)}
+	r := initializeEventListeners(b.commands)
 
 	client, err := disgo.New(discordToken,
 		bot.WithGatewayConfigOpts(
@@ -102,8 +116,8 @@ func (b *Bot) Check(context.Context) error {
 }
 
 func (b *Bot) SyncCommands() error {
-	creates := make([]discord.ApplicationCommandCreate, len(commands))
-	for i, cmd := range commands {
+	creates := make([]discord.ApplicationCommandCreate, len(b.commands))
+	for i, cmd := range b.commands {
 		creates[i] = cmd.Metadata
 	}
 	err := handler.SyncCommands(b.client, creates, make([]snowflake.ID, 0))
@@ -115,7 +129,7 @@ func (b *Bot) Close(ctx context.Context) {
 	b.client.Close(ctx)
 }
 
-func initializeEventListeners() *handler.Mux {
+func initializeEventListeners(commands []SlashCommand) *handler.Mux {
 	r := handler.New()
 	r.Use(middleware.Logger)
 	for _, cmd := range commands {

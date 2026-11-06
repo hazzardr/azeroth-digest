@@ -6,7 +6,8 @@ Battle.net API every hour into SQLite.
 ## Running locally
 
 Install the tools with `mise install`, copy `.env.example` to `.env` and fill
-it in, then:
+it in, then register `http://localhost:8080/auth/battlenet/callback` as a
+redirect URL on your Battle.net client. Then:
 
 - `mise run serve` runs the bot, the HTTP server and the hourly scrape.
 - `mise run scrape` stores one snapshot of the auction houses and exits.
@@ -24,6 +25,10 @@ Portal:
   Install isn't needed), and give User Install the `applications.commands`
   scope. People add the bot with the install link on that page.
 - **Bot:** no privileged gateway intents are needed.
+
+Commands, all in the bot's DM: `/link` links a Battle.net account and stores
+its WoW: Forever characters and professions, `/characters` lists them, and
+`/unlink` deletes them.
 
 Run `mise run sync` after changing a command so Discord picks it up.
 
@@ -43,11 +48,19 @@ and run `azeroth-digest serve`. They can rely on the following.
   | `AZDG_DISC_TOKEN` | The Discord bot token |
   | `AZDG_BNET_CLIENT_ID`, `AZDG_BNET_CLIENT_SECRET` | The Battle.net API client |
   | `AZDG_DB` | An absolute path to the database file |
+  | `AZDG_BASE_URL` | The public `https://` URL, with no path. Battle.net redirects to it after `/link` |
   | `AZDG_HOST` | Default `127.0.0.1`; keep it behind a reverse proxy or tunnel |
   | `PORT` | Default `8080` |
   | `AZDG_REGION` | Default `us` |
 
 - **Serving:** plain HTTP on `AZDG_HOST:PORT`; TLS ends in front of it.
+- **Battle.net login:** `/link` sends people to Battle.net, which redirects
+  back to `AZDG_BASE_URL` + `/auth/battlenet/callback`. That exact URL must be
+  registered on the Battle.net client, and `/auth/` is the path to rate-limit
+  in front of the app. The callback trades the code for a token, reads the
+  account's character list once and drops the token; no Battle.net token is
+  stored. A callback can take a few seconds, since it reads each character's
+  professions.
 - **Health:** `GET /healthz` answers `application/health+json` in the
   [IETF health check draft](https://datatracker.ietf.org/doc/html/draft-inadarei-api-health-check)
   format, with an overall `status` and one entry per check under `checks`:

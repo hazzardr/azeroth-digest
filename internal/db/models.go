@@ -9,6 +9,38 @@ import (
 	"time"
 )
 
+type Character struct {
+	Region        string
+	CharacterID   int64
+	DiscordUserID int64
+	Slug          string
+	Name          string
+	Surname       string
+	Level         int64
+	ClassName     string
+	RaceName      string
+	Faction       string
+	UpdatedAt     time.Time
+}
+
+type CharacterProfession struct {
+	Region         string
+	CharacterID    int64
+	ProfessionID   int64
+	Name           string
+	Secondary      int64
+	SkillPoints    int64
+	MaxSkillPoints int64
+}
+
+type CharacterRecipe struct {
+	Region       string
+	CharacterID  int64
+	ProfessionID int64
+	RecipeID     int64
+	Name         string
+}
+
 type ItemPrice struct {
 	SnapshotID       int64
 	ItemID           int64
@@ -17,6 +49,19 @@ type ItemPrice struct {
 	MedianUnitBuyout sql.NullInt64
 	Quantity         int64
 	Auctions         int64
+}
+
+type LinkState struct {
+	StateHash     []byte
+	DiscordUserID int64
+	ExpiresAt     time.Time
+}
+
+type LinkedAccount struct {
+	DiscordUserID      int64
+	Region             string
+	BattlenetAccountID int64
+	LinkedAt           time.Time
 }
 
 type Snapshot struct {

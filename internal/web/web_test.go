@@ -18,7 +18,7 @@ func TestHealthz(t *testing.T) {
 		{Name: "database", Critical: true, Run: func(context.Context) error { return dbErr }},
 		{Name: "discord", Run: func(context.Context) error { return discordErr }},
 	}
-	routes := web.Routes(checks)
+	routes := (&web.Server{Checks: checks}).Routes()
 	get := func(t *testing.T) (int, web.Health, string) {
 		t.Helper()
 		rr := httptest.NewRecorder()

@@ -11,6 +11,149 @@ import (
 	"time"
 )
 
+const deleteCharactersForUser = `-- name: DeleteCharactersForUser :exec
+DELETE FROM characters
+WHERE discord_user_id = ?
+`
+
+// Cascades to professions and recipes; a re-link stores the account's current characters fresh.
+func (q *Queries) DeleteCharactersForUser(ctx context.Context, discordUserID int64) error {
+	_, err := q.db.ExecContext(ctx, deleteCharactersForUser, discordUserID)
+	return err
+}
+
+const deleteExpiredLinkStates = `-- name: DeleteExpiredLinkStates :exec
+DELETE FROM link_states
+WHERE expires_at <= ?
+`
+
+func (q *Queries) DeleteExpiredLinkStates(ctx context.Context, expiresAt time.Time) error {
+	_, err := q.db.ExecContext(ctx, deleteExpiredLinkStates, expiresAt)
+	return err
+}
+
+const deleteLinkedAccount = `-- name: DeleteLinkedAccount :execrows
+DELETE FROM linked_accounts
+WHERE discord_user_id = ?
+`
+
+// Unlink: cascades to the user's characters, professions and recipes.
+func (q *Queries) DeleteLinkedAccount(ctx context.Context, discordUserID int64) (int64, error) {
+	result, err := q.db.ExecContext(ctx, deleteLinkedAccount, discordUserID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
+const deleteOtherLinksToAccount = `-- name: DeleteOtherLinksToAccount :exec
+DELETE FROM linked_accounts
+WHERE region = ? AND battlenet_account_id = ? AND discord_user_id != ?
+`
+
+type DeleteOtherLinksToAccountParams struct {
+	Region             string
+	BattlenetAccountID int64
+	DiscordUserID      int64
+}
+
+// Before linking a Battle.net account, detach it from any other Discord user (cascades to their characters).
+func (q *Queries) DeleteOtherLinksToAccount(ctx context.Context, arg DeleteOtherLinksToAccountParams) error {
+	_, err := q.db.ExecContext(ctx, deleteOtherLinksToAccount, arg.Region, arg.BattlenetAccountID, arg.DiscordUserID)
+	return err
+}
+
+const insertCharacter = `-- name: InsertCharacter :exec
+INSERT INTO characters (region, character_id, discord_user_id, slug, name, surname, level, class_name, race_name,
+                        faction, updated_at)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+`
+
+type InsertCharacterParams struct {
+	Region        string
+	CharacterID   int64
+	DiscordUserID int64
+	Slug          string
+	Name          string
+	Surname       string
+	Level         int64
+	ClassName     string
+	RaceName      string
+	Faction       string
+	UpdatedAt     time.Time
+}
+
+func (q *Queries) InsertCharacter(ctx context.Context, arg InsertCharacterParams) error {
+	_, err := q.db.ExecContext(ctx, insertCharacter,
+		arg.Region,
+		arg.CharacterID,
+		arg.DiscordUserID,
+		arg.Slug,
+		arg.Name,
+		arg.Surname,
+		arg.Level,
+		arg.ClassName,
+		arg.RaceName,
+		arg.Faction,
+		arg.UpdatedAt,
+	)
+	return err
+}
+
+const insertCharacterProfession = `-- name: InsertCharacterProfession :exec
+INSERT INTO character_professions (region, character_id, profession_id, name, secondary, skill_points,
+                                   max_skill_points)
+VALUES (?, ?, ?, ?, ?, ?, ?)
+`
+
+type InsertCharacterProfessionParams struct {
+	Region         string
+	CharacterID    int64
+	ProfessionID   int64
+	Name           string
+	Secondary      int64
+	SkillPoints    int64
+	MaxSkillPoints int64
+}
+
+func (q *Queries) InsertCharacterProfession(ctx context.Context, arg InsertCharacterProfessionParams) error {
+	_, err := q.db.ExecContext(ctx, insertCharacterProfession,
+		arg.Region,
+		arg.CharacterID,
+		arg.ProfessionID,
+		arg.Name,
+		arg.Secondary,
+		arg.SkillPoints,
+		arg.MaxSkillPoints,
+	)
+	return err
+}
+
+const insertCharacterRecipe = `-- name: InsertCharacterRecipe :exec
+INSERT INTO character_recipes (region, character_id, profession_id, recipe_id, name)
+VALUES (?, ?, ?, ?, ?)
+ON CONFLICT DO NOTHING
+`
+
+type InsertCharacterRecipeParams struct {
+	Region       string
+	CharacterID  int64
+	ProfessionID int64
+	RecipeID     int64
+	Name         string
+}
+
+func (q *Queries) InsertCharacterRecipe(ctx context.Context, arg InsertCharacterRecipeParams) error {
+	_, err := q.db.ExecContext(ctx, insertCharacterRecipe,
+		arg.Region,
+		arg.CharacterID,
+		arg.ProfessionID,
+		arg.RecipeID,
+		arg.Name,
+	)
+	return err
+}
+
 const insertItemPrice = `-- name: InsertItemPrice :exec
 INSERT INTO item_prices (snapshot_id, item_id, bonus_lists, min_unit_buyout, median_unit_buyout, quantity, auctions)
 VALUES (?, ?, ?, ?, ?, ?, ?)
@@ -36,6 +179,22 @@ func (q *Queries) InsertItemPrice(ctx context.Context, arg InsertItemPriceParams
 		arg.Quantity,
 		arg.Auctions,
 	)
+	return err
+}
+
+const insertLinkState = `-- name: InsertLinkState :exec
+INSERT INTO link_states (state_hash, discord_user_id, expires_at)
+VALUES (?, ?, ?)
+`
+
+type InsertLinkStateParams struct {
+	StateHash     []byte
+	DiscordUserID int64
+	ExpiresAt     time.Time
+}
+
+func (q *Queries) InsertLinkState(ctx context.Context, arg InsertLinkStateParams) error {
+	_, err := q.db.ExecContext(ctx, insertLinkState, arg.StateHash, arg.DiscordUserID, arg.ExpiresAt)
 	return err
 }
 
@@ -165,4 +324,150 @@ func (q *Queries) LatestSnapshotTime(ctx context.Context, arg LatestSnapshotTime
 	var last_modified time.Time
 	err := row.Scan(&last_modified)
 	return last_modified, err
+}
+
+const listCharacterProfessions = `-- name: ListCharacterProfessions :many
+SELECT p.character_id, p.profession_id, p.name, p.secondary, p.skill_points, p.max_skill_points
+FROM character_professions p
+JOIN characters c ON c.region = p.region AND c.character_id = p.character_id
+WHERE c.discord_user_id = ?
+ORDER BY p.character_id, p.secondary, p.name
+`
+
+type ListCharacterProfessionsRow struct {
+	CharacterID    int64
+	ProfessionID   int64
+	Name           string
+	Secondary      int64
+	SkillPoints    int64
+	MaxSkillPoints int64
+}
+
+func (q *Queries) ListCharacterProfessions(ctx context.Context, discordUserID int64) ([]ListCharacterProfessionsRow, error) {
+	rows, err := q.db.QueryContext(ctx, listCharacterProfessions, discordUserID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListCharacterProfessionsRow
+	for rows.Next() {
+		var i ListCharacterProfessionsRow
+		if err := rows.Scan(
+			&i.CharacterID,
+			&i.ProfessionID,
+			&i.Name,
+			&i.Secondary,
+			&i.SkillPoints,
+			&i.MaxSkillPoints,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listCharacters = `-- name: ListCharacters :many
+SELECT region, character_id, slug, name, surname, level, class_name, race_name, faction, updated_at
+FROM characters
+WHERE discord_user_id = ?
+ORDER BY level DESC, name, surname
+`
+
+type ListCharactersRow struct {
+	Region      string
+	CharacterID int64
+	Slug        string
+	Name        string
+	Surname     string
+	Level       int64
+	ClassName   string
+	RaceName    string
+	Faction     string
+	UpdatedAt   time.Time
+}
+
+func (q *Queries) ListCharacters(ctx context.Context, discordUserID int64) ([]ListCharactersRow, error) {
+	rows, err := q.db.QueryContext(ctx, listCharacters, discordUserID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListCharactersRow
+	for rows.Next() {
+		var i ListCharactersRow
+		if err := rows.Scan(
+			&i.Region,
+			&i.CharacterID,
+			&i.Slug,
+			&i.Name,
+			&i.Surname,
+			&i.Level,
+			&i.ClassName,
+			&i.RaceName,
+			&i.Faction,
+			&i.UpdatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const takeLinkState = `-- name: TakeLinkState :one
+DELETE FROM link_states
+WHERE state_hash = ?
+RETURNING discord_user_id, expires_at
+`
+
+type TakeLinkStateRow struct {
+	DiscordUserID int64
+	ExpiresAt     time.Time
+}
+
+// Deletes and returns a pending login, so each state works once. sql.ErrNoRows: unknown or already used.
+func (q *Queries) TakeLinkState(ctx context.Context, stateHash []byte) (TakeLinkStateRow, error) {
+	row := q.db.QueryRowContext(ctx, takeLinkState, stateHash)
+	var i TakeLinkStateRow
+	err := row.Scan(&i.DiscordUserID, &i.ExpiresAt)
+	return i, err
+}
+
+const upsertLinkedAccount = `-- name: UpsertLinkedAccount :exec
+INSERT INTO linked_accounts (discord_user_id, region, battlenet_account_id, linked_at)
+VALUES (?, ?, ?, ?)
+ON CONFLICT (discord_user_id) DO UPDATE SET
+    region = excluded.region,
+    battlenet_account_id = excluded.battlenet_account_id,
+    linked_at = excluded.linked_at
+`
+
+type UpsertLinkedAccountParams struct {
+	DiscordUserID      int64
+	Region             string
+	BattlenetAccountID int64
+	LinkedAt           time.Time
+}
+
+func (q *Queries) UpsertLinkedAccount(ctx context.Context, arg UpsertLinkedAccountParams) error {
+	_, err := q.db.ExecContext(ctx, upsertLinkedAccount,
+		arg.DiscordUserID,
+		arg.Region,
+		arg.BattlenetAccountID,
+		arg.LinkedAt,
+	)
+	return err
 }
