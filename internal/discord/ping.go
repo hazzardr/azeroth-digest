@@ -23,26 +23,23 @@ func HandlePing(_ discord.SlashCommandInteractionData, e *handler.CommandEvent) 
 		gatewayPing = e.Client().Gateway.Latency().String()
 	}
 
-	eb := discord.NewEmbedBuilder().
-		SetTitle("Pong!").
+	// Embeds are immutable values in disgo v0.20: every With*/Add* returns a copy.
+	embed := discord.NewEmbed().
+		WithTitle("Pong!").
 		AddField("Rest", "loading...", false).
 		AddField("Gateway", gatewayPing, false).
-		SetColor(colorSuccess)
+		WithColor(colorSuccess)
 	defer func() {
-		start := time.Now().UnixNano()
+		start := time.Now()
 		_, _ = e.Client().Rest.GetBotApplicationInfo()
-		duration := time.Now().UnixNano() - start
-		eb.SetField(0, "Round Trip", time.Duration(duration).String(), false)
+		updated := embed.WithField(0, "Round Trip", time.Since(start).String(), false)
 		if _, err := e.Client().Rest.UpdateInteractionResponse(
 			e.ApplicationID(),
 			e.Token(),
-			discord.MessageUpdate{Embeds: &[]discord.Embed{eb.Build()}},
+			discord.MessageUpdate{Embeds: &[]discord.Embed{updated}},
 		); err != nil {
 			slog.Error("failed to update ping embed: ", slog.Any("err", err))
 		}
 	}()
-	return e.Respond(discord.InteractionResponseTypeCreateMessage, discord.NewMessageCreateBuilder().
-		SetEmbeds(eb.Build()).
-		Build(),
-	)
+	return e.Respond(discord.InteractionResponseTypeCreateMessage, discord.NewMessageCreate().WithEmbeds(embed))
 }
