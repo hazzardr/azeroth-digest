@@ -21,9 +21,10 @@ const (
 	welcomeIntro = "## Account linked!\n" +
 		"Welcome to Azeroth Digest. These are the WoW: Forever characters on your Battle.net account. " +
 		"Choose the professions you want in your digest, and it will follow the auction house prices behind " +
-		"those recipes. Change them any time with /characters."
+		"those recipes. Change them any time with /characters, and choose when the digest arrives with /schedule."
 	charactersIntro = "## Your characters"
-	savedIntro      = "## Your characters\n✅ Saved. Your digest follows auction house prices for the ticked professions."
+	savedIntro      = "## Your characters\n✅ Saved. Your digest follows auction house prices for the ticked " +
+		"professions. Choose when it arrives with /schedule."
 )
 
 func linkCommand(d *Deps) SlashCommand {

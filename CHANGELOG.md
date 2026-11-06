@@ -6,6 +6,16 @@ Notable changes to azeroth-digest. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- **Digest DMs on a schedule:** `/schedule` picks once a day at 9 AM or 6 PM,
+  or twice a day, Eastern time (New York, through daylight saving), and the
+  days of the week. `/mute` pauses the digest and keeps the schedule; run it
+  again, or save `/schedule`, to turn it back on. Until auction house trends
+  exist, the digest lists your chosen professions and skills.
+- `azeroth-digest digest send --user <id>` sends one digest at once, to see
+  how it looks without waiting for a slot.
+
 ## [0.1.0] - 2026-11-06
 
 The first release: a Discord bot for WoW: Forever that tracks auction house

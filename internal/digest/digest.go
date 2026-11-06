@@ -1,0 +1,270 @@
+// Package digest schedules the digest DMs: two fixed slots a day, 09:00 and 18:00 New York time, on the days
+// each user picks. It decides who is due and claims each delivery once; rendering and sending are the bot's.
+package digest
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"fmt"
+	"log/slog"
+	"strings"
+	"time"
+	_ "time/tzdata" // embed the zone database: the VM's may be minimal, and the slots must follow New York's DST
+
+	"azeroth-digest/internal/db"
+	"azeroth-digest/internal/link"
+)
+
+// Location is where the slots' wall-clock times hold, through daylight saving.
+var Location = mustLoad("America/New_York")
+
+func mustLoad(name string) *time.Location {
+	loc, err := time.LoadLocation(name)
+	if err != nil {
+		panic(fmt.Sprintf("load %s: %v", name, err)) // embedded by time/tzdata, so this can't fail at runtime
+	}
+	return loc
+}
+
+// Slot is one of the two daily delivery times.
+type Slot int
+
+const (
+	Morning Slot = iota // 09:00 New York
+	Evening             // 18:00 New York
+)
+
+var slotHours = map[Slot]int{Morning: 9, Evening: 18}
+
+// String is how the slot reads to users.
+func (s Slot) String() string {
+	if s == Evening {
+		return "6 PM"
+	}
+	return "9 AM"
+}
+
+// at is the slot's time on the New York date of day.
+func (s Slot) at(day time.Time) time.Time {
+	d := day.In(Location)
+	return time.Date(d.Year(), d.Month(), d.Day(), slotHours[s], 0, 0, 0, Location)
+}
+
+// Window is how long after a slot's time a digest still goes out, so a restart just after 09:00 sends late
+// rather than skipping the morning.
+const Window = time.Hour
+
+// AllDays is every weekday in the Days bitmask.
+const AllDays = 1<<7 - 1
+
+// Schedule is when one user gets their digest.
+type Schedule struct {
+	Morning, Evening bool
+	// Days is a bitmask of New York weekdays: bit 0 Sunday through bit 6 Saturday (time.Weekday).
+	Days  uint8
+	Muted bool
+}
+
+// On reports whether the schedule includes a weekday.
+func (s Schedule) On(d time.Weekday) bool { return s.Days&(1<<d) != 0 }
+
+// slots lists the schedule's slots in delivery order.
+func (s Schedule) slots() []Slot {
+	var out []Slot
+	if s.Morning {
+		out = append(out, Morning)
+	}
+	if s.Evening {
+		out = append(out, Evening)
+	}
+	return out
+}
+
+// Next is the schedule's next delivery strictly after now, ignoring Muted; zero if it has no slot or day.
+func (s Schedule) Next(now time.Time) time.Time {
+	for i := range 8 { // today plus the next 7 days covers every weekday
+		day := now.In(Location).AddDate(0, 0, i)
+		if !s.On(day.Weekday()) {
+			continue
+		}
+		for _, slot := range s.slots() {
+			if t := slot.at(day); t.After(now) {
+				return t
+			}
+		}
+	}
+	return time.Time{}
+}
+
+// Describe says when the digest goes out, e.g. "twice a day (9 AM and 6 PM Eastern) on weekdays".
+func (s Schedule) Describe() string {
+	var when string
+	switch {
+	case s.Morning && s.Evening:
+		when = "twice a day (9 AM and 6 PM Eastern)"
+	case s.Evening:
+		when = "once a day at 6 PM Eastern"
+	default:
+		when = "once a day at 9 AM Eastern"
+	}
+	return when + " " + describeDays(s.Days)
+}
+
+func describeDays(days uint8) string {
+	switch days & AllDays {
+	case AllDays:
+		return "every day"
+	case 0b0111110:
+		return "on weekdays"
+	case 0b1000001:
+		return "on weekends"
+	}
+	var names []string
+	for d := time.Monday; ; d = (d + 1) % 7 { // Monday first, Sunday last
+		if days&(1<<d) != 0 {
+			names = append(names, d.String()[:3])
+		}
+		if d == time.Sunday {
+			break
+		}
+	}
+	return "on " + strings.Join(names, ", ")
+}
+
+// Get returns the user's schedule; false if they haven't set one.
+func Get(ctx context.Context, sqlDB *sql.DB, discordUserID int64) (Schedule, bool, error) {
+	row, err := db.New(sqlDB).GetDigestSchedule(ctx, discordUserID)
+	if errors.Is(err, sql.ErrNoRows) {
+		return Schedule{}, false, nil
+	}
+	if err != nil {
+		return Schedule{}, false, fmt.Errorf("get digest schedule: %w", err)
+	}
+	days := uint8(row.Days) //nolint:gosec // a CHECK keeps days in 1..127
+	return Schedule{Morning: row.Morning == 1, Evening: row.Evening == 1, Days: days, Muted: row.Muted == 1}, true, nil
+}
+
+// ErrNotLinked means the user has no linked Battle.net account, so there's nothing to schedule.
+var ErrNotLinked = errors.New("no linked Battle.net account")
+
+// Save stores the user's schedule and unmutes it.
+func Save(ctx context.Context, sqlDB *sql.DB, discordUserID int64, s Schedule, now time.Time) error {
+	if !s.Morning && !s.Evening {
+		return errors.New("a schedule needs a slot")
+	}
+	if s.Days&AllDays == 0 {
+		return errors.New("a schedule needs a day")
+	}
+	err := db.New(sqlDB).UpsertDigestSchedule(ctx, db.UpsertDigestScheduleParams{
+		DiscordUserID: discordUserID, Morning: boolInt(s.Morning), Evening: boolInt(s.Evening),
+		Days: int64(s.Days & AllDays), UpdatedAt: now.UTC(),
+	})
+	if err != nil && strings.Contains(err.Error(), "FOREIGN KEY") {
+		return ErrNotLinked
+	}
+	if err != nil {
+		return fmt.Errorf("save digest schedule: %w", err)
+	}
+	return nil
+}
+
+// SetMuted mutes or unmutes the user's schedule; false if they have none.
+func SetMuted(ctx context.Context, sqlDB *sql.DB, discordUserID int64, muted bool, now time.Time) (bool, error) {
+	n, err := db.New(sqlDB).SetDigestMuted(ctx, db.SetDigestMutedParams{
+		Muted: boolInt(muted), UpdatedAt: now.UTC(), DiscordUserID: discordUserID,
+	})
+	if err != nil {
+		return false, fmt.Errorf("set digest muted: %w", err)
+	}
+	return n > 0, nil
+}
+
+func boolInt(b bool) int64 {
+	if b {
+		return 1
+	}
+	return 0
+}
+
+// Deliver renders and sends one digest. The slot is when it was due.
+type Deliver func(ctx context.Context, discordUserID int64, slot time.Time, chars []link.Character) error
+
+// Sender sends the digests that are due.
+type Sender struct {
+	DB         *sql.DB
+	Characters func(ctx context.Context, discordUserID int64) ([]link.Character, error)
+	Deliver    Deliver
+}
+
+// SendDue sends every digest due at now: for each slot whose window holds now, every user on that slot and
+// weekday who hasn't had it yet. Each delivery is claimed in the database before it's sent, so it goes out at
+// most once even across restarts; a failed send is logged and not retried. It returns how many were sent.
+func (s *Sender) SendDue(ctx context.Context, now time.Time) (int, error) {
+	sent := 0
+	var errs []error
+	for _, slot := range []Slot{Morning, Evening} {
+		at := slot.at(now)
+		if now.Before(at) || !now.Before(at.Add(Window)) {
+			continue
+		}
+		q := db.New(s.DB)
+		due, err := q.ListDueDigests(ctx, db.ListDueDigestsParams{
+			EveningSlot: int64(slot), Weekday: int64(at.Weekday()), SlotAt: at.UTC(),
+		})
+		if err != nil {
+			return sent, fmt.Errorf("list due digests: %w", err)
+		}
+		for _, userID := range due {
+			ok, err := s.sendOne(ctx, userID, at, now)
+			if err != nil {
+				if ctx.Err() != nil {
+					return sent, ctx.Err()
+				}
+				slog.WarnContext(ctx, "send digest", slog.Int64("discord_user", userID), slog.Any("err", err))
+				errs = append(errs, err)
+				continue
+			}
+			if ok {
+				sent++
+			}
+		}
+	}
+	return sent, errors.Join(errs...)
+}
+
+func (s *Sender) sendOne(ctx context.Context, userID int64, slot, now time.Time) (bool, error) {
+	claimed, err := db.New(s.DB).ClaimDigestDelivery(ctx, db.ClaimDigestDeliveryParams{
+		DiscordUserID: userID, SlotAt: slot.UTC(), SentAt: now.UTC(),
+	})
+	if err != nil {
+		return false, fmt.Errorf("claim delivery: %w", err)
+	}
+	if claimed == 0 {
+		return false, nil // another tick got it
+	}
+	chars, err := s.Characters(ctx, userID)
+	if err != nil {
+		return false, fmt.Errorf("read characters: %w", err)
+	}
+	if err := s.Deliver(ctx, userID, slot, chars); err != nil {
+		return false, fmt.Errorf("deliver: %w", err)
+	}
+	return true, nil
+}
+
+// Run checks for due digests every minute until ctx is done.
+func (s *Sender) Run(ctx context.Context) {
+	ticker := time.NewTicker(time.Minute)
+	defer ticker.Stop()
+	for {
+		if n, err := s.SendDue(ctx, time.Now()); n > 0 || err != nil {
+			slog.InfoContext(ctx, "digests sent", slog.Int("sent", n), slog.Bool("errors", err != nil))
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+		}
+	}
+}

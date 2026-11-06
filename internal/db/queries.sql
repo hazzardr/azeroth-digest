@@ -169,3 +169,47 @@ ORDER BY c.character_id;
 UPDATE characters
 SET image_url = ?
 WHERE region = ? AND character_id = ?;
+
+-- name: GetDigestSchedule :one
+-- sql.ErrNoRows: the user has no schedule yet.
+SELECT morning, evening, days, muted
+FROM digest_schedules
+WHERE discord_user_id = ?;
+
+-- name: UpsertDigestSchedule :exec
+-- Saving a schedule also unmutes it.
+INSERT INTO digest_schedules (discord_user_id, morning, evening, days, muted, updated_at)
+VALUES (?, ?, ?, ?, 0, ?)
+ON CONFLICT (discord_user_id) DO UPDATE SET
+    morning = excluded.morning,
+    evening = excluded.evening,
+    days = excluded.days,
+    muted = 0,
+    updated_at = excluded.updated_at;
+
+-- name: SetDigestMuted :execrows
+-- 0 rows: the user has no schedule.
+UPDATE digest_schedules
+SET muted = ?, updated_at = ?
+WHERE discord_user_id = ?;
+
+-- name: ListDueDigests :many
+-- Users whose digest goes out in this slot: not muted, the slot and weekday chosen, at least one profession in
+-- the digest, and not already claimed for this slot.
+SELECT s.discord_user_id
+FROM digest_schedules s
+WHERE s.muted = 0
+  AND CASE CAST(sqlc.arg(evening_slot) AS INTEGER) WHEN 1 THEN s.evening ELSE s.morning END = 1
+  AND (s.days >> sqlc.arg(weekday)) & 1 = 1
+  AND EXISTS (SELECT 1 FROM digest_professions d WHERE d.discord_user_id = s.discord_user_id)
+  AND NOT EXISTS (
+      SELECT 1 FROM digest_deliveries x
+      WHERE x.discord_user_id = s.discord_user_id AND x.slot_at = sqlc.arg(slot_at)
+  )
+ORDER BY s.discord_user_id;
+
+-- name: ClaimDigestDelivery :execrows
+-- 0 rows: already claimed for this slot.
+INSERT INTO digest_deliveries (discord_user_id, slot_at, sent_at)
+VALUES (?, ?, ?)
+ON CONFLICT DO NOTHING;

@@ -42,11 +42,26 @@ type CharacterRecipe struct {
 	Name         string
 }
 
+type DigestDelivery struct {
+	DiscordUserID int64
+	SlotAt        time.Time
+	SentAt        time.Time
+}
+
 type DigestProfession struct {
 	DiscordUserID int64
 	Region        string
 	CharacterID   int64
 	ProfessionID  int64
+}
+
+type DigestSchedule struct {
+	DiscordUserID int64
+	Morning       int64
+	Evening       int64
+	Days          int64
+	Muted         int64
+	UpdatedAt     time.Time
 }
 
 type ItemPrice struct {

@@ -17,6 +17,7 @@ import (
 
 	"azeroth-digest/internal/blizzard"
 	"azeroth-digest/internal/db"
+	"azeroth-digest/internal/digest"
 	"azeroth-digest/internal/discord"
 	"azeroth-digest/internal/link"
 	"azeroth-digest/internal/pricing"
@@ -140,6 +141,9 @@ func (s *ServeCommand) Run() error {
 			}
 		})
 	})
+	// Digest DMs at 9 AM and 6 PM New York time, for whoever has them scheduled.
+	digests := &digest.Sender{DB: sqlDB, Characters: linker.Characters, Deliver: bot.SendDigest}
+	wg.Go(func() { digests.Run(ctx) })
 
 	var serveErr error
 	select {

@@ -11,6 +11,27 @@ import (
 	"time"
 )
 
+const claimDigestDelivery = `-- name: ClaimDigestDelivery :execrows
+INSERT INTO digest_deliveries (discord_user_id, slot_at, sent_at)
+VALUES (?, ?, ?)
+ON CONFLICT DO NOTHING
+`
+
+type ClaimDigestDeliveryParams struct {
+	DiscordUserID int64
+	SlotAt        time.Time
+	SentAt        time.Time
+}
+
+// 0 rows: already claimed for this slot.
+func (q *Queries) ClaimDigestDelivery(ctx context.Context, arg ClaimDigestDeliveryParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, claimDigestDelivery, arg.DiscordUserID, arg.SlotAt, arg.SentAt)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
 const deleteCharacterProfessions = `-- name: DeleteCharacterProfessions :exec
 DELETE FROM character_professions
 WHERE region = ? AND character_id = ?
@@ -113,6 +134,32 @@ WHERE digest_professions.discord_user_id = ?
 func (q *Queries) DeleteStaleDigestProfessions(ctx context.Context, discordUserID int64) error {
 	_, err := q.db.ExecContext(ctx, deleteStaleDigestProfessions, discordUserID)
 	return err
+}
+
+const getDigestSchedule = `-- name: GetDigestSchedule :one
+SELECT morning, evening, days, muted
+FROM digest_schedules
+WHERE discord_user_id = ?
+`
+
+type GetDigestScheduleRow struct {
+	Morning int64
+	Evening int64
+	Days    int64
+	Muted   int64
+}
+
+// sql.ErrNoRows: the user has no schedule yet.
+func (q *Queries) GetDigestSchedule(ctx context.Context, discordUserID int64) (GetDigestScheduleRow, error) {
+	row := q.db.QueryRowContext(ctx, getDigestSchedule, discordUserID)
+	var i GetDigestScheduleRow
+	err := row.Scan(
+		&i.Morning,
+		&i.Evening,
+		&i.Days,
+		&i.Muted,
+	)
+	return i, err
 }
 
 const insertCharacter = `-- name: InsertCharacter :exec
@@ -589,6 +636,51 @@ func (q *Queries) ListDigestProfessions(ctx context.Context, discordUserID int64
 	return items, nil
 }
 
+const listDueDigests = `-- name: ListDueDigests :many
+SELECT s.discord_user_id
+FROM digest_schedules s
+WHERE s.muted = 0
+  AND CASE CAST(?1 AS INTEGER) WHEN 1 THEN s.evening ELSE s.morning END = 1
+  AND (s.days >> ?2) & 1 = 1
+  AND EXISTS (SELECT 1 FROM digest_professions d WHERE d.discord_user_id = s.discord_user_id)
+  AND NOT EXISTS (
+      SELECT 1 FROM digest_deliveries x
+      WHERE x.discord_user_id = s.discord_user_id AND x.slot_at = ?3
+  )
+ORDER BY s.discord_user_id
+`
+
+type ListDueDigestsParams struct {
+	EveningSlot int64
+	Weekday     int64
+	SlotAt      time.Time
+}
+
+// Users whose digest goes out in this slot: not muted, the slot and weekday chosen, at least one profession in
+// the digest, and not already claimed for this slot.
+func (q *Queries) ListDueDigests(ctx context.Context, arg ListDueDigestsParams) ([]int64, error) {
+	rows, err := q.db.QueryContext(ctx, listDueDigests, arg.EveningSlot, arg.Weekday, arg.SlotAt)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []int64
+	for rows.Next() {
+		var discord_user_id int64
+		if err := rows.Scan(&discord_user_id); err != nil {
+			return nil, err
+		}
+		items = append(items, discord_user_id)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listSelectedCharacters = `-- name: ListSelectedCharacters :many
 SELECT DISTINCT c.region, c.character_id, c.slug
 FROM characters c
@@ -625,6 +717,27 @@ func (q *Queries) ListSelectedCharacters(ctx context.Context, region string) ([]
 		return nil, err
 	}
 	return items, nil
+}
+
+const setDigestMuted = `-- name: SetDigestMuted :execrows
+UPDATE digest_schedules
+SET muted = ?, updated_at = ?
+WHERE discord_user_id = ?
+`
+
+type SetDigestMutedParams struct {
+	Muted         int64
+	UpdatedAt     time.Time
+	DiscordUserID int64
+}
+
+// 0 rows: the user has no schedule.
+func (q *Queries) SetDigestMuted(ctx context.Context, arg SetDigestMutedParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, setDigestMuted, arg.Muted, arg.UpdatedAt, arg.DiscordUserID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
 }
 
 const takeLinkState = `-- name: TakeLinkState :one
@@ -677,6 +790,37 @@ type UpdateCharacterImageParams struct {
 
 func (q *Queries) UpdateCharacterImage(ctx context.Context, arg UpdateCharacterImageParams) error {
 	_, err := q.db.ExecContext(ctx, updateCharacterImage, arg.ImageUrl, arg.Region, arg.CharacterID)
+	return err
+}
+
+const upsertDigestSchedule = `-- name: UpsertDigestSchedule :exec
+INSERT INTO digest_schedules (discord_user_id, morning, evening, days, muted, updated_at)
+VALUES (?, ?, ?, ?, 0, ?)
+ON CONFLICT (discord_user_id) DO UPDATE SET
+    morning = excluded.morning,
+    evening = excluded.evening,
+    days = excluded.days,
+    muted = 0,
+    updated_at = excluded.updated_at
+`
+
+type UpsertDigestScheduleParams struct {
+	DiscordUserID int64
+	Morning       int64
+	Evening       int64
+	Days          int64
+	UpdatedAt     time.Time
+}
+
+// Saving a schedule also unmutes it.
+func (q *Queries) UpsertDigestSchedule(ctx context.Context, arg UpsertDigestScheduleParams) error {
+	_, err := q.db.ExecContext(ctx, upsertDigestSchedule,
+		arg.DiscordUserID,
+		arg.Morning,
+		arg.Evening,
+		arg.Days,
+		arg.UpdatedAt,
+	)
 	return err
 }
 

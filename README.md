@@ -33,7 +33,17 @@ Commands, all in the bot's DM:
   professions** button, which opens a checklist of each character's
   professions (up to 5 characters, Discord's limit for one form).
 - `/characters` shows the same card, to change the choices later.
-- `/unlink` deletes the link, characters and choices.
+- `/schedule` sets when the digest DM arrives: once a day at 9 AM or 6 PM,
+  or twice a day, Eastern time (New York, so it holds through daylight
+  saving), on the days you pick. There's no digest until you set one.
+- `/mute` pauses the digest, keeping the schedule; run it again (or save
+  `/schedule`) to turn it back on.
+- `/unlink` deletes the link, characters, choices and schedule.
+
+Until auction house trends exist, the digest lists your chosen professions
+and skills. To see one without waiting for 9 AM or 6 PM, `azeroth-digest
+digest send --user <discord user ID>` sends one at once (REST only, so it
+doesn't compete with a running `serve`, and it doesn't count as a delivery).
 
 Run `mise run sync` after changing a command so Discord picks it up.
 
@@ -92,6 +102,11 @@ and run `azeroth-digest serve`. They can rely on the following.
   characters with a profession in someone's digest, and checks linked
   characters that have none yet, since Blizzard publishes new and
   low-level characters late.
+- **Digests:** `serve` checks every minute for digest DMs due at 9 AM or
+  6 PM New York time, and sends one up to an hour late after a restart. Each
+  is recorded before it's sent, so it goes out at most once; a failed send
+  (say, someone blocked DMs from apps) is logged and not retried. The zone
+  database is built into the binary.
 - **Data:** one SQLite file at `AZDG_DB`. SQLite writes a rollback journal
   beside it, so the service user needs write access to the directory. Back it
   up with `sqlite3 -readonly <db> ".backup <file>"`, which is safe while the

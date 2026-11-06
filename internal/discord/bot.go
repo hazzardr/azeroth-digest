@@ -35,6 +35,8 @@ func commandList(d *Deps) []SlashCommand {
 		linkCommand(d),
 		unlinkCommand(d),
 		charactersCommand(d),
+		scheduleCommand(d),
+		muteCommand(d),
 	}
 }
 
@@ -57,6 +59,7 @@ func NewBot(discordToken string, deps *Deps) (*Bot, error) {
 	r := initializeEventListeners(b.commands)
 	if deps != nil {
 		registerDigestHandlers(r, deps)
+		registerScheduleHandlers(r, deps)
 	}
 
 	client, err := disgo.New(discordToken,
