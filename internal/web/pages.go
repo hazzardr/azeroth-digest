@@ -74,16 +74,18 @@ code { font: 0.9em ui-monospace, SFMono-Regular, Menlo, monospace; padding: 1px 
 {{define "landing"}}{{template "head" "Azeroth Digest"}}
 <main>
 <p class="brand">Azeroth Digest</p>
-<h1>Your WoW: Forever professions, in your Discord DMs</h1>
-<p class="lead">Azeroth Digest is a Discord bot that sends you a personalized digest for the professions your
-characters have learned.</p>
+<h1>Auction house trends for the recipes you know</h1>
+<p class="lead">Azeroth Digest sends you a personal profession digest for WoW: Forever in your Discord DMs. It
+tracks auction house prices for your characters' professions and recipes, so you can see which crafts and
+materials are worth your time.</p>
 {{if .InstallURL}}<a class="button" href="{{.InstallURL}}">Add to Discord</a>{{end}}
 <ol class="steps">
 <li><strong>Add Azeroth Digest to your Discord account.</strong> It's installed to you, not to a server, so
 there's nothing to set up.</li>
-<li><strong>Link Battle.net.</strong> In your DM with Azeroth Digest, run <code>/link</code> and log in.</li>
-<li><strong>Choose your professions.</strong> The bot lists your characters; tick the professions you want in
-your digest. Change them any time with <code>/characters</code>.</li>
+<li><strong>Link Battle.net.</strong> In your DM with Azeroth Digest, run <code>/link</code> and log in, so it
+knows your characters' professions and recipes.</li>
+<li><strong>Choose your professions.</strong> Tick the ones you want in your digest, and Azeroth Digest follows
+the auction house prices behind those recipes. Change them any time with <code>/characters</code>.</li>
 </ol>
 <p class="fine">Azeroth Digest reads your character list when you link and never keeps your Battle.net login.
 <code>/unlink</code> deletes everything it stored. Not affiliated with Blizzard Entertainment.</p>
