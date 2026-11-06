@@ -33,6 +33,11 @@ Notable changes to azeroth-digest. The format follows
   and `--ah`, and reads `AZDG_BNET_CLIENT_ID` and `AZDG_BNET_CLIENT_SECRET`.
 - **Breaking:** `bot serve` is replaced by `serve`. `bot sync` is unchanged.
 - A failed command now exits with status 1 instead of 0.
+- **Breaking:** the bot is DM-only. Its commands are installed to a user's
+  account and work only in the DM with the bot, not in servers. Enable User
+  Install in the Developer Portal (see the README), then run `bot sync`.
+- The bot asks Discord for no gateway intents, so Message Content no longer
+  needs to be enabled in the Developer Portal.
 
 ### Removed
 

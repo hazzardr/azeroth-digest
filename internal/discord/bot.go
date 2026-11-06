@@ -26,6 +26,13 @@ var commands = []SlashCommand{
 	pingCommand,
 }
 
+// The bot is DM-only: users install it to their own account (not to a server) and use its commands in their DM
+// with the bot. Every command sets both fields; TestCommandsAreDMOnly enforces it.
+var (
+	userInstall = []discord.ApplicationIntegrationType{discord.ApplicationIntegrationTypeUserInstall}
+	botDMOnly   = []discord.InteractionContextType{discord.InteractionContextTypeBotDM}
+)
+
 type Bot struct {
 	client *bot.Client
 }
@@ -36,12 +43,9 @@ func NewBot(discordToken string) (*Bot, error) {
 
 	client, err := disgo.New(discordToken,
 		bot.WithGatewayConfigOpts(
-			gateway.WithIntents(
-				gateway.IntentGuildMessages,
-				gateway.IntentMessageContent,
-				gateway.IntentGuilds,
-				gateway.IntentDirectMessages,
-			),
+			// Slash commands arrive as interactions, which need no intents. Asking for none also means no privileged
+			// intent (Message Content) has to be enabled in the Developer Portal.
+			gateway.WithIntents(gateway.IntentsNone),
 			gateway.WithPresenceOpts(
 				gateway.WithListeningActivity("Crunching the numbers..."),
 				gateway.WithOnlineStatus(discord.OnlineStatusOnline),

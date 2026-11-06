@@ -10,8 +10,10 @@ import (
 
 var pingCommand = SlashCommand{
 	Metadata: discord.SlashCommandCreate{
-		Name:        "ping",
-		Description: "Pings the bot server",
+		Name:             "ping",
+		Description:      "Pings the bot server",
+		IntegrationTypes: userInstall,
+		Contexts:         botDMOnly,
 	},
 	Path:       "/ping",
 	HandleFunc: HandlePing,

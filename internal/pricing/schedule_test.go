@@ -2,6 +2,7 @@ package pricing_test
 
 import (
 	"context"
+	"errors"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -61,5 +62,14 @@ func TestScrapeRulesetsReportsFailure(t *testing.T) {
 	// The fake API has no ruleset 2, so listing its AHs fails.
 	if err := s.ScrapeRulesets(t.Context(), []int{1, 2}, nil); err == nil {
 		t.Error("ruleset 2 should fail")
+	}
+}
+
+func TestScrapeRulesetsStopsQuietlyOnCancel(t *testing.T) {
+	s := newScraper(t, &fakeAPI{lastModified: "Thu, 5 Nov 2026 21:17:20 GMT"})
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	if err := s.ScrapeRulesets(ctx, []int{1, 2}, nil); !errors.Is(err, context.Canceled) {
+		t.Errorf("err = %v, want context.Canceled", err)
 	}
 }

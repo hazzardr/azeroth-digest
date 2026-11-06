@@ -14,6 +14,11 @@ func (s *Scraper) ScrapeRulesets(ctx context.Context, rulesetIDs, ahIDs []int) e
 	var failed bool
 	for _, rulesetID := range rulesetIDs {
 		results, err := s.Scrape(ctx, rulesetID, ahIDs)
+		if ctx.Err() != nil {
+			// Stopping mid-scrape: every snapshot already stored was committed whole, so there's nothing to report.
+			slog.InfoContext(context.WithoutCancel(ctx), "scrape stopped", slog.String("region", region))
+			return ctx.Err()
+		}
 		for _, r := range results {
 			slog.InfoContext(ctx, "auction house scraped",
 				slog.String("region", region),

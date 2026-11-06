@@ -14,6 +14,19 @@ it in, then:
 
 `mise tasks` lists the rest.
 
+## Discord setup
+
+The bot works only in DMs: people install it to their own account, not to a
+server, and run its commands in their DM with the bot. In the Developer
+Portal:
+
+- **Installation:** under Installation Contexts, enable User Install (Guild
+  Install isn't needed), and give User Install the `applications.commands`
+  scope. People add the bot with the install link on that page.
+- **Bot:** no privileged gateway intents are needed.
+
+Run `mise run sync` after changing a command so Discord picks it up.
+
 ## Deploying
 
 azeroth-digest is one static binary. Deployments install it from a release
