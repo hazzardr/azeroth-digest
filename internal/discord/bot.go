@@ -2,6 +2,9 @@ package discord
 
 import (
 	"context"
+	"errors"
+	"fmt"
+	"time"
 
 	"github.com/disgoorg/disgo"
 	"github.com/disgoorg/disgo/bot"
@@ -9,6 +12,7 @@ import (
 	"github.com/disgoorg/disgo/gateway"
 	"github.com/disgoorg/disgo/handler"
 	"github.com/disgoorg/disgo/handler/middleware"
+	"github.com/disgoorg/disgo/rest"
 	"github.com/disgoorg/snowflake/v2"
 )
 
@@ -52,9 +56,45 @@ func NewBot(discordToken string) (*Bot, error) {
 	return b, nil
 }
 
-// Start connects the bot to the Discord gateway. ctx bounds only the connection attempt.
-func (b *Bot) Start(ctx context.Context) error {
-	return b.client.OpenGateway(ctx)
+// readyPoll is how often Connect checks whether the gateway is ready.
+const readyPoll = 100 * time.Millisecond
+
+// Connect checks the token over REST, opens the gateway, and waits until Discord sends READY. Discord rejects a
+// bad token or a privileged intent the app isn't granted by closing the gateway after it opens, so without the
+// wait those failures would only show up in the background. ctx bounds the whole attempt.
+func (b *Bot) Connect(ctx context.Context) error {
+	if _, err := b.client.Rest.GetBotApplicationInfo(rest.WithCtx(ctx)); err != nil {
+		return fmt.Errorf("check bot token: %w", err)
+	}
+	if err := b.client.OpenGateway(ctx); err != nil {
+		return fmt.Errorf("open gateway: %w", err)
+	}
+	ticker := time.NewTicker(readyPoll)
+	defer ticker.Stop()
+	for {
+		switch b.client.Gateway.Status() {
+		case gateway.StatusReady:
+			return nil
+		case gateway.StatusDisconnected:
+			return errors.New("gateway closed before READY: check the bot token, " +
+				"and that any privileged intents the bot asks for are enabled in the Developer Portal")
+		default:
+		}
+		select {
+		case <-ctx.Done():
+			return fmt.Errorf("wait for gateway READY (status %s): %w", b.client.Gateway.Status(), ctx.Err())
+		case <-ticker.C:
+		}
+	}
+}
+
+// Check reports whether the gateway connection is up. disgo reconnects on its own after a drop, so a failure
+// here is usually brief.
+func (b *Bot) Check(context.Context) error {
+	if status := b.client.Gateway.Status(); status != gateway.StatusReady {
+		return fmt.Errorf("gateway %s", status)
+	}
+	return nil
 }
 
 func (b *Bot) SyncCommands() error {

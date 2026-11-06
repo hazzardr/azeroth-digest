@@ -152,3 +152,10 @@ func (c *Client) Commodities(ctx context.Context, rulesetID, ahID int, since tim
 		Commodities:  doc.Auctions,
 	}, nil
 }
+
+// Check makes one small authenticated request, the ruleset index, to confirm the credentials work and the
+// API answers.
+func (c *Client) Check(ctx context.Context) error {
+	_, err := c.Rulesets(ctx)
+	return err
+}

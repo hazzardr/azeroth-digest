@@ -35,8 +35,13 @@ and run `azeroth-digest serve`. They can rely on the following.
   | `AZDG_REGION` | Default `us` |
 
 - **Serving:** plain HTTP on `AZDG_HOST:PORT`; TLS ends in front of it.
-- **Health:** `GET /healthz` answers `200 ok` when the database answers,
-  `503` otherwise.
+- **Health:** `GET /healthz` checks the database, the Discord gateway and the
+  Battle.net API (one small authenticated request), and answers one line per
+  check, such as `discord: ok` or `battlenet: failed`. It answers `200` when
+  every check passes and `503` otherwise, and logs the failure details. The
+  same checks run at startup, after the Discord login, and any failure stops
+  the process with status 1 before it serves or scrapes. A bad Discord token
+  or Battle.net secret therefore fails the deploy instead of the first scrape.
 - **Scraping:** once at startup, then at :20 past every hour, just after
   Blizzard republishes at about :17. An unchanged auction house costs one
   `304`, so restarts are cheap.

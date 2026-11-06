@@ -20,8 +20,13 @@ import (
 	"azeroth-digest/internal/web"
 )
 
-// shutdownTimeout bounds how long a stop waits for HTTP requests in flight and for the Discord gateway to close.
-const shutdownTimeout = 10 * time.Second
+const (
+	// connectTimeout bounds the Discord login at startup.
+	connectTimeout = 30 * time.Second
+	// shutdownTimeout bounds how long a stop waits for HTTP requests in flight, and for the Discord gateway to
+	// close.
+	shutdownTimeout = 10 * time.Second
+)
 
 // ServeCommand is the long-running process: the Discord bot, the HTTP server, and the hourly scrape.
 // Configuration is environment variables; the flags exist for local runs.
@@ -59,14 +64,39 @@ func (s *ServeCommand) Run() error {
 	}
 	defer sqlDB.Close()
 
-	// Listen before anything connects outward, so a taken port fails startup at once.
+	// Bind before connecting outward, so a taken port fails startup at once.
 	addr := net.JoinHostPort(s.Host, s.Port)
 	listener, err := (&net.ListenConfig{}).Listen(ctx, "tcp", addr)
 	if err != nil {
 		return fmt.Errorf("listen: %w", err)
 	}
+	defer listener.Close() // already closed by Serve/Shutdown on the normal path
+
+	bot, err := connectDiscord(ctx, s.DiscordToken)
+	if err != nil {
+		return err
+	}
+	defer func() {
+		closeCtx, cancel := context.WithTimeout(context.Background(), shutdownTimeout)
+		defer cancel()
+		bot.Close(closeCtx)
+	}()
+	slog.InfoContext(ctx, "discord connected")
+
+	client := blizzard.NewClient(ctx, region, s.ClientID, s.ClientSecret)
+	checks := []web.Check{
+		{Name: "database", Run: sqlDB.PingContext},
+		{Name: "discord", Run: bot.Check},
+		{Name: "battlenet", Run: client.Check},
+	}
+	// Fail fast: a bad token or unreachable dependency stops startup instead of surfacing at the first scrape.
+	if err := web.CheckAll(ctx, checks); err != nil {
+		return fmt.Errorf("startup checks: %w", err)
+	}
+	slog.InfoContext(ctx, "startup checks passed")
+
 	server := &http.Server{
-		Handler:      web.Routes(sqlDB),
+		Handler:      web.Routes(checks),
 		ReadTimeout:  5 * time.Second,
 		WriteTimeout: shutdownTimeout,
 		IdleTimeout:  120 * time.Second,
@@ -75,16 +105,7 @@ func (s *ServeCommand) Run() error {
 	go func() { served <- server.Serve(listener) }()
 	slog.InfoContext(ctx, "http listening", slog.String("addr", addr))
 
-	bot, err := discord.NewBot(s.DiscordToken)
-	if err != nil {
-		return errors.Join(fmt.Errorf("create discord bot: %w", err), server.Close())
-	}
-	if err := bot.Start(ctx); err != nil {
-		return errors.Join(fmt.Errorf("connect to discord: %w", err), server.Close())
-	}
-	slog.InfoContext(ctx, "discord connection successful")
-
-	scraper := &pricing.Scraper{Client: blizzard.NewClient(ctx, region, s.ClientID, s.ClientSecret), DB: sqlDB}
+	scraper := &pricing.Scraper{Client: client, DB: sqlDB}
 	var wg sync.WaitGroup
 	wg.Go(func() {
 		pricing.Hourly(ctx, s.ScrapeMinute, func(ctx context.Context) {
@@ -107,7 +128,23 @@ func (s *ServeCommand) Run() error {
 	if err := server.Shutdown(shutdownCtx); err != nil {
 		serveErr = errors.Join(serveErr, fmt.Errorf("shut down http: %w", err))
 	}
-	bot.Close(shutdownCtx)
 	wg.Wait() // the scrape commits each snapshot in one transaction, so cancelling it mid-run loses nothing stored
 	return serveErr
+}
+
+// connectDiscord logs the bot in and waits for the gateway, so a bad token fails startup.
+func connectDiscord(ctx context.Context, token string) (*discord.Bot, error) {
+	bot, err := discord.NewBot(token)
+	if err != nil {
+		return nil, fmt.Errorf("create discord bot: %w", err)
+	}
+	ctx, cancel := context.WithTimeout(ctx, connectTimeout)
+	defer cancel()
+	if err := bot.Connect(ctx); err != nil {
+		closeCtx, cancelClose := context.WithTimeout(context.Background(), shutdownTimeout)
+		defer cancelClose()
+		bot.Close(closeCtx) // stop any reconnect loop the gateway started
+		return nil, fmt.Errorf("connect to discord: %w", err)
+	}
+	return bot, nil
 }
