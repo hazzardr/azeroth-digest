@@ -114,7 +114,9 @@ func (s *ServeCommand) Run() error {
 	}
 	slog.InfoContext(ctx, "startup checks passed")
 
-	routes := &web.Server{Checks: checks, Linker: linker, OnLinked: bot.NotifyLinked}
+	routes := &web.Server{
+		InstallURL: bot.InstallURL(), Checks: checks, Linker: linker, OnLinked: bot.NotifyLinked,
+	}
 	server := &http.Server{
 		Handler:      routes.Routes(),
 		ReadTimeout:  5 * time.Second,

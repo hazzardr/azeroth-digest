@@ -1,12 +1,14 @@
 package web
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
-	"html/template"
 	"log/slog"
 	"net/http"
+	"slices"
+	"strings"
 	"time"
 
 	"azeroth-digest/internal/link"
@@ -66,41 +68,65 @@ func (s *Server) battlenetCallback(w http.ResponseWriter, r *http.Request) {
 	if s.OnLinked != nil {
 		s.OnLinked(context.WithoutCancel(ctx), linked)
 	}
-	message, next := linkedSummary(linked)
-	renderPage(w, http.StatusOK, pageSuccess, "Account successfully linked!", message, next)
+	renderResult(w, http.StatusOK, linkedPage(linked))
 }
 
-// linkedSummary explains what was found, and that only characters with a profession can go in the digest.
-func linkedSummary(linked link.Linked) (string, string) {
+// portraitHost serves Blizzard's character renders and icons, the only images the result page shows.
+const portraitHost = "https://render.worldofwarcraft.com/"
+
+// linkedPage shows what was linked: each character with its portrait, and a note that only characters with a
+// profession can go in the digest.
+func linkedPage(linked link.Linked) resultPage {
+	chars := slices.Clone(linked.Characters)
+	slices.SortStableFunc(chars, func(a, b link.Character) int {
+		if hasA, hasB := len(a.Professions) > 0, len(b.Professions) > 0; hasA != hasB {
+			if hasA {
+				return -1
+			}
+			return 1
+		}
+		return cmp.Compare(b.Level, a.Level)
+	})
 	withProfessions := 0
-	for _, c := range linked.Characters {
-		if len(c.Professions) > 0 {
+	cards := make([]pageCharacter, 0, len(chars))
+	for _, c := range chars {
+		name := strings.TrimSpace(c.Name + " " + c.Surname)
+		card := pageCharacter{
+			Name:          name,
+			Detail:        fmt.Sprintf("Level %d %s", c.Level, c.Class),
+			NoProfessions: len(c.Professions) == 0,
+		}
+		if strings.HasPrefix(c.ImageURL, portraitHost) {
+			card.ImageURL = c.ImageURL
+		} else if r := []rune(name); len(r) > 0 {
+			card.Initial = string(r[0])
+		}
+		if !card.NoProfessions {
 			withProfessions++
 		}
+		cards = append(cards, card)
 	}
-	found := fmt.Sprintf("Welcome to Azeroth Digest! We found %s on your Battle.net account",
-		plural(len(linked.Characters), "WoW: Forever character"))
-	const later = "Characters without professions show up once they've learned one: Blizzard can take a while to " +
-		"publish new or low-level characters, and Azeroth Digest checks for them every hour."
-	switch {
-	case withProfessions == 0:
-		return found + ", but none of them has a profession yet. Only characters with professions can go in " +
-				"your digest.",
-			later + " You can close this tab."
-	case withProfessions == len(linked.Characters):
-		return found + ".",
-			"Head back to Discord: your DM with Azeroth Digest lists them. Choose the professions you want in " +
-				"your digest, and you're all set. You can close this tab."
+
+	const later = "Characters without professions join once they've learned one; Azeroth Digest checks every hour."
+	page := resultPage{
+		Kind:    pageSuccess,
+		Heading: "Account successfully linked!",
+		Message: fmt.Sprintf("Welcome to Azeroth Digest! We found %s on your Battle.net account.",
+			plural(len(chars), "WoW: Forever character")),
+		Characters: cards,
+	}
+	switch withProfessions {
+	case 0:
+		page.Next = "None of these characters has a profession yet, and only characters with professions can go " +
+			"in your digest. " + later + " You can close this tab."
+	case len(chars):
+		page.Next = "Head back to Discord: your DM with Azeroth Digest lists them. Choose the professions you " +
+			"want in your digest, and you're all set. You can close this tab."
 	default:
-		verb := "have"
-		if withProfessions == 1 {
-			verb = "has"
-		}
-		return fmt.Sprintf("%s, and %d of them %s professions you can add to your digest.",
-				found, withProfessions, verb),
-			"Head back to Discord to choose them in your DM with Azeroth Digest. " + later +
-				" You can close this tab."
+		page.Next = "Head back to Discord to choose professions for your digest in your DM with Azeroth Digest. " +
+			later + " You can close this tab."
 	}
+	return page
 }
 
 func plural(n int, noun string) string {
@@ -116,72 +142,3 @@ const (
 	pageInfo    = "info"
 	pageError   = "error"
 )
-
-var page = template.Must(template.New("page").Parse(`<!doctype html>
-<html lang="en">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="robots" content="noindex">
-<title>{{.Heading}} · Azeroth Digest</title>
-<style>
-:root {
-  --bg: #f4f1ea; --card: #fffdf8; --text: #2b2620; --muted: #6b6257; --border: #e4ddd0;
-  --success: #2f8f5b; --info: #b07a1f; --error: #b8433a;
-}
-@media (prefers-color-scheme: dark) {
-  :root { --bg: #15130f; --card: #201d18; --text: #efe8dc; --muted: #a89e90; --border: #36312a;
-          --success: #5cc48a; --info: #e0aa4a; --error: #e7766c; }
-}
-* { box-sizing: border-box; }
-body { margin: 0; min-height: 100vh; display: grid; place-items: center; padding: 24px 16px;
-       font: 16px/1.6 ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
-       color: var(--text); background: var(--bg); }
-main { width: 100%; max-width: 30rem; background: var(--card); border: 1px solid var(--border);
-       border-radius: 16px; padding: 40px 32px 32px; text-align: center;
-       box-shadow: 0 1px 2px rgb(0 0 0 / 0.04), 0 12px 32px rgb(0 0 0 / 0.08); }
-.brand { margin: 0 0 28px; font-size: 0.8rem; font-weight: 600; letter-spacing: 0.12em;
-         text-transform: uppercase; color: var(--muted); }
-.icon { width: 64px; height: 64px; margin: 0 auto 20px; color: var(--accent); }
-.success { --accent: var(--success); } .info { --accent: var(--info); } .error { --accent: var(--error); }
-h1 { margin: 0 0 12px; font-size: 1.6rem; line-height: 1.25; }
-p { margin: 0 0 12px; }
-.next { margin-top: 20px; padding-top: 20px; border-top: 1px solid var(--border); color: var(--muted);
-        font-size: 0.95rem; }
-</style>
-</head>
-<body>
-<main class="{{.Kind}}">
-<p class="brand">Azeroth Digest</p>
-<svg class="icon" viewBox="0 0 64 64" aria-hidden="true">
-<circle cx="32" cy="32" r="30" fill="currentColor" opacity="0.14"/>
-{{if eq .Kind "success"}}<path d="M19 33.5l8.5 8.5L45 24.5" fill="none" stroke="currentColor" stroke-width="5"
-  stroke-linecap="round" stroke-linejoin="round"/>
-{{- else if eq .Kind "info"}}<path d="M32 29v15" stroke="currentColor" stroke-width="5" stroke-linecap="round"/>
-<circle cx="32" cy="20" r="3.2" fill="currentColor"/>
-{{- else}}<path d="M23 23l18 18M41 23L23 41" stroke="currentColor" stroke-width="5" stroke-linecap="round"/>
-{{- end}}
-</svg>
-<h1>{{.Heading}}</h1>
-<p>{{.Message}}</p>
-<p class="next">{{.Next}}</p>
-</main>
-</body>
-</html>
-`))
-
-// renderPage writes a small static page. The headers keep it from being framed, cached, indexed, or leaking
-// the callback URL (which holds the code) in a Referer.
-func renderPage(w http.ResponseWriter, status int, kind, heading, message, next string) {
-	h := w.Header()
-	h.Set("Content-Type", "text/html; charset=utf-8")
-	h.Set("Cache-Control", "no-store")
-	h.Set("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'")
-	h.Set("Referrer-Policy", "no-referrer")
-	h.Set("X-Content-Type-Options", "nosniff")
-	w.WriteHeader(status)
-	data := struct{ Kind, Heading, Message, Next string }{kind, heading, message, next}
-	if err := page.Execute(w, data); err != nil {
-		slog.Error("render page", slog.Any("err", err))
-	}
-}

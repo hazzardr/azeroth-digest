@@ -58,8 +58,10 @@ func CheckAll(ctx context.Context, checks []Check) error {
 
 // Server holds what the HTTP handlers need.
 type Server struct {
-	Checks []Check
-	Linker Linker
+	// InstallURL adds the bot to a visitor's Discord account; the landing page's button. Optional.
+	InstallURL string
+	Checks     []Check
+	Linker     Linker
 	// OnLinked runs after a successful link, e.g. to DM the user a summary. Optional.
 	OnLinked func(context.Context, link.Linked)
 }
@@ -72,6 +74,7 @@ type Linker interface {
 // Routes is the whole route table.
 func (s *Server) Routes() http.Handler {
 	mux := http.NewServeMux()
+	mux.HandleFunc("GET /{$}", s.landing)
 	mux.HandleFunc("GET /healthz", healthz(s.Checks))
 	mux.HandleFunc("GET "+CallbackPath, s.battlenetCallback)
 	return requestLog(mux)

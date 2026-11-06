@@ -59,6 +59,8 @@ and run `azeroth-digest serve`. They can rely on the following.
   | `AZDG_REGION` | Default `us` |
 
 - **Serving:** plain HTTP on `AZDG_HOST:PORT`; TLS ends in front of it.
+  `GET /` is a public landing page with an **Add to Discord** button (the
+  user-install link), for sharing the bot.
 - **Battle.net login:** `/link` sends people to Battle.net, which redirects
   back to `AZDG_BASE_URL` + `/auth/battlenet/callback`. That exact URL must be
   registered on the Battle.net client, and `/auth/` is the path to rate-limit

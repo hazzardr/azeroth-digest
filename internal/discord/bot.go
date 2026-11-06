@@ -128,6 +128,13 @@ func (b *Bot) SyncCommands() error {
 	return err
 }
 
+// InstallURL is the link that adds the bot to a person's own Discord account (user install), for the landing
+// page. It needs the application ID, which disgo reads from the token.
+func (b *Bot) InstallURL() string {
+	return "https://discord.com/oauth2/authorize?client_id=" + b.client.ApplicationID.String() +
+		"&integration_type=1&scope=applications.commands"
+}
+
 // Close disconnects from the gateway, waiting for it until ctx is done.
 func (b *Bot) Close(ctx context.Context) {
 	b.client.Close(ctx)

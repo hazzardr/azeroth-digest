@@ -89,26 +89,51 @@ func TestBattlenetCallback(t *testing.T) {
 	}
 }
 
-func TestLinkedSummaryExplainsProfessionlessCharacters(t *testing.T) {
-	withProf := link.Character{Professions: []link.Profession{{Name: "Tailoring"}}}
+func TestLinkedPageShowsCharacters(t *testing.T) {
+	shuggie := link.Character{
+		Name: "Shuggie", Surname: "Nite", Level: 16, Class: "Mage",
+		ImageURL:    "https://render.worldofwarcraft.com/forever-us/character/18/5341202-avatar.jpg",
+		Professions: []link.Profession{{Name: "Tailoring"}},
+	}
+	davina := link.Character{Name: "Davina", Surname: "Asaria", Level: 20, Class: "Priest",
+		ImageURL: "https://evil.example/tracker.png"} // not a Blizzard render: shown as an initial
 	tests := []struct {
 		name  string
 		chars []link.Character
-		want  string
+		want  []string
 	}{
-		{"some", []link.Character{withProf, {}, {}}, "3 WoW: Forever characters on your Battle.net account, and 1 of"},
-		{"all", []link.Character{withProf}, "1 WoW: Forever character on your Battle.net account."},
-		{"none", []link.Character{{}, {}}, "none of them has a profession yet"},
+		{"some without professions", []link.Character{davina, shuggie}, []string{
+			"We found 2 WoW: Forever characters", "Shuggie Nite", "Level 16 Mage", shuggie.ImageURL,
+			`class="waiting"`, "No professions yet", "join once they&#39;ve learned one",
+		}},
+		{"all with professions", []link.Character{shuggie}, []string{"1 WoW: Forever character on", "you&#39;re all set"}},
+		{"none with professions", []link.Character{davina}, []string{"None of these characters has a profession"}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			rr := httptest.NewRecorder()
-			linker := &fakeLinker{chars: tt.chars}
-			(&web.Server{Linker: linker}).Routes().ServeHTTP(rr, httptest.NewRequestWithContext(t.Context(),
-				http.MethodGet, web.CallbackPath+"?state=s&code=c", nil))
-			if !strings.Contains(rr.Body.String(), tt.want) {
-				t.Errorf("page doesn't say %q:\n%s", tt.want, rr.Body.String())
+			(&web.Server{Linker: &fakeLinker{chars: tt.chars}}).Routes().ServeHTTP(rr,
+				httptest.NewRequestWithContext(t.Context(), http.MethodGet, web.CallbackPath+"?state=s&code=c", nil))
+			body := rr.Body.String()
+			for _, want := range tt.want {
+				if !strings.Contains(body, want) {
+					t.Errorf("page doesn't contain %q:\n%s", want, body)
+				}
+			}
+			if strings.Contains(body, "evil.example") {
+				t.Error("page loads an image from outside Blizzard's render host")
+			}
+			if csp := rr.Header().Get("Content-Security-Policy"); !strings.Contains(csp,
+				"img-src https://render.worldofwarcraft.com;") {
+				t.Errorf("CSP %q should allow only Blizzard's render host for images", csp)
 			}
 		})
+	}
+	// Characters with professions come first, so the choosable ones lead the list.
+	rr := httptest.NewRecorder()
+	(&web.Server{Linker: &fakeLinker{chars: []link.Character{davina, shuggie}}}).Routes().ServeHTTP(rr,
+		httptest.NewRequestWithContext(t.Context(), http.MethodGet, web.CallbackPath+"?state=s&code=c", nil))
+	if body := rr.Body.String(); strings.Index(body, "Shuggie") > strings.Index(body, "Davina") {
+		t.Error("Shuggie (has professions) should be listed before Davina (none)")
 	}
 }
