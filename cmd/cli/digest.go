@@ -7,8 +7,10 @@ import (
 	"time"
 
 	"azeroth-digest/internal/db"
+	"azeroth-digest/internal/digest"
 	"azeroth-digest/internal/discord"
 	"azeroth-digest/internal/link"
+	"azeroth-digest/internal/trends"
 )
 
 type DigestCommand struct {
@@ -22,6 +24,9 @@ type DigestSendCommand struct {
 	Token string `required:"" env:"AZDG_DISC_TOKEN" help:"Discord bot token." hidden:""`
 	DB    string `default:"data/azdg.db" env:"AZDG_DB" type:"path" help:"SQLite database path."`
 	User  int64  `required:"" help:"Discord user ID to send the digest to (their linked characters are used)."`
+
+	Region string `default:"us" enum:"us,eu,kr,tw" env:"AZDG_REGION" help:"API region the characters are in."`
+	Print  bool   `help:"Print the digest's text instead of sending it."`
 }
 
 func (s *DigestSendCommand) Run() error {
@@ -40,9 +45,29 @@ func (s *DigestSendCommand) Run() error {
 	if err != nil {
 		return fmt.Errorf("create discord bot: %w", err)
 	}
-	if err := bot.SendDigest(ctx, s.User, time.Now(), chars); err != nil {
+	analyzer := &trends.Analyzer{DB: sqlDB, Region: s.Region}
+	if s.Print {
+		report, err := analyzer.Report(ctx, s.User, chars, time.Now())
+		if err != nil {
+			return err
+		}
+		fmt.Println(discord.DigestText(time.Now(), chars, report))
+		return nil
+	}
+	if err := digestDelivery(analyzer, bot)(ctx, s.User, time.Now(), chars); err != nil {
 		return err
 	}
 	slog.Info("digest sent", slog.Int64("discord_user", s.User), slog.Int("characters", len(chars)))
 	return nil
+}
+
+// digestDelivery renders each digest with its trends worked out when it's sent.
+func digestDelivery(analyzer *trends.Analyzer, bot *discord.Bot) digest.Deliver {
+	return func(ctx context.Context, discordUserID int64, slot time.Time, chars []link.Character) error {
+		report, err := analyzer.Report(ctx, discordUserID, chars, time.Now())
+		if err != nil {
+			return fmt.Errorf("work out trends: %w", err)
+		}
+		return bot.SendDigest(ctx, discordUserID, slot, chars, report)
+	}
 }

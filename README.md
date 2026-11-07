@@ -41,10 +41,25 @@ Commands, all in the bot's DM:
 - `/mute` pauses the digest, keeping the schedule; run it again (or save
   `/schedule`) to turn it back on.
 
-Until auction house trends exist, the digest lists your chosen professions
-and skills. To see one without waiting for 9 AM or 6 PM, `azeroth-digest
-digest send --user <discord user ID>` sends one at once (REST only, so it
-doesn't compete with a running `serve`, and it doesn't count as a delivery).
+The digest follows the auction house your characters trade on. Only PvP
+Horde for now; `trends.Markets` maps a ruleset and faction to an auction
+house, so adding one is one entry. It has two top-5 lists, each comparing
+the last 24 hours with the day before, the past 7 days and the past 30 days
+(each comparison appears once there's enough history):
+
+- **Your crafts:** recipes from your digest professions, ranked by profit
+  per craft: the sale price after the 5% auction house cut, minus the
+  cheapest way to get the materials. Each material is bought on the auction
+  house, bought from a vendor, or crafted with a recipe one of your
+  characters knows, whichever is cheapest. Soulbound items are left out.
+- **Worth farming:** materials your digest gathering professions collect
+  (Skinning, Mining, Herbalism), up to a little above your skill, ranked by
+  price and weighted toward rising prices and falling supply.
+
+To see one without waiting for 9 AM or 6 PM, `azeroth-digest digest send
+--user <discord user ID>` sends one at once (REST only, so it doesn't
+compete with a running `serve`, and it doesn't count as a delivery). Add
+`--print` to print it instead of sending it.
 
 Run `mise run sync` after changing a command so Discord picks it up.
 

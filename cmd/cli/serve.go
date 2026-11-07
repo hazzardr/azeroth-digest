@@ -22,6 +22,7 @@ import (
 	"azeroth-digest/internal/gamedata"
 	"azeroth-digest/internal/link"
 	"azeroth-digest/internal/pricing"
+	"azeroth-digest/internal/trends"
 	"azeroth-digest/internal/web"
 )
 
@@ -137,7 +138,10 @@ func (s *ServeCommand) Run() error {
 		pricing.Hourly(ctx, s.ScrapeMinute, func(ctx context.Context) { hourly(ctx, scraper, linker, catalog, s.Ruleset) })
 	})
 	// Digest DMs at 9 AM and 6 PM New York time, for whoever has them scheduled.
-	digests := &digest.Sender{DB: sqlDB, Characters: linker.Characters, Deliver: bot.SendDigest}
+	digests := &digest.Sender{
+		DB: sqlDB, Characters: linker.Characters,
+		Deliver: digestDelivery(&trends.Analyzer{DB: sqlDB, Region: string(region)}, bot),
+	}
 	wg.Go(func() { digests.Run(ctx) })
 
 	var serveErr error

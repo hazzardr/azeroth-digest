@@ -343,3 +343,67 @@ WHERE id IN (
     ORDER BY s.last_modified
     LIMIT sqlc.arg(batch)
 );
+
+-- name: ListUserRecipes :many
+-- Every recipe the user's characters know that makes an item, one row per character and recipe, with whether
+-- that character's profession is in the digest.
+SELECT r.character_id, r.recipe_id, x.name, CAST(x.crafted_item_id AS INTEGER) AS crafted_item_id,
+       x.crafted_quantity, p.profession_id, p.name AS profession,
+       CAST(EXISTS (
+           SELECT 1 FROM digest_professions d
+           WHERE d.discord_user_id = c.discord_user_id AND d.region = r.region AND d.character_id = r.character_id
+             AND d.profession_id = r.profession_id
+       ) AS INTEGER) AS selected
+FROM characters c
+JOIN character_recipes r ON r.region = c.region AND r.character_id = c.character_id
+JOIN character_professions p
+    ON p.region = r.region AND p.character_id = r.character_id AND p.profession_id = r.profession_id
+JOIN recipes x ON x.recipe_id = r.recipe_id
+WHERE c.discord_user_id = sqlc.arg(discord_user_id)
+  AND c.region = sqlc.arg(region)
+  AND x.crafted_item_id IS NOT NULL
+ORDER BY r.recipe_id, r.character_id;
+
+-- name: ListRecipeReagents :many
+SELECT recipe_id, item_id, quantity
+FROM recipe_reagents
+WHERE recipe_id IN (sqlc.slice(recipe_ids))
+ORDER BY recipe_id, item_id;
+
+-- name: ListItems :many
+SELECT item_id, name, binding, purchase_price
+FROM items
+WHERE item_id IN (sqlc.slice(item_ids));
+
+-- name: ListMarketSnapshots :many
+-- An auction house's snapshots published since a time, to know how many hours a window should have.
+SELECT kind, last_modified
+FROM snapshots
+WHERE region = sqlc.arg(region) AND auction_house_id = sqlc.arg(auction_house_id)
+  AND last_modified >= sqlc.arg(since)
+ORDER BY last_modified;
+
+-- name: ListHourlyPrices :many
+-- Hourly prices of the plain (no bonus) variant of some items on one auction house, since a time.
+SELECT s.last_modified, p.item_id, p.min_unit_buyout, p.quantity
+FROM snapshots s
+JOIN item_prices p ON p.snapshot_id = s.id
+WHERE s.region = sqlc.arg(region) AND s.auction_house_id = sqlc.arg(auction_house_id)
+  AND s.last_modified >= sqlc.arg(since)
+  AND p.bonus_lists = ''
+  AND p.item_id IN (sqlc.slice(item_ids));
+
+-- name: ListRolledUpDaysSince :many
+SELECT day
+FROM price_rollups
+WHERE region = sqlc.arg(region) AND day >= sqlc.arg(since_day)
+ORDER BY day;
+
+-- name: ListDailyPrices :many
+-- Daily prices of the plain variant of some items on one auction house, from a day on.
+SELECT day, item_id, min_unit_buyout, quantity
+FROM item_prices_daily
+WHERE region = sqlc.arg(region) AND auction_house_id = sqlc.arg(auction_house_id)
+  AND day >= sqlc.arg(since_day)
+  AND bonus_lists = ''
+  AND item_id IN (sqlc.slice(item_ids));

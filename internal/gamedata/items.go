@@ -1,16 +1,5 @@
 package gamedata
 
-// Item classes and Trade Goods subclasses, as the static API numbers them.
-const (
-	ClassTradeGoods = 7
-
-	SubclassCloth      = 5
-	SubclassLeather    = 6 // hides and leather, from Skinning
-	SubclassMetalStone = 7 // ore, stone and bars, from Mining
-	SubclassCooking    = 8 // meat, eggs and the like
-	SubclassHerb       = 9 // from Herbalism
-)
-
 // Gathering profession IDs, as the profile API numbers them.
 const (
 	ProfessionHerbalism = 182
@@ -18,12 +7,53 @@ const (
 	ProfessionSkinning  = 393
 )
 
-// Gathers maps each gathering profession to the Trade Goods subclass of what it gathers. The subclasses also
-// hold a few crafted or vendor-sold items (bars, cured hides, Salt); VendorItems tells the vendor ones apart.
-var Gathers = map[int]int{
-	ProfessionHerbalism: SubclassHerb,
-	ProfessionMining:    SubclassMetalStone,
-	ProfessionSkinning:  SubclassLeather,
+// Gathered is a material a gathering profession collects. Level is the item's level, which tracks the skill
+// it needs (Copper Ore and Light Leather 10, Iron Ore and Heavy Leather 30, Mithril Ore and Thick Leather 40).
+type Gathered struct {
+	ID    int64
+	Name  string
+	Level int
+}
+
+// Gathers lists what each gathering profession collects. The item API's categories can't tell gathered
+// materials from drops and crafts that share them (Raptor Hide, Cured Light Hide, grinding stones, herb seeds),
+// so the lists are kept by hand. Each entry was checked against the Forever item API on 2026-11-07. Mining
+// includes the bars miners smelt.
+var Gathers = map[int][]Gathered{
+	ProfessionSkinning: {
+		{2934, "Ruined Leather Scraps", 5}, {2318, "Light Leather", 10}, {783, "Light Hide", 10},
+		{2319, "Medium Leather", 20}, {4232, "Medium Hide", 20},
+		// The item API gives the scales level 1; these are the levels of the mobs they're skinned from.
+		{6470, "Deviate Scale", 20}, {6471, "Perfect Deviate Scale", 20},
+		{7286, "Black Whelp Scale", 22}, {7287, "Red Whelp Scale", 22}, {7392, "Green Whelp Scale", 30},
+		{4234, "Heavy Leather", 30}, {4235, "Heavy Hide", 30}, {8167, "Turtle Scale", 35},
+		{4304, "Thick Leather", 40}, {8169, "Thick Hide", 40},
+		{8165, "Worn Dragonscale", 45}, {8154, "Scorpid Scale", 45},
+		{8170, "Rugged Leather", 50}, {8171, "Rugged Hide", 50}, {15412, "Green Dragonscale", 50},
+		{15415, "Blue Dragonscale", 50}, {15417, "Devilsaur Leather", 50}, {15423, "Chimera Leather", 50},
+		{15419, "Warbear Leather", 50}, {15416, "Black Dragonscale", 55}, {15408, "Heavy Scorpid Scale", 55},
+		{15414, "Red Dragonscale", 60}, {17012, "Core Leather", 60},
+	},
+	ProfessionMining: {
+		{2835, "Rough Stone", 5}, {2770, "Copper Ore", 10}, {2840, "Copper Bar", 10},
+		{2775, "Silver Ore", 10}, {2842, "Silver Bar", 10}, {2836, "Coarse Stone", 15},
+		{2771, "Tin Ore", 20}, {3576, "Tin Bar", 20}, {2841, "Bronze Bar", 20},
+		{2776, "Gold Ore", 25}, {2838, "Heavy Stone", 25}, {2772, "Iron Ore", 30}, {3575, "Iron Bar", 30},
+		{3577, "Gold Bar", 30}, {7912, "Solid Stone", 35}, {3859, "Steel Bar", 35},
+		{3858, "Mithril Ore", 40}, {3860, "Mithril Bar", 40}, {7911, "Truesilver Ore", 40},
+		{10620, "Thorium Ore", 40}, {12365, "Dense Stone", 45}, {6037, "Truesilver Bar", 50},
+		{12359, "Thorium Bar", 50}, {11370, "Dark Iron Ore", 50}, {11371, "Dark Iron Bar", 50},
+	},
+	ProfessionHerbalism: {
+		{2447, "Peacebloom", 5}, {765, "Silverleaf", 5}, {2449, "Earthroot", 5}, {785, "Mageroyal", 10},
+		{2450, "Briarthorn", 15}, {2452, "Swiftthistle", 15}, {3820, "Stranglekelp", 20}, {2453, "Bruiseweed", 20},
+		{3355, "Wild Steelbloom", 22}, {3369, "Grave Moss", 24}, {3356, "Kingsblood", 24}, {3357, "Liferoot", 30},
+		{3818, "Fadeleaf", 32}, {3821, "Goldthorn", 34}, {3358, "Khadgar's Whisker", 37}, {3819, "Wintersbite", 39},
+		{8153, "Wildvine", 40}, {4625, "Firebloom", 41}, {8831, "Purple Lotus", 42}, {8836, "Arthas' Tears", 44},
+		{8838, "Sungrass", 46}, {8839, "Blindweed", 47}, {8845, "Ghost Mushroom", 47}, {8846, "Gromsblood", 50},
+		{13464, "Golden Sansam", 52}, {13463, "Dreamfoil", 54}, {13465, "Mountain Silversage", 56},
+		{13466, "Plaguebloom", 57}, {13467, "Icecap", 58}, {13468, "Black Lotus", 60},
+	},
 }
 
 // VendorItems are the crafting materials trade-supply vendors sell, at the item's purchase_price. The static API

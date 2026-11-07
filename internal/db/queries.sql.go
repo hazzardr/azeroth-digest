@@ -8,6 +8,7 @@ package db
 import (
 	"context"
 	"database/sql"
+	"strings"
 	"time"
 )
 
@@ -793,6 +794,71 @@ func (q *Queries) ListCharactersWithoutRuleset(ctx context.Context, region strin
 	return items, nil
 }
 
+const listDailyPrices = `-- name: ListDailyPrices :many
+SELECT day, item_id, min_unit_buyout, quantity
+FROM item_prices_daily
+WHERE region = ?1 AND auction_house_id = ?2
+  AND day >= ?3
+  AND bonus_lists = ''
+  AND item_id IN (/*SLICE:item_ids*/?)
+`
+
+type ListDailyPricesParams struct {
+	Region         string
+	AuctionHouseID int64
+	SinceDay       string
+	ItemIds        []int64
+}
+
+type ListDailyPricesRow struct {
+	Day           string
+	ItemID        int64
+	MinUnitBuyout sql.NullInt64
+	Quantity      float64
+}
+
+// Daily prices of the plain variant of some items on one auction house, from a day on.
+func (q *Queries) ListDailyPrices(ctx context.Context, arg ListDailyPricesParams) ([]ListDailyPricesRow, error) {
+	query := listDailyPrices
+	var queryParams []interface{}
+	queryParams = append(queryParams, arg.Region)
+	queryParams = append(queryParams, arg.AuctionHouseID)
+	queryParams = append(queryParams, arg.SinceDay)
+	if len(arg.ItemIds) > 0 {
+		for _, v := range arg.ItemIds {
+			queryParams = append(queryParams, v)
+		}
+		query = strings.Replace(query, "/*SLICE:item_ids*/?", strings.Repeat(",?", len(arg.ItemIds))[1:], 1)
+	} else {
+		query = strings.Replace(query, "/*SLICE:item_ids*/?", "NULL", 1)
+	}
+	rows, err := q.db.QueryContext(ctx, query, queryParams...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListDailyPricesRow
+	for rows.Next() {
+		var i ListDailyPricesRow
+		if err := rows.Scan(
+			&i.Day,
+			&i.ItemID,
+			&i.MinUnitBuyout,
+			&i.Quantity,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listDaySnapshots = `-- name: ListDaySnapshots :many
 SELECT id, auction_house_id, kind
 FROM snapshots
@@ -946,6 +1012,241 @@ func (q *Queries) ListDueDigests(ctx context.Context, arg ListDueDigestsParams) 
 			return nil, err
 		}
 		items = append(items, discord_user_id)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listHourlyPrices = `-- name: ListHourlyPrices :many
+SELECT s.last_modified, p.item_id, p.min_unit_buyout, p.quantity
+FROM snapshots s
+JOIN item_prices p ON p.snapshot_id = s.id
+WHERE s.region = ?1 AND s.auction_house_id = ?2
+  AND s.last_modified >= ?3
+  AND p.bonus_lists = ''
+  AND p.item_id IN (/*SLICE:item_ids*/?)
+`
+
+type ListHourlyPricesParams struct {
+	Region         string
+	AuctionHouseID int64
+	Since          time.Time
+	ItemIds        []int64
+}
+
+type ListHourlyPricesRow struct {
+	LastModified  time.Time
+	ItemID        int64
+	MinUnitBuyout sql.NullInt64
+	Quantity      int64
+}
+
+// Hourly prices of the plain (no bonus) variant of some items on one auction house, since a time.
+func (q *Queries) ListHourlyPrices(ctx context.Context, arg ListHourlyPricesParams) ([]ListHourlyPricesRow, error) {
+	query := listHourlyPrices
+	var queryParams []interface{}
+	queryParams = append(queryParams, arg.Region)
+	queryParams = append(queryParams, arg.AuctionHouseID)
+	queryParams = append(queryParams, arg.Since)
+	if len(arg.ItemIds) > 0 {
+		for _, v := range arg.ItemIds {
+			queryParams = append(queryParams, v)
+		}
+		query = strings.Replace(query, "/*SLICE:item_ids*/?", strings.Repeat(",?", len(arg.ItemIds))[1:], 1)
+	} else {
+		query = strings.Replace(query, "/*SLICE:item_ids*/?", "NULL", 1)
+	}
+	rows, err := q.db.QueryContext(ctx, query, queryParams...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListHourlyPricesRow
+	for rows.Next() {
+		var i ListHourlyPricesRow
+		if err := rows.Scan(
+			&i.LastModified,
+			&i.ItemID,
+			&i.MinUnitBuyout,
+			&i.Quantity,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listItems = `-- name: ListItems :many
+SELECT item_id, name, binding, purchase_price
+FROM items
+WHERE item_id IN (/*SLICE:item_ids*/?)
+`
+
+type ListItemsRow struct {
+	ItemID        int64
+	Name          string
+	Binding       string
+	PurchasePrice int64
+}
+
+func (q *Queries) ListItems(ctx context.Context, itemIds []int64) ([]ListItemsRow, error) {
+	query := listItems
+	var queryParams []interface{}
+	if len(itemIds) > 0 {
+		for _, v := range itemIds {
+			queryParams = append(queryParams, v)
+		}
+		query = strings.Replace(query, "/*SLICE:item_ids*/?", strings.Repeat(",?", len(itemIds))[1:], 1)
+	} else {
+		query = strings.Replace(query, "/*SLICE:item_ids*/?", "NULL", 1)
+	}
+	rows, err := q.db.QueryContext(ctx, query, queryParams...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListItemsRow
+	for rows.Next() {
+		var i ListItemsRow
+		if err := rows.Scan(
+			&i.ItemID,
+			&i.Name,
+			&i.Binding,
+			&i.PurchasePrice,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listMarketSnapshots = `-- name: ListMarketSnapshots :many
+SELECT kind, last_modified
+FROM snapshots
+WHERE region = ?1 AND auction_house_id = ?2
+  AND last_modified >= ?3
+ORDER BY last_modified
+`
+
+type ListMarketSnapshotsParams struct {
+	Region         string
+	AuctionHouseID int64
+	Since          time.Time
+}
+
+type ListMarketSnapshotsRow struct {
+	Kind         string
+	LastModified time.Time
+}
+
+// An auction house's snapshots published since a time, to know how many hours a window should have.
+func (q *Queries) ListMarketSnapshots(ctx context.Context, arg ListMarketSnapshotsParams) ([]ListMarketSnapshotsRow, error) {
+	rows, err := q.db.QueryContext(ctx, listMarketSnapshots, arg.Region, arg.AuctionHouseID, arg.Since)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListMarketSnapshotsRow
+	for rows.Next() {
+		var i ListMarketSnapshotsRow
+		if err := rows.Scan(&i.Kind, &i.LastModified); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listRecipeReagents = `-- name: ListRecipeReagents :many
+SELECT recipe_id, item_id, quantity
+FROM recipe_reagents
+WHERE recipe_id IN (/*SLICE:recipe_ids*/?)
+ORDER BY recipe_id, item_id
+`
+
+func (q *Queries) ListRecipeReagents(ctx context.Context, recipeIds []int64) ([]RecipeReagent, error) {
+	query := listRecipeReagents
+	var queryParams []interface{}
+	if len(recipeIds) > 0 {
+		for _, v := range recipeIds {
+			queryParams = append(queryParams, v)
+		}
+		query = strings.Replace(query, "/*SLICE:recipe_ids*/?", strings.Repeat(",?", len(recipeIds))[1:], 1)
+	} else {
+		query = strings.Replace(query, "/*SLICE:recipe_ids*/?", "NULL", 1)
+	}
+	rows, err := q.db.QueryContext(ctx, query, queryParams...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []RecipeReagent
+	for rows.Next() {
+		var i RecipeReagent
+		if err := rows.Scan(&i.RecipeID, &i.ItemID, &i.Quantity); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listRolledUpDaysSince = `-- name: ListRolledUpDaysSince :many
+SELECT day
+FROM price_rollups
+WHERE region = ?1 AND day >= ?2
+ORDER BY day
+`
+
+type ListRolledUpDaysSinceParams struct {
+	Region   string
+	SinceDay string
+}
+
+func (q *Queries) ListRolledUpDaysSince(ctx context.Context, arg ListRolledUpDaysSinceParams) ([]string, error) {
+	rows, err := q.db.QueryContext(ctx, listRolledUpDaysSince, arg.Region, arg.SinceDay)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []string
+	for rows.Next() {
+		var day string
+		if err := rows.Scan(&day); err != nil {
+			return nil, err
+		}
+		items = append(items, day)
 	}
 	if err := rows.Close(); err != nil {
 		return nil, err
@@ -1125,6 +1426,75 @@ func (q *Queries) ListUnknownRecipes(ctx context.Context) ([]int64, error) {
 			return nil, err
 		}
 		items = append(items, recipe_id)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listUserRecipes = `-- name: ListUserRecipes :many
+SELECT r.character_id, r.recipe_id, x.name, CAST(x.crafted_item_id AS INTEGER) AS crafted_item_id,
+       x.crafted_quantity, p.profession_id, p.name AS profession,
+       CAST(EXISTS (
+           SELECT 1 FROM digest_professions d
+           WHERE d.discord_user_id = c.discord_user_id AND d.region = r.region AND d.character_id = r.character_id
+             AND d.profession_id = r.profession_id
+       ) AS INTEGER) AS selected
+FROM characters c
+JOIN character_recipes r ON r.region = c.region AND r.character_id = c.character_id
+JOIN character_professions p
+    ON p.region = r.region AND p.character_id = r.character_id AND p.profession_id = r.profession_id
+JOIN recipes x ON x.recipe_id = r.recipe_id
+WHERE c.discord_user_id = ?1
+  AND c.region = ?2
+  AND x.crafted_item_id IS NOT NULL
+ORDER BY r.recipe_id, r.character_id
+`
+
+type ListUserRecipesParams struct {
+	DiscordUserID int64
+	Region        string
+}
+
+type ListUserRecipesRow struct {
+	CharacterID     int64
+	RecipeID        int64
+	Name            string
+	CraftedItemID   int64
+	CraftedQuantity float64
+	ProfessionID    int64
+	Profession      string
+	Selected        int64
+}
+
+// Every recipe the user's characters know that makes an item, one row per character and recipe, with whether
+// that character's profession is in the digest.
+func (q *Queries) ListUserRecipes(ctx context.Context, arg ListUserRecipesParams) ([]ListUserRecipesRow, error) {
+	rows, err := q.db.QueryContext(ctx, listUserRecipes, arg.DiscordUserID, arg.Region)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListUserRecipesRow
+	for rows.Next() {
+		var i ListUserRecipesRow
+		if err := rows.Scan(
+			&i.CharacterID,
+			&i.RecipeID,
+			&i.Name,
+			&i.CraftedItemID,
+			&i.CraftedQuantity,
+			&i.ProfessionID,
+			&i.Profession,
+			&i.Selected,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
 	}
 	if err := rows.Close(); err != nil {
 		return nil, err

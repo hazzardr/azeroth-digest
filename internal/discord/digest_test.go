@@ -1,0 +1,96 @@
+package discord
+
+import (
+	"strings"
+	"testing"
+	"time"
+
+	"azeroth-digest/internal/digest"
+	"azeroth-digest/internal/link"
+	"azeroth-digest/internal/trends"
+)
+
+// fullReport has the most a digest shows: five crafts and five materials, each with every comparison.
+func fullReport() trends.Report {
+	r := trends.Report{Market: trends.Markets[0], Followed: true, History: true, Crafting: true, Gathering: true}
+	var s trends.Series
+	for w := trends.Now; w <= trends.Month; w++ {
+		s[w] = trends.Stat{Price: 1200 + int64(w)*100, Supply: 1234.4, OK: true}
+	}
+	for i := range trends.TopN {
+		c := trends.Craft{
+			Recipe: "Heavy Woolen Gloves", Profession: "Tailoring", Item: "Heavy Woolen Gloves of the Longest Name",
+			Makes: 1, Sell: 12345, Cost: 6789, Made: []string{"Bolt of Woolen Cloth", "Bolt of Linen Cloth"},
+		}
+		if i == 0 {
+			c.Makes = 2
+		}
+		for w := trends.Now; w <= trends.Month; w++ {
+			c.Profit[w], c.ProfitOK[w] = 5556-int64(w)*40, true
+		}
+		r.Crafts = append(r.Crafts, c)
+		r.Materials = append(r.Materials, trends.Material{Item: "Perfect Deviate Scale", Profession: "Skinning", Series: s})
+	}
+	return r
+}
+
+func TestDigestCard(t *testing.T) {
+	slot := time.Date(2026, 11, 6, 9, 0, 0, 0, digest.Location)
+	chars := testCharacters(8, 7) // each has Tailoring selected
+	chars = append(chars, link.Character{Name: "Bare", Professions: []link.Profession{{Name: "Mining"}}})
+
+	card := digestCard(slot, chars, fullReport())
+	if card == nil {
+		t.Fatal("no card for characters with chosen professions")
+	}
+	n, text := countComponents(t, card)
+	if n > 40 || len([]rune(text)) > 4000 {
+		t.Errorf("%d components, %d characters: over Discord's limits", n, len([]rune(text)))
+	}
+	for _, want := range []string{
+		"Friday morning", "PvP Horde auction house", "Char0 Longsurname · Tailoring", "### 🧵 Your crafts",
+		"Profit **55s 56c** per craft (makes 2) · ▲ 40c vs yesterday · ▲ 80c vs 7 days · ▲ 1s 20c vs 30 days",
+		"making your own Bolt of Woolen Cloth and Bolt of Linen Cloth", "### ⛏️ Worth farming",
+		"**12s** each · ▼ 8% vs yesterday · ▼ 14% vs 7 days · ▼ 20% vs 30 days", "1,234 listed · → 0% vs 30 days",
+	} {
+		if !strings.Contains(text, want) {
+			t.Errorf("card text missing %q:\n%s", want, text)
+		}
+	}
+	if strings.Contains(text, "Bare") || strings.Count(text, "-# Char") != maxChoosable {
+		t.Errorf("the digest names up to %d characters with chosen professions:\n%s", maxChoosable, text)
+	}
+
+	evening := DigestText(slot.Add(9*time.Hour), chars[:1], fullReport())
+	if !strings.Contains(evening, "Friday evening") {
+		t.Errorf("6 PM digest should say evening:\n%s", evening)
+	}
+	bare := []link.Character{{Name: "Bare", Professions: []link.Profession{{Name: "Mining"}}}}
+	if digestCard(slot, bare, fullReport()) != nil {
+		t.Error("no chosen professions should mean no digest")
+	}
+}
+
+func TestDigestCardEmptyStates(t *testing.T) {
+	slot := time.Date(2026, 11, 6, 9, 0, 0, 0, digest.Location)
+	chars := testCharacters(1, 1)
+	tests := []struct {
+		name   string
+		report trends.Report
+		want   string
+	}{
+		{"no followed market", trends.Report{Unfollowed: []string{"Normal Alliance"}},
+			"Trends cover the PvP Horde auction house for now, and your digest characters are on Normal Alliance."},
+		{"ruleset not read yet", trends.Report{}, "realm type hasn't been read"},
+		{"no history yet", trends.Report{Market: trends.Markets[0], Followed: true}, "Not enough auction house history"},
+		{"nothing profitable", trends.Report{Market: trends.Markets[0], Followed: true, History: true, Crafting: true},
+			"Nothing you craft sells for more than its materials"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if text := DigestText(slot, chars, tt.report); !strings.Contains(text, tt.want) {
+				t.Errorf("digest missing %q:\n%s", tt.want, text)
+			}
+		})
+	}
+}

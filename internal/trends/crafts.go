@@ -1,0 +1,159 @@
+package trends
+
+import (
+	"cmp"
+	"math"
+	"slices"
+)
+
+// AuctionCut is the share of a sale the auction house keeps.
+const AuctionCut = 0.05
+
+// maxDepth bounds how many crafting steps deep a material's cost is worked out (an ingot into a part into a
+// tool), and stops recipe cycles.
+const maxDepth = 4
+
+// Craft is one of the user's recipes, priced from scratch.
+type Craft struct {
+	Recipe, Profession string
+	ItemID             int64
+	Item               string
+	Makes              float64
+	// Sell is what one craft's items fetch after the auction house cut; Cost is the cheapest way to get its
+	// materials. Both are for the Now window, in copper.
+	Sell, Cost int64
+	// Profit per craft in each window, comparable with Profit[Now]; ProfitOK says which windows have the prices.
+	Profit   [Month + 1]int64
+	ProfitOK [Month + 1]bool
+	// Made names the materials it's cheaper to craft yourself than to buy.
+	Made []string
+}
+
+// ProfitChange is the change in profit per craft from window w to now, in copper.
+func (c Craft) ProfitChange(w Window) (int64, bool) {
+	if !c.ProfitOK[Now] || !c.ProfitOK[w] {
+		return 0, false
+	}
+	return c.Profit[Now] - c.Profit[w], true
+}
+
+// pricer prices crafts and their materials from a user's recipes and the market's prices.
+type pricer struct {
+	recipes   []recipe
+	byProduct map[int64][]*recipe
+	items     map[int64]item
+	series    map[int64]Series
+}
+
+func newPricer(recipes []recipe, items map[int64]item, series map[int64]Series) *pricer {
+	p := &pricer{recipes: recipes, byProduct: map[int64][]*recipe{}, items: items, series: series}
+	for i := range p.recipes {
+		rc := &p.recipes[i]
+		p.byProduct[rc.product] = append(p.byProduct[rc.product], rc)
+	}
+	return p
+}
+
+// route is how a material is cheapest to get.
+type route int
+
+const (
+	routeNone route = iota
+	routeBuy
+	routeVendor
+	routeCraft
+)
+
+// unitCost is the cheapest way to get one of an item in window w: buying it on the auction house, buying it
+// from a vendor, or crafting it with one of the user's recipes. ok is false if there's no way with known prices.
+func (p *pricer) unitCost(id int64, w Window, depth int, visiting map[int64]bool) (float64, route, bool) {
+	best, how := math.Inf(1), routeNone
+	if st := p.series[id][w]; st.OK {
+		best, how = float64(st.Price), routeBuy
+	}
+	// A vendor's price doesn't change, so it stands in every window.
+	if v := p.items[id].vendor; v > 0 && float64(v) < best {
+		best, how = float64(v), routeVendor
+	}
+	if depth < maxDepth && !visiting[id] {
+		visiting[id] = true
+		for _, rc := range p.byProduct[id] {
+			if cost, ok := p.recipeCost(rc, w, depth+1, visiting); ok && cost/rc.makes < best {
+				best, how = cost/rc.makes, routeCraft
+			}
+		}
+		delete(visiting, id)
+	}
+	return best, how, how != routeNone
+}
+
+// recipeCost is the cheapest cost of one craft's materials in window w.
+func (p *pricer) recipeCost(rc *recipe, w Window, depth int, visiting map[int64]bool) (float64, bool) {
+	var total float64
+	for _, rg := range rc.reagents {
+		unit, _, ok := p.unitCost(rg.item, w, depth, visiting)
+		if !ok {
+			return 0, false
+		}
+		total += unit * float64(rg.quantity)
+	}
+	return total, len(rc.reagents) > 0
+}
+
+// craft prices one recipe in every window, or ok is false if it can't be sold or priced now.
+func (p *pricer) craft(rc *recipe) (Craft, bool) {
+	it := p.items[rc.product]
+	if it.binding == "ON_ACQUIRE" { // soulbound when made: it can't be sold
+		return Craft{}, false
+	}
+	c := Craft{
+		Recipe: rc.name, Profession: rc.profession, ItemID: rc.product, Item: it.Name(rc.product), Makes: rc.makes,
+	}
+	for w := Now; w <= Month; w++ {
+		st := p.series[rc.product][w]
+		cost, ok := p.recipeCost(rc, w, 0, map[int64]bool{rc.product: true})
+		if !st.OK || !ok {
+			continue
+		}
+		sell := float64(st.Price) * rc.makes * (1 - AuctionCut)
+		c.Profit[w], c.ProfitOK[w] = int64(math.Round(sell-cost)), true
+		if w == Now {
+			c.Sell, c.Cost = int64(math.Round(sell)), int64(math.Round(cost))
+		}
+	}
+	if !c.ProfitOK[Now] {
+		return Craft{}, false
+	}
+	for _, rg := range rc.reagents {
+		if _, how, _ := p.unitCost(rg.item, Now, 0, map[int64]bool{rc.product: true}); how == routeCraft {
+			c.Made = append(c.Made, p.items[rg.item].Name(rg.item))
+		}
+	}
+	return c, true
+}
+
+// topCrafts is the most profitable crafts from the user's digest professions, at most TopN, one per item.
+func (p *pricer) topCrafts() []Craft {
+	best := map[int64]Craft{}
+	for i := range p.recipes {
+		rc := &p.recipes[i]
+		if !rc.selected {
+			continue
+		}
+		c, ok := p.craft(rc)
+		if !ok || c.Profit[Now] <= 0 {
+			continue
+		}
+		if prev, seen := best[c.ItemID]; !seen || c.Profit[Now] > prev.Profit[Now] {
+			best[c.ItemID] = c
+		}
+	}
+	out := make([]Craft, 0, len(best))
+	for _, c := range best {
+		out = append(out, c)
+	}
+	slices.SortFunc(out, func(a, b Craft) int {
+		return cmp.Or(cmp.Compare(b.Profit[Now], a.Profit[Now]), cmp.Compare(a.Item, b.Item))
+	})
+	return out[:min(len(out), TopN)]
+}

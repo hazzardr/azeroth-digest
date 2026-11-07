@@ -11,10 +11,17 @@ Notable changes to azeroth-digest. The format follows
 - **Digest DMs on a schedule:** `/schedule` picks once a day at 9 AM or 6 PM,
   or twice a day, Eastern time (New York, through daylight saving), and the
   days of the week. `/mute` pauses the digest and keeps the schedule; run it
-  again, or save `/schedule`, to turn it back on. Until auction house trends
-  exist, the digest lists your chosen professions and skills.
+  again, or save `/schedule`, to turn it back on.
+- **Auction house trends in the digest:** two top-5 lists for the PvP Horde
+  auction house, each compared with yesterday, the past 7 days and the past
+  30 days. **Your crafts** ranks your digest professions' recipes by profit
+  from scratch: the sale after the auction house cut, minus the cheapest
+  materials, bought, from a vendor or crafted yourself. **Worth farming**
+  ranks the materials your gathering professions collect at your skill,
+  favoring rising prices and falling supply. Characters on other auction
+  houses are named in the digest until those are followed too.
 - `azeroth-digest digest send --user <id>` sends one digest at once, to see
-  how it looks without waiting for a slot.
+  how it looks without waiting for a slot; `--print` prints it instead.
 - **Recipe and item data:** every hour `serve` caches what your characters'
   recipes make and use, and what each listed item is, from the Battle.net
   static API. It falls back to Classic Era's data for the many items

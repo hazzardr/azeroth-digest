@@ -1,7 +1,6 @@
 package discord
 
 import (
-	"context"
 	"fmt"
 	"log/slog"
 	"slices"
@@ -204,52 +203,4 @@ func selectedProfessions(c link.Character) []link.Profession {
 		}
 	}
 	return out
-}
-
-// SendDigest renders one digest and DMs it. Characters with no profession in the digest are left out; with
-// none left, nothing is sent. Until trend analysis exists, the digest lists the chosen professions and skills.
-func (b *Bot) SendDigest(ctx context.Context, discordUserID int64, slot time.Time, chars []link.Character) error {
-	card := digestCard(slot, chars)
-	if card == nil {
-		return nil
-	}
-	return b.SendDM(ctx, discordUserID, discord.NewMessageCreateV2(card...))
-}
-
-// digestCard is the digest message, or nil if no character has a chosen profession.
-func digestCard(slot time.Time, chars []link.Character) []discord.LayoutComponent {
-	local := slot.In(digest.Location)
-	part := "morning"
-	if local.Hour() >= 12 {
-		part = "evening"
-	}
-	parts := []discord.ContainerSubComponent{
-		discord.NewTextDisplay(fmt.Sprintf("## Your Azeroth Digest\n-# %s %s · <t:%d:D>",
-			local.Weekday(), part, slot.Unix())),
-		discord.NewLargeSeparator(),
-	}
-	shown := 0
-	for _, c := range chars {
-		profs := selectedProfessions(c)
-		if len(profs) == 0 || shown == maxChoosable {
-			continue
-		}
-		if shown > 0 {
-			parts = append(parts, discord.NewSmallSeparator())
-		}
-		shown++
-		c.Professions = profs
-		parts = append(parts, characterSection(c))
-	}
-	if shown == 0 {
-		return nil
-	}
-	parts = append(parts,
-		discord.NewLargeSeparator(),
-		discord.NewTextDisplay("📈 **Auction house trends are on the way.** Soon this digest will show how prices "+
-			"move for the materials and crafts behind your recipes."),
-		discord.NewTextDisplay("-# Change when it arrives with /schedule, pause it with /mute, "+
-			"or change professions with /link."),
-	)
-	return []discord.LayoutComponent{discord.NewContainer(parts...).WithAccentColor(colorSuccess)}
 }

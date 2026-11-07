@@ -1,0 +1,214 @@
+package discord
+
+import (
+	"context"
+	"fmt"
+	"math"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/disgoorg/disgo/discord"
+
+	"azeroth-digest/internal/digest"
+	"azeroth-digest/internal/link"
+	"azeroth-digest/internal/trends"
+)
+
+// SendDigest renders one digest and DMs it. With no profession in the digest, nothing is sent.
+func (b *Bot) SendDigest(ctx context.Context, discordUserID int64, slot time.Time, chars []link.Character,
+	report trends.Report,
+) error {
+	card := digestCard(slot, chars, report)
+	if card == nil {
+		return nil
+	}
+	return b.SendDM(ctx, discordUserID, discord.NewMessageCreateV2(card...))
+}
+
+// digestCard is the digest message, or nil if no character has a chosen profession.
+func digestCard(slot time.Time, chars []link.Character, r trends.Report) []discord.LayoutComponent {
+	following := followingLine(chars)
+	if following == "" {
+		return nil
+	}
+	local := slot.In(digest.Location)
+	part := "morning"
+	if local.Hour() >= 12 {
+		part = "evening"
+	}
+	header := fmt.Sprintf("## Your Azeroth Digest\n-# %s %s · <t:%d:D>", local.Weekday(), part, slot.Unix())
+	if r.Followed {
+		header += " · " + r.Market.Name + " auction house"
+	}
+	parts := []discord.ContainerSubComponent{
+		discord.NewTextDisplay(header + "\n" + following),
+		discord.NewLargeSeparator(),
+	}
+	switch {
+	case !r.Followed:
+		parts = append(parts, discord.NewTextDisplay(unfollowedText(r)))
+	case !r.History:
+		parts = append(parts, discord.NewTextDisplay("📈 Not enough auction house history yet. Trends start "+
+			"once Azeroth Digest has watched the "+r.Market.Name+" auction house for a few hours."))
+	default:
+		if r.Crafting {
+			parts = append(parts, discord.NewTextDisplay(craftsText(r.Crafts)))
+		}
+		if r.Crafting && r.Gathering {
+			parts = append(parts, discord.NewSmallSeparator())
+		}
+		if r.Gathering {
+			parts = append(parts, discord.NewTextDisplay(materialsText(r.Materials)))
+		}
+		if !r.Crafting && !r.Gathering {
+			parts = append(parts, discord.NewTextDisplay("None of your chosen professions crafts or gathers "+
+				"anything sold on the auction house. Choose others with /link."))
+		}
+	}
+	parts = append(parts,
+		discord.NewLargeSeparator(),
+		discord.NewTextDisplay("-# Trends compare the last 24 hours with the day before, the past 7 days and "+
+			"the past 30 days, each once there's enough history. Change when it arrives with /schedule, pause it "+
+			"with /mute, or change professions with /link."),
+	)
+	return []discord.LayoutComponent{discord.NewContainer(parts...).WithAccentColor(colorSuccess)}
+}
+
+// DigestText is the digest's text as it would be sent, for previewing; "" if nothing would be sent.
+func DigestText(slot time.Time, chars []link.Character, r trends.Report) string {
+	var texts []string
+	for _, layout := range digestCard(slot, chars, r) {
+		container, ok := layout.(discord.ContainerComponent)
+		if !ok {
+			continue
+		}
+		for _, sub := range container.Components {
+			if t, ok := sub.(discord.TextDisplayComponent); ok {
+				texts = append(texts, t.Content)
+			}
+		}
+	}
+	return strings.Join(texts, "\n\n")
+}
+
+// followingLine names the characters and professions in the digest, one line each, at most maxChoosable.
+func followingLine(chars []link.Character) string {
+	var lines []string
+	for _, c := range chars {
+		var names []string
+		for _, p := range selectedProfessions(c) {
+			names = append(names, p.Name)
+		}
+		if len(names) > 0 && len(lines) < maxChoosable {
+			lines = append(lines, "-# "+fullName(c)+" · "+strings.Join(names, ", "))
+		}
+	}
+	return strings.Join(lines, "\n")
+}
+
+func unfollowedText(r trends.Report) string {
+	var followed []string
+	for _, m := range trends.Markets {
+		followed = append(followed, m.Name)
+	}
+	if len(r.Unfollowed) == 0 {
+		return "Your characters' realm type hasn't been read from Battle.net yet, so there are no trends this " +
+			"time. They should be in your next digest."
+	}
+	return fmt.Sprintf("Trends cover the %s auction house for now, and your digest characters are on %s. "+
+		"More auction houses are on the way.", strings.Join(followed, " and "), strings.Join(r.Unfollowed, " and "))
+}
+
+func craftsText(crafts []trends.Craft) string {
+	var b strings.Builder
+	b.WriteString("### 🧵 Your crafts\n")
+	if len(crafts) == 0 {
+		b.WriteString("Nothing you craft sells for more than its materials right now. Recipes need their item " +
+			"and materials listed through most of the day to be priced.")
+		return b.String()
+	}
+	for i, c := range crafts {
+		each := "each"
+		if c.Makes != 1 {
+			each = fmt.Sprintf("per craft (makes %s)", strings.TrimSuffix(fmt.Sprintf("%.1f", c.Makes), ".0"))
+		}
+		fmt.Fprintf(&b, "**%d. %s** · %s\nProfit **%s** %s", i+1, c.Item, c.Profession,
+			trends.Money(c.Profit[trends.Now]), each)
+		for _, w := range trends.Compared {
+			if d, ok := c.ProfitChange(w); ok {
+				fmt.Fprintf(&b, " · %s vs %s", moneyChange(d), w.Label())
+			}
+		}
+		fmt.Fprintf(&b, "\n-# Sells for %s after the auction house cut · materials %s", trends.Money(c.Sell),
+			trends.Money(c.Cost))
+		if len(c.Made) > 0 {
+			fmt.Fprintf(&b, ", making your own %s", strings.Join(c.Made, " and "))
+		}
+		b.WriteString("\n")
+	}
+	return strings.TrimSuffix(b.String(), "\n")
+}
+
+func materialsText(materials []trends.Material) string {
+	var b strings.Builder
+	b.WriteString("### ⛏️ Worth farming\n")
+	if len(materials) == 0 {
+		b.WriteString("None of the materials you gather is listed often enough to follow yet.")
+		return b.String()
+	}
+	for i, m := range materials {
+		s := m.Series
+		fmt.Fprintf(&b, "**%d. %s** · %s\n**%s** each", i+1, m.Item, m.Profession, trends.Money(s[trends.Now].Price))
+		for _, w := range trends.Compared {
+			if d, ok := s.PriceChange(w); ok {
+				fmt.Fprintf(&b, " · %s vs %s", percentChange(d), w.Label())
+			}
+		}
+		fmt.Fprintf(&b, "\n-# %s listed", units(s[trends.Now].Supply))
+		// Supply against the longest window with data: the slow trend matters more than one day's swing.
+		for _, w := range []trends.Window{trends.Month, trends.Week, trends.Yesterday} {
+			if d, ok := s.SupplyChange(w); ok {
+				fmt.Fprintf(&b, " · %s vs %s", percentChange(d), w.Label())
+				break
+			}
+		}
+		b.WriteString("\n")
+	}
+	return strings.TrimSuffix(b.String(), "\n")
+}
+
+// percentChange is a fractional change as an arrow and a whole percentage: "▲ 12%", "▼ 3%", "→ 0%".
+func percentChange(f float64) string {
+	pct := math.Round(f * 100)
+	switch {
+	case pct > 0:
+		return fmt.Sprintf("▲ %.0f%%", pct)
+	case pct < 0:
+		return fmt.Sprintf("▼ %.0f%%", -pct)
+	default:
+		return "→ 0%"
+	}
+}
+
+// moneyChange is a change in copper as an arrow and an amount: "▲ 30c", "▼ 1s 5c".
+func moneyChange(d int64) string {
+	switch {
+	case d > 0:
+		return "▲ " + trends.Money(d)
+	case d < 0:
+		return "▼ " + trends.Money(-d)
+	default:
+		return "→ 0c"
+	}
+}
+
+// units is an average quantity listed, rounded: "1,240".
+func units(q float64) string {
+	n := int64(math.Round(q))
+	s := strconv.FormatInt(n, 10)
+	for i := len(s) - 3; i > 0; i -= 3 {
+		s = s[:i] + "," + s[i:]
+	}
+	return s
+}
