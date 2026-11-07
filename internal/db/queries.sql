@@ -285,11 +285,10 @@ ORDER BY p.item_id;
 
 -- name: InsertItem :exec
 INSERT INTO items (item_id, name, quality, item_class_id, item_subclass_id, purchase_price, sell_price, binding,
-                   level, fetched_at)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                   fetched_at)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
 ON CONFLICT (item_id) DO UPDATE SET
     name = excluded.name,
-    level = excluded.level,
     quality = excluded.quality,
     item_class_id = excluded.item_class_id,
     item_subclass_id = excluded.item_subclass_id,
@@ -395,7 +394,7 @@ WHERE recipe_id IN (sqlc.slice(recipe_ids))
 ORDER BY recipe_id, item_id;
 
 -- name: ListItems :many
-SELECT item_id, name, binding, purchase_price, level
+SELECT item_id, name, binding, purchase_price
 FROM items
 WHERE item_id IN (sqlc.slice(item_ids));
 

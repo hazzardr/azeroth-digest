@@ -75,7 +75,6 @@ type Item struct {
 	SellPrice      int64
 	Binding        string
 	FetchedAt      time.Time
-	Level          int64
 }
 
 type ItemPrice struct {

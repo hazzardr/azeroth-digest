@@ -53,9 +53,9 @@ the last 24 hours with the day before, the past 7 days and the past 30 days
   house, bought from a vendor, or crafted with a recipe one of your
   characters knows, whichever is cheapest. Soulbound items are left out.
 - **Recipes worth learning** (top 3): the same, for recipes in your digest
-  crafting professions that none of your characters know yet. The API
-  doesn't say what skill a recipe needs, so only items up to level skill/5
-  + 15 count. Shown only when one turns a profit.
+  crafting professions that none of your characters know yet, within reach
+  of your skill: turning yellow at most 30 points above it. Shown only when
+  one turns a profit.
 - **Worth farming:** materials your digest gathering professions collect
   (Skinning, Mining, Herbalism), up to a little above your skill, ranked by
   price and weighted toward rising prices and falling supply.
@@ -129,7 +129,11 @@ and run `azeroth-digest serve`. They can rely on the following.
   an empty database fetches a few thousand recipes and items, which takes a
   few minutes. Forever's static namespace is
   missing many items, so those come from Classic Era's (`static-classic1x`).
-  `azeroth-digest gamedata sync` runs this step on its own.
+  `azeroth-digest gamedata sync` runs this step on its own. The API doesn't
+  say what skill a recipe needs, so recipes' yellow and grey skill levels
+  are built in, from Forever's game client data on
+  [wago.tools](https://wago.tools) (`internal/gamedata/skills.csv`); refresh
+  them with `mise run gamedata:skills` after a Forever patch.
 - **Price history:** after each scrape, `serve` also summarizes every
   finished UTC day into a daily table, kept for good, and deletes hourly
   snapshots older than 14 days. Hourly rows for every auction house come to

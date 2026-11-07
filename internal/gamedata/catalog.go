@@ -216,7 +216,6 @@ func (c *Catalog) fetchItem(ctx context.Context, id int64) error {
 		params.Name, params.Quality = it.Name, it.Quality.Type
 		params.ItemClassID, params.ItemSubclassID = int64(it.ItemClass.ID), int64(it.ItemSubclass.ID)
 		params.PurchasePrice, params.SellPrice, params.Binding = it.PurchasePrice, it.SellPrice, it.Binding()
-		params.Level = int64(it.Level)
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()

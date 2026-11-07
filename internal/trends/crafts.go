@@ -4,6 +4,8 @@ import (
 	"cmp"
 	"math"
 	"slices"
+
+	"azeroth-digest/internal/gamedata"
 )
 
 // AuctionCut is the share of a sale the auction house keeps.
@@ -132,12 +134,17 @@ func (p *pricer) craft(rc *recipe) (Craft, bool) {
 	return c, true
 }
 
+// LearnAbove is how far above a character's skill a recipe's yellow level can be for it to be within reach:
+// trainers and patterns teach a recipe 25 to 35 points below where it turns yellow.
+const LearnAbove = 30
+
 // topLearnable is the most profitable of the recipes the user doesn't know, within reach of their skill, at
 // most LearnTopN, one per item. Their materials are priced the same way, crafting only with known recipes.
+// Recipes the game client has no skill levels for are left out: they aren't learnable in Forever.
 func (p *pricer) topLearnable(unknown []recipe) []Craft {
 	var reachable []recipe
 	for _, rc := range unknown {
-		if lvl := p.items[rc.product].level; lvl > 0 && lvl <= rc.maxLevel {
+		if s, ok := gamedata.RecipeSkill(rc.id); ok && s.Yellow <= rc.reach+LearnAbove {
 			reachable = append(reachable, rc)
 		}
 	}

@@ -124,8 +124,8 @@ type recipe struct {
 	profession string
 	selected   bool // its profession is in the digest, so it can be listed; others only supply intermediates
 	reagents   []reagent
-	// maxLevel, for a recipe the user doesn't know, is the highest item level within reach of their skill.
-	maxLevel int
+	// reach, for a recipe the user doesn't know, is their best skill in its profession.
+	reach int
 }
 
 type reagent struct {
@@ -161,8 +161,7 @@ func (a *Analyzer) recipes(ctx context.Context, q *db.Queries, discordUserID int
 }
 
 // unknownRecipes lists the recipes in the user's digest crafting professions that none of their characters
-// know, each with the highest item level within reach: skill/5 + 15, the user's best skill in the profession.
-// The API doesn't say what skill a recipe needs, but the level of the item it makes tracks it.
+// know, each with the user's best skill in the profession.
 func (a *Analyzer) unknownRecipes(ctx context.Context, q *db.Queries, discordUserID int64, chars []link.Character,
 	onMarket map[int64]bool,
 ) ([]recipe, error) {
@@ -203,7 +202,7 @@ func (a *Analyzer) unknownRecipes(ctx context.Context, q *db.Queries, discordUse
 		p := profs[int(row.ProfessionID)]
 		byID[row.RecipeID] = &recipe{
 			id: row.RecipeID, name: row.Name, product: row.CraftedItemID, makes: row.CraftedQuantity,
-			profession: p.name, selected: true, maxLevel: p.skill/5 + 15,
+			profession: p.name, selected: true, reach: p.skill,
 		}
 		order = append(order, row.RecipeID)
 	}
@@ -296,7 +295,6 @@ type item struct {
 	name    string
 	binding string
 	vendor  int64 // what a vendor charges, for VendorItems; 0 if no vendor sells it
-	level   int
 }
 
 func listItems(ctx context.Context, q *db.Queries, ids []int64) (map[int64]item, error) {
@@ -309,7 +307,7 @@ func listItems(ctx context.Context, q *db.Queries, ids []int64) (map[int64]item,
 		return nil, fmt.Errorf("list items: %w", err)
 	}
 	for _, r := range rows {
-		it := item{name: r.Name, binding: r.Binding, level: int(r.Level)}
+		it := item{name: r.Name, binding: r.Binding}
 		if _, ok := gamedata.VendorItems[r.ItemID]; ok {
 			it.vendor = r.PurchasePrice
 		}

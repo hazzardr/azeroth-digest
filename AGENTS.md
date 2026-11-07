@@ -10,6 +10,9 @@ lefthook runs them on commit.
 
 - sqlc reads `migrations/` and `internal/db/queries.sql` and generates
   `internal/db/*.go` (`mise run generate`). Don't edit the generated files.
+- `internal/gamedata/skills.csv` (recipe skill levels from Forever's client
+  data on wago.tools) is written by `mise run gamedata:skills`. Don't edit it;
+  rerun it after a Forever patch.
 - goose migrations in `migrations/` are embedded and applied whenever the
   database opens. The DSN settings in `internal/db/open.go` (no WAL,
   `_time_format=sqlite`) are deliberate; read the comment before changing them.

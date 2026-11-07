@@ -333,11 +333,10 @@ func (q *Queries) InsertDigestProfession(ctx context.Context, arg InsertDigestPr
 
 const insertItem = `-- name: InsertItem :exec
 INSERT INTO items (item_id, name, quality, item_class_id, item_subclass_id, purchase_price, sell_price, binding,
-                   level, fetched_at)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                   fetched_at)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
 ON CONFLICT (item_id) DO UPDATE SET
     name = excluded.name,
-    level = excluded.level,
     quality = excluded.quality,
     item_class_id = excluded.item_class_id,
     item_subclass_id = excluded.item_subclass_id,
@@ -356,7 +355,6 @@ type InsertItemParams struct {
 	PurchasePrice  int64
 	SellPrice      int64
 	Binding        string
-	Level          int64
 	FetchedAt      time.Time
 }
 
@@ -370,7 +368,6 @@ func (q *Queries) InsertItem(ctx context.Context, arg InsertItemParams) error {
 		arg.PurchasePrice,
 		arg.SellPrice,
 		arg.Binding,
-		arg.Level,
 		arg.FetchedAt,
 	)
 	return err
@@ -1108,7 +1105,7 @@ func (q *Queries) ListHourlyPrices(ctx context.Context, arg ListHourlyPricesPara
 }
 
 const listItems = `-- name: ListItems :many
-SELECT item_id, name, binding, purchase_price, level
+SELECT item_id, name, binding, purchase_price
 FROM items
 WHERE item_id IN (/*SLICE:item_ids*/?)
 `
@@ -1118,7 +1115,6 @@ type ListItemsRow struct {
 	Name          string
 	Binding       string
 	PurchasePrice int64
-	Level         int64
 }
 
 func (q *Queries) ListItems(ctx context.Context, itemIds []int64) ([]ListItemsRow, error) {
@@ -1145,7 +1141,6 @@ func (q *Queries) ListItems(ctx context.Context, itemIds []int64) ([]ListItemsRo
 			&i.Name,
 			&i.Binding,
 			&i.PurchasePrice,
-			&i.Level,
 		); err != nil {
 			return nil, err
 		}

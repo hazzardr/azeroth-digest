@@ -60,3 +60,7 @@ run = "goose -dir migrations sqlite3 $AZDG_DB status"
 [tasks."db:migration:create"]
 description = "Create a migration: mise run db:migration:create -- NAME"
 run = "goose -dir migrations create"
+
+[tasks."gamedata:skills"]
+description = "Refresh the recipe skill levels in internal/gamedata/skills.csv from wago.tools (after a Forever patch)"
+run = "go run ./internal/gamedata/skillsgen"

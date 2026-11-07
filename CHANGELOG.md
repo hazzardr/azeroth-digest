@@ -20,7 +20,8 @@ Notable changes to azeroth-digest. The format follows
   ranks the materials your gathering professions collect at your skill,
   favoring rising prices and falling supply. **Recipes worth learning** lists
   up to 3 profitable recipes in your crafting professions that none of your
-  characters know yet, within reach of your skill. Characters on other
+  characters know yet, within reach of your skill (using Forever's recipe
+  skill levels from the game client, built in). Characters on other
   auction houses are named in the digest until those are followed too.
 - `azeroth-digest digest send --user <id>` sends one digest at once, to see
   how it looks without waiting for a slot; `--print` prints it instead.

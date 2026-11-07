@@ -48,24 +48,21 @@ func fixture(t *testing.T) *sql.DB {
 		`INSERT INTO recipes VALUES (2385, 'Barbaric Linen Vest', 2578, 1, '2026-11-07 00:00:00+00:00'),
 			(2963, 'Bolt of Linen Cloth', 2996, 1, '2026-11-07 00:00:00+00:00')`,
 		`INSERT INTO recipe_reagents VALUES (2385, 2996, 4), (2385, 2318, 1), (2385, 2321, 1), (2963, 2589, 2)`,
-		// Tailoring also has two recipes Shuggie doesn't know: a robe within reach of skill 44 (item level 20 of
-		// up to 23) and a level 40 one that isn't.
-		`INSERT INTO profession_recipes VALUES (197, 2385), (197, 2963), (197, 3000), (197, 3001)`,
-		`INSERT INTO recipes VALUES (3000, 'Red Linen Robe', 9000, 1, '2026-11-07 00:00:00+00:00'),
-			(3001, 'Robe of Power', 9001, 1, '2026-11-07 00:00:00+00:00')`,
-		`INSERT INTO recipe_reagents VALUES (3000, 2589, 3), (3001, 2589, 3)`,
+		// Tailoring also has two recipes Shuggie doesn't know, with Forever's skill levels (skills.csv): Red Linen
+		// Robe turns yellow at 50, within reach of skill 44, and Gray Woolen Robe at 105, which isn't.
+		`INSERT INTO profession_recipes VALUES (197, 2385), (197, 2963), (197, 2362), (197, 2374)`,
+		`INSERT INTO recipes VALUES (2362, 'Red Linen Robe', 9000, 1, '2026-11-07 00:00:00+00:00'),
+			(2374, 'Gray Woolen Robe', 9001, 1, '2026-11-07 00:00:00+00:00')`,
+		`INSERT INTO recipe_reagents VALUES (2362, 2589, 3), (2374, 2589, 3)`,
 		`INSERT INTO items (item_id, name, quality, item_class_id, item_subclass_id, purchase_price, sell_price,
 			binding, fetched_at) VALUES
 			(2578, 'Barbaric Linen Vest', 'UNCOMMON', 4, 1, 1120, 224, 'ON_EQUIP', '2026-11-07 00:00:00+00:00'),
 			(2996, 'Bolt of Linen Cloth', 'COMMON', 7, 5, 160, 40, '', '2026-11-07 00:00:00+00:00'),
 			(2589, 'Linen Cloth', 'COMMON', 7, 5, 55, 13, '', '2026-11-07 00:00:00+00:00'),
 			(2318, 'Light Leather', 'COMMON', 7, 6, 60, 15, '', '2026-11-07 00:00:00+00:00'),
-			(2321, 'Fine Thread', 'COMMON', 7, 5, 100, 25, '', '2026-11-07 00:00:00+00:00')`,
-		`UPDATE items SET level = 14 WHERE item_id = 2578`,
-		`INSERT INTO items (item_id, name, quality, item_class_id, item_subclass_id, purchase_price, sell_price,
-			binding, level, fetched_at) VALUES
-			(9000, 'Red Linen Robe', 'UNCOMMON', 4, 1, 1000, 200, 'ON_EQUIP', 20, '2026-11-07 00:00:00+00:00'),
-			(9001, 'Robe of Power', 'RARE', 4, 1, 9000, 1800, 'ON_EQUIP', 40, '2026-11-07 00:00:00+00:00')`,
+			(2321, 'Fine Thread', 'COMMON', 7, 5, 100, 25, '', '2026-11-07 00:00:00+00:00'),
+			(9000, 'Red Linen Robe', 'UNCOMMON', 4, 1, 1000, 200, 'ON_EQUIP', '2026-11-07 00:00:00+00:00'),
+			(9001, 'Gray Woolen Robe', 'UNCOMMON', 4, 1, 9000, 1800, 'ON_EQUIP', '2026-11-07 00:00:00+00:00')`,
 	)
 	q := db.New(sqlDB)
 	today := map[int64]int64{2578: 400, 2996: 60, 2589: 20, 2318: 30, 2321: 150, 9000: 500, 9001: 50000}
@@ -138,7 +135,7 @@ func TestReport(t *testing.T) {
 	if _, ok := vest.ProfitChange(trends.Month); ok {
 		t.Error("five days isn't enough for a 30-day comparison")
 	}
-	// The robe: 500 less the cut = 475, less 3 Linen Cloth at 20c = 415. The level 40 robe is out of reach.
+	// The robe: 500 less the cut = 475, less 3 Linen Cloth at 20c = 415. Gray Woolen Robe is out of reach.
 	if len(r.Learnable) != 1 || r.Learnable[0].Item != "Red Linen Robe" || r.Learnable[0].Profit[trends.Now] != 415 {
 		t.Errorf("learnable = %+v; want the Red Linen Robe at 415c", r.Learnable)
 	}

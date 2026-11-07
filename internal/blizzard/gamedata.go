@@ -59,8 +59,6 @@ type ItemData struct {
 	} `json:"quality"`
 	ItemClass    NamedRef `json:"item_class"`
 	ItemSubclass NamedRef `json:"item_subclass"`
-	// Level is the item level. It tracks the skill a recipe for it or a material needs.
-	Level int `json:"level"`
 	// PurchasePrice is what a vendor would charge. Every item has one, whether or not a vendor sells it.
 	PurchasePrice int64 `json:"purchase_price"`
 	// SellPrice is what a vendor pays for one.
