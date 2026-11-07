@@ -69,8 +69,8 @@ WHERE discord_user_id = ?;
 
 -- name: InsertCharacter :exec
 INSERT INTO characters (region, character_id, discord_user_id, slug, name, surname, level, class_name, race_name,
-                        faction, image_url, updated_at)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+                        faction, image_url, ruleset_id, updated_at)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
 
 -- name: InsertCharacterProfession :exec
 INSERT INTO character_professions (region, character_id, profession_id, name, secondary, skill_points,
@@ -88,7 +88,8 @@ DELETE FROM linked_accounts
 WHERE discord_user_id = ?;
 
 -- name: ListCharacters :many
-SELECT region, character_id, slug, name, surname, level, class_name, race_name, faction, image_url, updated_at
+SELECT region, character_id, slug, name, surname, level, class_name, race_name, faction, image_url, ruleset_id,
+       updated_at
 FROM characters
 WHERE discord_user_id = ?
 ORDER BY level DESC, name, surname;
@@ -213,3 +214,132 @@ ORDER BY s.discord_user_id;
 INSERT INTO digest_deliveries (discord_user_id, slot_at, sent_at)
 VALUES (?, ?, ?)
 ON CONFLICT DO NOTHING;
+
+-- name: ListUnknownRecipes :many
+-- Recipes a linked character knows that aren't cached yet.
+SELECT DISTINCT r.recipe_id
+FROM character_recipes r
+WHERE NOT EXISTS (SELECT 1 FROM recipes x WHERE x.recipe_id = r.recipe_id)
+ORDER BY r.recipe_id;
+
+-- name: InsertRecipe :exec
+INSERT INTO recipes (recipe_id, name, crafted_item_id, crafted_quantity, fetched_at)
+VALUES (?, ?, ?, ?, ?)
+ON CONFLICT (recipe_id) DO UPDATE SET
+    name = excluded.name,
+    crafted_item_id = excluded.crafted_item_id,
+    crafted_quantity = excluded.crafted_quantity,
+    fetched_at = excluded.fetched_at;
+
+-- name: DeleteRecipeReagents :exec
+DELETE FROM recipe_reagents
+WHERE recipe_id = ?;
+
+-- name: InsertRecipeReagent :exec
+-- A recipe can list the same reagent twice; the quantities add up.
+INSERT INTO recipe_reagents (recipe_id, item_id, quantity)
+VALUES (?, ?, ?)
+ON CONFLICT (recipe_id, item_id) DO UPDATE SET quantity = recipe_reagents.quantity + excluded.quantity;
+
+-- name: ListUnknownRecipeItems :many
+-- Items that cached recipes make or use, not cached yet.
+SELECT item_id FROM (
+    SELECT crafted_item_id AS item_id FROM recipes WHERE crafted_item_id IS NOT NULL
+    UNION
+    SELECT item_id FROM recipe_reagents
+) AS used
+WHERE NOT EXISTS (SELECT 1 FROM items i WHERE i.item_id = used.item_id)
+ORDER BY item_id;
+
+-- name: ListUnknownListedItems :many
+-- Items listed in snapshots fetched since the given time, not cached yet.
+SELECT DISTINCT p.item_id
+FROM snapshots s
+JOIN item_prices p ON p.snapshot_id = s.id
+WHERE s.fetched_at >= ?
+  AND NOT EXISTS (SELECT 1 FROM items i WHERE i.item_id = p.item_id)
+ORDER BY p.item_id;
+
+-- name: InsertItem :exec
+INSERT INTO items (item_id, name, quality, item_class_id, item_subclass_id, purchase_price, sell_price, binding,
+                   fetched_at)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+ON CONFLICT (item_id) DO UPDATE SET
+    name = excluded.name,
+    quality = excluded.quality,
+    item_class_id = excluded.item_class_id,
+    item_subclass_id = excluded.item_subclass_id,
+    purchase_price = excluded.purchase_price,
+    sell_price = excluded.sell_price,
+    binding = excluded.binding,
+    fetched_at = excluded.fetched_at;
+
+-- name: ListCharactersWithoutRuleset :many
+-- Characters whose ruleset hasn't been read yet: linked before it was stored, or the read failed.
+SELECT region, character_id, slug
+FROM characters
+WHERE region = ? AND ruleset_id = 0
+ORDER BY character_id;
+
+-- name: UpdateCharacterRuleset :exec
+UPDATE characters
+SET ruleset_id = ?
+WHERE region = ? AND character_id = ?;
+
+-- name: ListDaysToRollUp :many
+-- UTC days with snapshots published before the given time that haven't been summarized yet. Times are stored in
+-- UTC as "YYYY-MM-DD HH:MM:SS...", so the first 10 characters are the day.
+SELECT DISTINCT CAST(substr(s.last_modified, 1, 10) AS TEXT) AS day
+FROM snapshots s
+WHERE s.region = sqlc.arg(region)
+  AND s.last_modified < sqlc.arg(before)
+  AND NOT EXISTS (
+      SELECT 1 FROM price_rollups r WHERE r.region = s.region AND r.day = substr(s.last_modified, 1, 10)
+  )
+ORDER BY day;
+
+-- name: ListDaySnapshots :many
+-- The snapshots published in [from, to), for one day's rollup.
+SELECT id, auction_house_id, kind
+FROM snapshots
+WHERE region = sqlc.arg(region) AND last_modified >= sqlc.arg(from_time) AND last_modified < sqlc.arg(to_time)
+ORDER BY auction_house_id, kind, last_modified;
+
+-- name: ListSnapshotPrices :many
+SELECT item_id, bonus_lists, min_unit_buyout, median_unit_buyout, quantity
+FROM item_prices
+WHERE snapshot_id = ?;
+
+-- name: UpsertDailyPrice :exec
+INSERT INTO item_prices_daily (region, auction_house_id, kind, item_id, bonus_lists, day, min_unit_buyout,
+                               median_unit_buyout, quantity, snapshots, day_snapshots)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+ON CONFLICT (region, auction_house_id, item_id, bonus_lists, day, kind) DO UPDATE SET
+    min_unit_buyout = excluded.min_unit_buyout,
+    median_unit_buyout = excluded.median_unit_buyout,
+    quantity = excluded.quantity,
+    snapshots = excluded.snapshots,
+    day_snapshots = excluded.day_snapshots;
+
+-- name: InsertRollup :exec
+INSERT INTO price_rollups (region, day, rolled_up_at)
+VALUES (?, ?, ?)
+ON CONFLICT (region, day) DO UPDATE SET rolled_up_at = excluded.rolled_up_at;
+
+-- name: DeleteSnapshotsBefore :execrows
+-- Prunes up to batch hourly snapshots (cascading to their item prices) published before the given time, and only
+-- on days already summarized into item_prices_daily. Called in a loop: small batches keep each write short, so
+-- the bot isn't locked out of the database while millions of rows go.
+DELETE FROM snapshots
+WHERE id IN (
+    SELECT s.id
+    FROM snapshots s
+    WHERE s.region = sqlc.arg(region)
+      AND s.last_modified < sqlc.arg(before)
+      AND EXISTS (
+          SELECT 1 FROM price_rollups r
+          WHERE r.region = s.region AND r.day = substr(s.last_modified, 1, 10)
+      )
+    ORDER BY s.last_modified
+    LIMIT sqlc.arg(batch)
+);

@@ -1,0 +1,185 @@
+package pricing
+
+import (
+	"cmp"
+	"context"
+	"database/sql"
+	"fmt"
+	"log/slog"
+	"slices"
+	"time"
+
+	"azeroth-digest/internal/db"
+)
+
+const (
+	// HourlyRetention is how long hourly snapshots are kept. Older ones are pruned once their day is summarized
+	// in item_prices_daily, which is kept for good. Two weeks of hourly rows is about 500 MB for every auction
+	// house in a region.
+	HourlyRetention = 14 * 24 * time.Hour
+	// pruneBatch is how many snapshots one prune statement deletes: about an hour's worth.
+	pruneBatch = 30
+	dayLayout  = time.DateOnly
+)
+
+// RollupResult says what RollUp did.
+type RollupResult struct {
+	Days   int   // UTC days summarized
+	Pruned int64 // hourly snapshots deleted
+}
+
+// RollUp summarizes every finished UTC day that hasn't been summarized yet into item_prices_daily, then prunes
+// hourly snapshots older than HourlyRetention. It's cheap when there's nothing to do, so it can run after every
+// scrape; a day is only summarized once it's over, since the scrape can't fetch past publications.
+func (s *Scraper) RollUp(ctx context.Context) (RollupResult, error) {
+	var res RollupResult
+	region := string(s.Client.Region())
+	now := s.now()
+	today := now.Truncate(24 * time.Hour) // UTC midnight
+
+	days, err := db.New(s.DB).ListDaysToRollUp(ctx, db.ListDaysToRollUpParams{Region: region, Before: today})
+	if err != nil {
+		return res, fmt.Errorf("list days to roll up: %w", err)
+	}
+	for _, d := range days {
+		day, err := time.Parse(dayLayout, d)
+		if err != nil {
+			return res, fmt.Errorf("stored day %q: %w", d, err)
+		}
+		if err := s.rollUpDay(ctx, region, day); err != nil {
+			return res, fmt.Errorf("roll up %s: %w", d, err)
+		}
+		res.Days++
+	}
+
+	for {
+		n, err := db.New(s.DB).DeleteSnapshotsBefore(ctx, db.DeleteSnapshotsBeforeParams{
+			Region: region, Before: now.Add(-HourlyRetention), Batch: pruneBatch,
+		})
+		if err != nil {
+			return res, fmt.Errorf("prune hourly snapshots: %w", err)
+		}
+		res.Pruned += n
+		if n < pruneBatch {
+			break
+		}
+	}
+	return res, nil
+}
+
+// dayVariant is one item variant on one auction house and kind, through a day.
+type dayVariant struct {
+	ah      int64
+	kind    string
+	item    int64
+	bonuses string
+}
+
+type dayStats struct {
+	mins, medians []int64
+	quantity      int64
+	snapshots     int64
+}
+
+type house struct {
+	ah   int64
+	kind string
+}
+
+// rollUpDay summarizes one UTC day's snapshots in a single transaction, and marks the day done.
+func (s *Scraper) rollUpDay(ctx context.Context, region string, day time.Time) error {
+	q := db.New(s.DB)
+	snaps, err := q.ListDaySnapshots(ctx, db.ListDaySnapshotsParams{
+		Region: region, FromTime: day, ToTime: day.AddDate(0, 0, 1),
+	})
+	if err != nil {
+		return fmt.Errorf("list snapshots: %w", err)
+	}
+	perHouse, stats, err := readDay(ctx, q, snaps)
+	if err != nil {
+		return err
+	}
+
+	tx, err := s.DB.BeginTx(ctx, nil)
+	if err != nil {
+		return fmt.Errorf("begin: %w", err)
+	}
+	defer tx.Rollback() //nolint:errcheck // no-op after Commit
+	qtx := db.New(tx)
+	dayText := day.Format(dayLayout)
+	for _, v := range sortedVariants(stats) {
+		st := stats[v]
+		total := perHouse[house{v.ah, v.kind}]
+		if err := qtx.UpsertDailyPrice(ctx, db.UpsertDailyPriceParams{
+			Region: region, AuctionHouseID: v.ah, Kind: v.kind, ItemID: v.item, BonusLists: v.bonuses, Day: dayText,
+			MinUnitBuyout: median(st.mins), MedianUnitBuyout: median(st.medians),
+			Quantity:  float64(st.quantity) / float64(total), // absent snapshots count as nothing listed
+			Snapshots: st.snapshots, DaySnapshots: total,
+		}); err != nil {
+			return fmt.Errorf("store item %d: %w", v.item, err)
+		}
+	}
+	if err := qtx.InsertRollup(ctx, db.InsertRollupParams{Region: region, Day: dayText, RolledUpAt: s.now()}); err != nil {
+		return fmt.Errorf("mark day rolled up: %w", err)
+	}
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("commit: %w", err)
+	}
+	slog.InfoContext(ctx, "prices rolled up", slog.String("region", region), slog.String("day", dayText),
+		slog.Int("snapshots", len(snaps)), slog.Int("variants", len(stats)))
+	return nil
+}
+
+// readDay gathers a day's hourly prices per variant, and counts each auction house's snapshots.
+func readDay(ctx context.Context, q *db.Queries, snaps []db.ListDaySnapshotsRow) (
+	map[house]int64, map[dayVariant]*dayStats, error,
+) {
+	perHouse := map[house]int64{}
+	stats := map[dayVariant]*dayStats{}
+	for _, snap := range snaps {
+		perHouse[house{snap.AuctionHouseID, snap.Kind}]++
+		prices, err := q.ListSnapshotPrices(ctx, snap.ID)
+		if err != nil {
+			return nil, nil, fmt.Errorf("snapshot %d prices: %w", snap.ID, err)
+		}
+		for _, p := range prices {
+			v := dayVariant{snap.AuctionHouseID, snap.Kind, p.ItemID, p.BonusLists}
+			st, ok := stats[v]
+			if !ok {
+				st = &dayStats{}
+				stats[v] = st
+			}
+			st.snapshots++
+			st.quantity += p.Quantity
+			if p.MinUnitBuyout.Valid {
+				st.mins = append(st.mins, p.MinUnitBuyout.Int64)
+			}
+			if p.MedianUnitBuyout.Valid {
+				st.medians = append(st.medians, p.MedianUnitBuyout.Int64)
+			}
+		}
+	}
+	return perHouse, stats, nil
+}
+
+// sortedVariants orders the day's variants so writes go in primary key order.
+func sortedVariants(stats map[dayVariant]*dayStats) []dayVariant {
+	out := make([]dayVariant, 0, len(stats))
+	for v := range stats {
+		out = append(out, v)
+	}
+	slices.SortFunc(out, func(a, b dayVariant) int {
+		return cmp.Or(cmp.Compare(a.ah, b.ah), cmp.Compare(a.item, b.item), cmp.Compare(a.bonuses, b.bonuses),
+			cmp.Compare(a.kind, b.kind))
+	})
+	return out
+}
+
+// median is the lower median, or invalid for no values. It sorts values in place.
+func median(values []int64) sql.NullInt64 {
+	if len(values) == 0 {
+		return sql.NullInt64{}
+	}
+	slices.Sort(values)
+	return sql.NullInt64{Int64: values[(len(values)-1)/2], Valid: true}
+}

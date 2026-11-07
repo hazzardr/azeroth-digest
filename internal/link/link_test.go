@@ -79,6 +79,11 @@ func (f *fakeBattlenet) handler(t *testing.T) http.Handler {
 			_, _ = w.Write([]byte(body))
 		}
 	}
+	mux.HandleFunc("GET /profile/wow/character/shuggie-nite", func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte(`{"name":"Shuggie","ruleset":{"name":"PvP","id":1}}`))
+	})
+	mux.HandleFunc("GET /profile/wow/character/davina-asaria", davina(
+		`{"name":"Davina","ruleset":{"name":"Normal","id":2}}`))
 	mux.HandleFunc("GET /profile/wow/character/davina-asaria/professions", davina(`{"secondaries":[
 		{"profession":{"name":"Cooking","id":185},"tiers":[{"skill_points":5,"max_skill_points":75}]}]}`))
 	mux.HandleFunc("GET /profile/wow/character/davina-asaria/character-media", davina(
@@ -259,6 +264,10 @@ func TestCompleteStoresCharactersAndProfessions(t *testing.T) {
 	}
 	if shuggie.ImageURL != "https://render.example/shuggie-avatar.jpg" {
 		t.Errorf("Shuggie's image = %q, want the avatar render", shuggie.ImageURL)
+	}
+	if shuggie.Ruleset != 1 || davina.Ruleset != 0 {
+		t.Errorf("rulesets = %d, %d; want 1 (PvP) and 0 (Davina's profile isn't published)",
+			shuggie.Ruleset, davina.Ruleset)
 	}
 	if davina.ImageURL != "https://render.example/priest.jpg" {
 		t.Errorf("Davina's image = %q, want the Priest icon (no render)", davina.ImageURL)
@@ -534,5 +543,8 @@ func TestRefreshFindsNewlyPublishedCharacters(t *testing.T) {
 	}
 	if davina.ImageURL != "https://render.example/davina-avatar.jpg" {
 		t.Errorf("Davina's image = %q, want her new portrait instead of the class icon", davina.ImageURL)
+	}
+	if davina.Ruleset != 2 {
+		t.Errorf("Davina's ruleset = %d, want 2 (Normal) once her profile is published", davina.Ruleset)
 	}
 }

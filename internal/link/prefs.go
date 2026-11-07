@@ -42,7 +42,7 @@ func (l *Linker) Characters(ctx context.Context, discordUserID int64) ([]Charact
 		chars = append(chars, Character{
 			ID: r.CharacterID, Name: r.Name, Surname: r.Surname, Level: int(r.Level),
 			Class: r.ClassName, Race: r.RaceName, Faction: r.Faction, ImageURL: r.ImageUrl,
-			Professions: profs[r.CharacterID],
+			Ruleset: int(r.RulesetID), Professions: profs[r.CharacterID],
 		})
 	}
 	return chars, nil
@@ -125,10 +125,49 @@ func (l *Linker) RefreshCharacters(ctx context.Context) error {
 			errs = append(errs, fmt.Errorf("character %s: %w", r.Slug, err))
 		}
 	}
+	rulesets, err := l.refreshRulesets(ctx)
+	if ctx.Err() != nil {
+		return ctx.Err()
+	}
+	errs = append(errs, err) // errors.Join drops a nil
 	slog.InfoContext(ctx, "refreshed characters",
 		slog.Int("selected", len(selected)), slog.Int("refreshed", refreshed),
-		slog.Int("without_professions", len(pending)), slog.Int("newly_found", found), slog.Int("failed", len(errs)))
+		slog.Int("without_professions", len(pending)), slog.Int("newly_found", found),
+		slog.Int("rulesets_read", rulesets), slog.Bool("failed", errors.Join(errs...) != nil))
 	return errors.Join(errs...)
+}
+
+// refreshRulesets reads the ruleset of every character that doesn't have one stored: those linked before rulesets
+// were stored, and those whose profile wasn't published at link time. It returns how many it stored.
+func (l *Linker) refreshRulesets(ctx context.Context) (int, error) {
+	q := db.New(l.DB)
+	region := string(l.Region)
+	rows, err := q.ListCharactersWithoutRuleset(ctx, region)
+	if err != nil {
+		return 0, fmt.Errorf("list characters without ruleset: %w", err)
+	}
+	var (
+		errs   []error
+		stored int
+	)
+	for _, r := range rows {
+		ruleset, err := l.App.CharacterRuleset(ctx, r.Slug)
+		if err == nil && ruleset != 0 {
+			err = q.UpdateCharacterRuleset(ctx, db.UpdateCharacterRulesetParams{
+				RulesetID: int64(ruleset), Region: region, CharacterID: r.CharacterID,
+			})
+			if err == nil {
+				stored++
+			}
+		}
+		if err != nil {
+			if ctx.Err() != nil {
+				return stored, ctx.Err()
+			}
+			errs = append(errs, fmt.Errorf("character %s ruleset: %w", r.Slug, err))
+		}
+	}
+	return stored, errors.Join(errs...)
 }
 
 // refreshImage stores the character's portrait if Blizzard has rendered one; otherwise the stored class icon

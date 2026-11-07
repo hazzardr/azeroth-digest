@@ -22,6 +22,7 @@ type Character struct {
 	Faction       string
 	UpdatedAt     time.Time
 	ImageUrl      string
+	RulesetID     int64
 }
 
 type CharacterProfession struct {
@@ -64,6 +65,18 @@ type DigestSchedule struct {
 	UpdatedAt     time.Time
 }
 
+type Item struct {
+	ItemID         int64
+	Name           string
+	Quality        string
+	ItemClassID    int64
+	ItemSubclassID int64
+	PurchasePrice  int64
+	SellPrice      int64
+	Binding        string
+	FetchedAt      time.Time
+}
+
 type ItemPrice struct {
 	SnapshotID       int64
 	ItemID           int64
@@ -72,6 +85,20 @@ type ItemPrice struct {
 	MedianUnitBuyout sql.NullInt64
 	Quantity         int64
 	Auctions         int64
+}
+
+type ItemPricesDaily struct {
+	Region           string
+	AuctionHouseID   int64
+	Kind             string
+	ItemID           int64
+	BonusLists       string
+	Day              string
+	MinUnitBuyout    sql.NullInt64
+	MedianUnitBuyout sql.NullInt64
+	Quantity         float64
+	Snapshots        int64
+	DaySnapshots     int64
 }
 
 type LinkState struct {
@@ -85,6 +112,26 @@ type LinkedAccount struct {
 	Region             string
 	BattlenetAccountID int64
 	LinkedAt           time.Time
+}
+
+type PriceRollup struct {
+	Region     string
+	Day        string
+	RolledUpAt time.Time
+}
+
+type Recipe struct {
+	RecipeID        int64
+	Name            string
+	CraftedItemID   sql.NullInt64
+	CraftedQuantity float64
+	FetchedAt       time.Time
+}
+
+type RecipeReagent struct {
+	RecipeID int64
+	ItemID   int64
+	Quantity int64
 }
 
 type Snapshot struct {

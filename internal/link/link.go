@@ -64,7 +64,10 @@ type Character struct {
 	Class, Race   string
 	Faction       string
 	// ImageURL is the character's portrait, or its class icon; "" if neither could be read.
-	ImageURL    string
+	ImageURL string
+	// Ruleset is the character's ruleset ID (1 PvP, 2 Normal, 3 Roleplay, 15 Roleplay PvP); 0 until it's been
+	// read from the public profile.
+	Ruleset     int
 	Professions []Profession
 }
 
@@ -184,6 +187,11 @@ func (l *Linker) fetchCharacter(ctx context.Context, ac blizzard.AccountCharacte
 		id:   ac.ID,
 		slug: slug,
 	}
+	// The ruleset decides which auction house the digest follows. A failure leaves 0, and the hourly refresh
+	// tries again.
+	if sc.Ruleset, err = l.App.CharacterRuleset(ctx, slug); err != nil {
+		slog.WarnContext(ctx, "read character ruleset", slog.String("character", slug), slog.Any("err", err))
+	}
 	// Professions are a bonus: a failure here shouldn't cost the user their link.
 	profs, err := l.App.CharacterProfessions(ctx, slug)
 	if err != nil {
@@ -253,7 +261,8 @@ func storeCharacter(ctx context.Context, q *db.Queries, region string, discordUs
 	if err := q.InsertCharacter(ctx, db.InsertCharacterParams{
 		Region: region, CharacterID: c.id, DiscordUserID: discordUserID, Slug: c.slug,
 		Name: c.Name, Surname: c.Surname, Level: int64(c.Level),
-		ClassName: c.Class, RaceName: c.Race, Faction: c.Faction, ImageUrl: c.ImageURL, UpdatedAt: now,
+		ClassName: c.Class, RaceName: c.Race, Faction: c.Faction, ImageUrl: c.ImageURL,
+		RulesetID: int64(c.Ruleset), UpdatedAt: now,
 	}); err != nil {
 		return err
 	}

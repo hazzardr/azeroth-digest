@@ -15,6 +15,18 @@ Notable changes to azeroth-digest. The format follows
   exist, the digest lists your chosen professions and skills.
 - `azeroth-digest digest send --user <id>` sends one digest at once, to see
   how it looks without waiting for a slot.
+- **Recipe and item data:** every hour `serve` caches what your characters'
+  recipes make and use, and what each listed item is, from the Battle.net
+  static API. It falls back to Classic Era's data for the many items
+  Forever's is missing. `azeroth-digest gamedata sync` runs it once. The
+  first run fetches a few thousand items and takes a couple of minutes.
+- **Daily price history:** finished days are summarized into a daily table
+  that's kept for good, and hourly snapshots older than 14 days are deleted,
+  which caps them at about 500 MB. `azeroth-digest pricing rollup` runs it
+  once.
+- Each linked character's ruleset (PvP, Normal, ...) is stored, for working
+  out which auction house it trades on. Characters linked before this are
+  filled in by the next hourly refresh.
 
 ### Changed
 

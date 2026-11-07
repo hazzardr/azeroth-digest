@@ -103,6 +103,17 @@ and run `azeroth-digest serve`. They can rely on the following.
   characters with a profession in someone's digest, and checks linked
   characters that have none yet, since Blizzard publishes new and
   low-level characters late.
+- **Game data:** after each scrape, `serve` caches what newly known recipes
+  make and use, and what newly listed items are, from the static API, each
+  fetched once. The first run on an empty database fetches a few thousand
+  items, which takes a couple of minutes. Forever's static namespace is
+  missing many items, so those come from Classic Era's (`static-classic1x`).
+  `azeroth-digest gamedata sync` runs this step on its own.
+- **Price history:** after each scrape, `serve` also summarizes every
+  finished UTC day into a daily table, kept for good, and deletes hourly
+  snapshots older than 14 days. Hourly rows for every auction house come to
+  about 36 MB a day, so expect roughly 500 MB of them plus a slowly growing
+  daily table. `azeroth-digest pricing rollup` runs this step on its own.
 - **Digests:** `serve` checks every minute for digest DMs due at 9 AM or
   6 PM New York time, and sends one up to an hour late after a restart. Each
   is recorded before it's sent, so it goes out at most once; a failed send

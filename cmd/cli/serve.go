@@ -19,6 +19,7 @@ import (
 	"azeroth-digest/internal/db"
 	"azeroth-digest/internal/digest"
 	"azeroth-digest/internal/discord"
+	"azeroth-digest/internal/gamedata"
 	"azeroth-digest/internal/link"
 	"azeroth-digest/internal/pricing"
 	"azeroth-digest/internal/web"
@@ -130,16 +131,10 @@ func (s *ServeCommand) Run() error {
 		slog.String("battlenet_redirect", linker.OAuth.RedirectURL))
 
 	scraper := &pricing.Scraper{Client: client, DB: sqlDB}
+	catalog := &gamedata.Catalog{Client: client, DB: sqlDB}
 	var wg sync.WaitGroup
 	wg.Go(func() {
-		pricing.Hourly(ctx, s.ScrapeMinute, func(ctx context.Context) {
-			// Each AH's failure is already logged; the next run retries.
-			_ = scraper.ScrapeRulesets(ctx, s.Ruleset, nil)
-			// Keep characters' professions current: those in someone's digest, and those with none yet.
-			if err := linker.RefreshCharacters(ctx); err != nil && ctx.Err() == nil {
-				slog.WarnContext(ctx, "refresh characters", slog.Any("err", err))
-			}
-		})
+		pricing.Hourly(ctx, s.ScrapeMinute, func(ctx context.Context) { hourly(ctx, scraper, linker, catalog, s.Ruleset) })
 	})
 	// Digest DMs at 9 AM and 6 PM New York time, for whoever has them scheduled.
 	digests := &digest.Sender{DB: sqlDB, Characters: linker.Characters, Deliver: bot.SendDigest}
@@ -154,6 +149,31 @@ func (s *ServeCommand) Run() error {
 		slog.Info("shutting down")
 	}
 	return errors.Join(serveErr, shutdown(server, &wg))
+}
+
+// hourly is the work after each auction house publication. Every step keeps going after a failure, which it
+// logs, and the next hour retries.
+func hourly(ctx context.Context, scraper *pricing.Scraper, linker *link.Linker, catalog *gamedata.Catalog,
+	rulesets []int,
+) {
+	_ = scraper.ScrapeRulesets(ctx, rulesets, nil) // each AH's failure is already logged
+	// Keep characters' professions current: those in someone's digest, and those with none yet.
+	if err := linker.RefreshCharacters(ctx); err != nil && ctx.Err() == nil {
+		slog.WarnContext(ctx, "refresh characters", slog.Any("err", err))
+	}
+	// Cache what new recipes make and use, and what newly listed items are.
+	res, err := catalog.Sync(ctx)
+	if err != nil && ctx.Err() == nil {
+		slog.WarnContext(ctx, "sync game data", slog.Any("err", err))
+	}
+	if res.Recipes+res.Items+res.Failed > 0 {
+		slog.InfoContext(ctx, "game data synced",
+			slog.Int("recipes", res.Recipes), slog.Int("items", res.Items), slog.Int("failed", res.Failed))
+	}
+	// Summarize finished days and prune old hourly rows.
+	if _, err := scraper.RollUp(ctx); err != nil && ctx.Err() == nil {
+		slog.WarnContext(ctx, "roll up prices", slog.Any("err", err))
+	}
 }
 
 // shutdown stops HTTP, giving requests in flight shutdownTimeout, and waits for the scrape to stop. The scrape

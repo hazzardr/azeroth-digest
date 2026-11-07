@@ -46,6 +46,10 @@ func (r Region) DynamicNamespace() string { return "dynamic-forever-" + string(r
 // StaticNamespace holds game data: items, professions, recipes.
 func (r Region) StaticNamespace() string { return "static-forever-" + string(r) }
 
+// ClassicStaticNamespace is Classic Era's game data. Forever's static namespace is missing many items (about 40%
+// of those listed at launch); Classic Era has them, with the same IDs.
+func (r Region) ClassicStaticNamespace() string { return "static-classic1x-" + string(r) }
+
 // ProfileNamespace holds characters and guilds.
 func (r Region) ProfileNamespace() string { return "profile-forever-" + string(r) }
 

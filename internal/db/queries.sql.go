@@ -116,6 +116,49 @@ func (q *Queries) DeleteOtherLinksToAccount(ctx context.Context, arg DeleteOther
 	return err
 }
 
+const deleteRecipeReagents = `-- name: DeleteRecipeReagents :exec
+DELETE FROM recipe_reagents
+WHERE recipe_id = ?
+`
+
+func (q *Queries) DeleteRecipeReagents(ctx context.Context, recipeID int64) error {
+	_, err := q.db.ExecContext(ctx, deleteRecipeReagents, recipeID)
+	return err
+}
+
+const deleteSnapshotsBefore = `-- name: DeleteSnapshotsBefore :execrows
+DELETE FROM snapshots
+WHERE id IN (
+    SELECT s.id
+    FROM snapshots s
+    WHERE s.region = ?1
+      AND s.last_modified < ?2
+      AND EXISTS (
+          SELECT 1 FROM price_rollups r
+          WHERE r.region = s.region AND r.day = substr(s.last_modified, 1, 10)
+      )
+    ORDER BY s.last_modified
+    LIMIT ?3
+)
+`
+
+type DeleteSnapshotsBeforeParams struct {
+	Region string
+	Before time.Time
+	Batch  int64
+}
+
+// Prunes up to batch hourly snapshots (cascading to their item prices) published before the given time, and only
+// on days already summarized into item_prices_daily. Called in a loop: small batches keep each write short, so
+// the bot isn't locked out of the database while millions of rows go.
+func (q *Queries) DeleteSnapshotsBefore(ctx context.Context, arg DeleteSnapshotsBeforeParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, deleteSnapshotsBefore, arg.Region, arg.Before, arg.Batch)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
 const deleteStaleDigestProfessions = `-- name: DeleteStaleDigestProfessions :exec
 DELETE FROM digest_professions
 WHERE digest_professions.discord_user_id = ?
@@ -164,8 +207,8 @@ func (q *Queries) GetDigestSchedule(ctx context.Context, discordUserID int64) (G
 
 const insertCharacter = `-- name: InsertCharacter :exec
 INSERT INTO characters (region, character_id, discord_user_id, slug, name, surname, level, class_name, race_name,
-                        faction, image_url, updated_at)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                        faction, image_url, ruleset_id, updated_at)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 `
 
 type InsertCharacterParams struct {
@@ -180,6 +223,7 @@ type InsertCharacterParams struct {
 	RaceName      string
 	Faction       string
 	ImageUrl      string
+	RulesetID     int64
 	UpdatedAt     time.Time
 }
 
@@ -196,6 +240,7 @@ func (q *Queries) InsertCharacter(ctx context.Context, arg InsertCharacterParams
 		arg.RaceName,
 		arg.Faction,
 		arg.ImageUrl,
+		arg.RulesetID,
 		arg.UpdatedAt,
 	)
 	return err
@@ -285,6 +330,48 @@ func (q *Queries) InsertDigestProfession(ctx context.Context, arg InsertDigestPr
 	return err
 }
 
+const insertItem = `-- name: InsertItem :exec
+INSERT INTO items (item_id, name, quality, item_class_id, item_subclass_id, purchase_price, sell_price, binding,
+                   fetched_at)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+ON CONFLICT (item_id) DO UPDATE SET
+    name = excluded.name,
+    quality = excluded.quality,
+    item_class_id = excluded.item_class_id,
+    item_subclass_id = excluded.item_subclass_id,
+    purchase_price = excluded.purchase_price,
+    sell_price = excluded.sell_price,
+    binding = excluded.binding,
+    fetched_at = excluded.fetched_at
+`
+
+type InsertItemParams struct {
+	ItemID         int64
+	Name           string
+	Quality        string
+	ItemClassID    int64
+	ItemSubclassID int64
+	PurchasePrice  int64
+	SellPrice      int64
+	Binding        string
+	FetchedAt      time.Time
+}
+
+func (q *Queries) InsertItem(ctx context.Context, arg InsertItemParams) error {
+	_, err := q.db.ExecContext(ctx, insertItem,
+		arg.ItemID,
+		arg.Name,
+		arg.Quality,
+		arg.ItemClassID,
+		arg.ItemSubclassID,
+		arg.PurchasePrice,
+		arg.SellPrice,
+		arg.Binding,
+		arg.FetchedAt,
+	)
+	return err
+}
+
 const insertItemPrice = `-- name: InsertItemPrice :exec
 INSERT INTO item_prices (snapshot_id, item_id, bonus_lists, min_unit_buyout, median_unit_buyout, quantity, auctions)
 VALUES (?, ?, ?, ?, ?, ?, ?)
@@ -326,6 +413,70 @@ type InsertLinkStateParams struct {
 
 func (q *Queries) InsertLinkState(ctx context.Context, arg InsertLinkStateParams) error {
 	_, err := q.db.ExecContext(ctx, insertLinkState, arg.StateHash, arg.DiscordUserID, arg.ExpiresAt)
+	return err
+}
+
+const insertRecipe = `-- name: InsertRecipe :exec
+INSERT INTO recipes (recipe_id, name, crafted_item_id, crafted_quantity, fetched_at)
+VALUES (?, ?, ?, ?, ?)
+ON CONFLICT (recipe_id) DO UPDATE SET
+    name = excluded.name,
+    crafted_item_id = excluded.crafted_item_id,
+    crafted_quantity = excluded.crafted_quantity,
+    fetched_at = excluded.fetched_at
+`
+
+type InsertRecipeParams struct {
+	RecipeID        int64
+	Name            string
+	CraftedItemID   sql.NullInt64
+	CraftedQuantity float64
+	FetchedAt       time.Time
+}
+
+func (q *Queries) InsertRecipe(ctx context.Context, arg InsertRecipeParams) error {
+	_, err := q.db.ExecContext(ctx, insertRecipe,
+		arg.RecipeID,
+		arg.Name,
+		arg.CraftedItemID,
+		arg.CraftedQuantity,
+		arg.FetchedAt,
+	)
+	return err
+}
+
+const insertRecipeReagent = `-- name: InsertRecipeReagent :exec
+INSERT INTO recipe_reagents (recipe_id, item_id, quantity)
+VALUES (?, ?, ?)
+ON CONFLICT (recipe_id, item_id) DO UPDATE SET quantity = recipe_reagents.quantity + excluded.quantity
+`
+
+type InsertRecipeReagentParams struct {
+	RecipeID int64
+	ItemID   int64
+	Quantity int64
+}
+
+// A recipe can list the same reagent twice; the quantities add up.
+func (q *Queries) InsertRecipeReagent(ctx context.Context, arg InsertRecipeReagentParams) error {
+	_, err := q.db.ExecContext(ctx, insertRecipeReagent, arg.RecipeID, arg.ItemID, arg.Quantity)
+	return err
+}
+
+const insertRollup = `-- name: InsertRollup :exec
+INSERT INTO price_rollups (region, day, rolled_up_at)
+VALUES (?, ?, ?)
+ON CONFLICT (region, day) DO UPDATE SET rolled_up_at = excluded.rolled_up_at
+`
+
+type InsertRollupParams struct {
+	Region     string
+	Day        string
+	RolledUpAt time.Time
+}
+
+func (q *Queries) InsertRollup(ctx context.Context, arg InsertRollupParams) error {
+	_, err := q.db.ExecContext(ctx, insertRollup, arg.Region, arg.Day, arg.RolledUpAt)
 	return err
 }
 
@@ -505,7 +656,8 @@ func (q *Queries) ListCharacterProfessions(ctx context.Context, discordUserID in
 }
 
 const listCharacters = `-- name: ListCharacters :many
-SELECT region, character_id, slug, name, surname, level, class_name, race_name, faction, image_url, updated_at
+SELECT region, character_id, slug, name, surname, level, class_name, race_name, faction, image_url, ruleset_id,
+       updated_at
 FROM characters
 WHERE discord_user_id = ?
 ORDER BY level DESC, name, surname
@@ -522,6 +674,7 @@ type ListCharactersRow struct {
 	RaceName    string
 	Faction     string
 	ImageUrl    string
+	RulesetID   int64
 	UpdatedAt   time.Time
 }
 
@@ -545,6 +698,7 @@ func (q *Queries) ListCharacters(ctx context.Context, discordUserID int64) ([]Li
 			&i.RaceName,
 			&i.Faction,
 			&i.ImageUrl,
+			&i.RulesetID,
 			&i.UpdatedAt,
 		); err != nil {
 			return nil, err
@@ -592,6 +746,127 @@ func (q *Queries) ListCharactersWithoutProfessions(ctx context.Context, region s
 			return nil, err
 		}
 		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listCharactersWithoutRuleset = `-- name: ListCharactersWithoutRuleset :many
+SELECT region, character_id, slug
+FROM characters
+WHERE region = ? AND ruleset_id = 0
+ORDER BY character_id
+`
+
+type ListCharactersWithoutRulesetRow struct {
+	Region      string
+	CharacterID int64
+	Slug        string
+}
+
+// Characters whose ruleset hasn't been read yet: linked before it was stored, or the read failed.
+func (q *Queries) ListCharactersWithoutRuleset(ctx context.Context, region string) ([]ListCharactersWithoutRulesetRow, error) {
+	rows, err := q.db.QueryContext(ctx, listCharactersWithoutRuleset, region)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListCharactersWithoutRulesetRow
+	for rows.Next() {
+		var i ListCharactersWithoutRulesetRow
+		if err := rows.Scan(&i.Region, &i.CharacterID, &i.Slug); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listDaySnapshots = `-- name: ListDaySnapshots :many
+SELECT id, auction_house_id, kind
+FROM snapshots
+WHERE region = ?1 AND last_modified >= ?2 AND last_modified < ?3
+ORDER BY auction_house_id, kind, last_modified
+`
+
+type ListDaySnapshotsParams struct {
+	Region   string
+	FromTime time.Time
+	ToTime   time.Time
+}
+
+type ListDaySnapshotsRow struct {
+	ID             int64
+	AuctionHouseID int64
+	Kind           string
+}
+
+// The snapshots published in [from, to), for one day's rollup.
+func (q *Queries) ListDaySnapshots(ctx context.Context, arg ListDaySnapshotsParams) ([]ListDaySnapshotsRow, error) {
+	rows, err := q.db.QueryContext(ctx, listDaySnapshots, arg.Region, arg.FromTime, arg.ToTime)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListDaySnapshotsRow
+	for rows.Next() {
+		var i ListDaySnapshotsRow
+		if err := rows.Scan(&i.ID, &i.AuctionHouseID, &i.Kind); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listDaysToRollUp = `-- name: ListDaysToRollUp :many
+SELECT DISTINCT CAST(substr(s.last_modified, 1, 10) AS TEXT) AS day
+FROM snapshots s
+WHERE s.region = ?1
+  AND s.last_modified < ?2
+  AND NOT EXISTS (
+      SELECT 1 FROM price_rollups r WHERE r.region = s.region AND r.day = substr(s.last_modified, 1, 10)
+  )
+ORDER BY day
+`
+
+type ListDaysToRollUpParams struct {
+	Region string
+	Before time.Time
+}
+
+// UTC days with snapshots published before the given time that haven't been summarized yet. Times are stored in
+// UTC as "YYYY-MM-DD HH:MM:SS...", so the first 10 characters are the day.
+func (q *Queries) ListDaysToRollUp(ctx context.Context, arg ListDaysToRollUpParams) ([]string, error) {
+	rows, err := q.db.QueryContext(ctx, listDaysToRollUp, arg.Region, arg.Before)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []string
+	for rows.Next() {
+		var day string
+		if err := rows.Scan(&day); err != nil {
+			return nil, err
+		}
+		items = append(items, day)
 	}
 	if err := rows.Close(); err != nil {
 		return nil, err
@@ -719,6 +994,147 @@ func (q *Queries) ListSelectedCharacters(ctx context.Context, region string) ([]
 	return items, nil
 }
 
+const listSnapshotPrices = `-- name: ListSnapshotPrices :many
+SELECT item_id, bonus_lists, min_unit_buyout, median_unit_buyout, quantity
+FROM item_prices
+WHERE snapshot_id = ?
+`
+
+type ListSnapshotPricesRow struct {
+	ItemID           int64
+	BonusLists       string
+	MinUnitBuyout    sql.NullInt64
+	MedianUnitBuyout sql.NullInt64
+	Quantity         int64
+}
+
+func (q *Queries) ListSnapshotPrices(ctx context.Context, snapshotID int64) ([]ListSnapshotPricesRow, error) {
+	rows, err := q.db.QueryContext(ctx, listSnapshotPrices, snapshotID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListSnapshotPricesRow
+	for rows.Next() {
+		var i ListSnapshotPricesRow
+		if err := rows.Scan(
+			&i.ItemID,
+			&i.BonusLists,
+			&i.MinUnitBuyout,
+			&i.MedianUnitBuyout,
+			&i.Quantity,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listUnknownListedItems = `-- name: ListUnknownListedItems :many
+SELECT DISTINCT p.item_id
+FROM snapshots s
+JOIN item_prices p ON p.snapshot_id = s.id
+WHERE s.fetched_at >= ?
+  AND NOT EXISTS (SELECT 1 FROM items i WHERE i.item_id = p.item_id)
+ORDER BY p.item_id
+`
+
+// Items listed in snapshots fetched since the given time, not cached yet.
+func (q *Queries) ListUnknownListedItems(ctx context.Context, fetchedAt time.Time) ([]int64, error) {
+	rows, err := q.db.QueryContext(ctx, listUnknownListedItems, fetchedAt)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []int64
+	for rows.Next() {
+		var item_id int64
+		if err := rows.Scan(&item_id); err != nil {
+			return nil, err
+		}
+		items = append(items, item_id)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listUnknownRecipeItems = `-- name: ListUnknownRecipeItems :many
+SELECT item_id FROM (
+    SELECT crafted_item_id AS item_id FROM recipes WHERE crafted_item_id IS NOT NULL
+    UNION
+    SELECT item_id FROM recipe_reagents
+) AS used
+WHERE NOT EXISTS (SELECT 1 FROM items i WHERE i.item_id = used.item_id)
+ORDER BY item_id
+`
+
+// Items that cached recipes make or use, not cached yet.
+func (q *Queries) ListUnknownRecipeItems(ctx context.Context) ([]sql.NullInt64, error) {
+	rows, err := q.db.QueryContext(ctx, listUnknownRecipeItems)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []sql.NullInt64
+	for rows.Next() {
+		var item_id sql.NullInt64
+		if err := rows.Scan(&item_id); err != nil {
+			return nil, err
+		}
+		items = append(items, item_id)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listUnknownRecipes = `-- name: ListUnknownRecipes :many
+SELECT DISTINCT r.recipe_id
+FROM character_recipes r
+WHERE NOT EXISTS (SELECT 1 FROM recipes x WHERE x.recipe_id = r.recipe_id)
+ORDER BY r.recipe_id
+`
+
+// Recipes a linked character knows that aren't cached yet.
+func (q *Queries) ListUnknownRecipes(ctx context.Context) ([]int64, error) {
+	rows, err := q.db.QueryContext(ctx, listUnknownRecipes)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []int64
+	for rows.Next() {
+		var recipe_id int64
+		if err := rows.Scan(&recipe_id); err != nil {
+			return nil, err
+		}
+		items = append(items, recipe_id)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const setDigestMuted = `-- name: SetDigestMuted :execrows
 UPDATE digest_schedules
 SET muted = ?, updated_at = ?
@@ -790,6 +1206,66 @@ type UpdateCharacterImageParams struct {
 
 func (q *Queries) UpdateCharacterImage(ctx context.Context, arg UpdateCharacterImageParams) error {
 	_, err := q.db.ExecContext(ctx, updateCharacterImage, arg.ImageUrl, arg.Region, arg.CharacterID)
+	return err
+}
+
+const updateCharacterRuleset = `-- name: UpdateCharacterRuleset :exec
+UPDATE characters
+SET ruleset_id = ?
+WHERE region = ? AND character_id = ?
+`
+
+type UpdateCharacterRulesetParams struct {
+	RulesetID   int64
+	Region      string
+	CharacterID int64
+}
+
+func (q *Queries) UpdateCharacterRuleset(ctx context.Context, arg UpdateCharacterRulesetParams) error {
+	_, err := q.db.ExecContext(ctx, updateCharacterRuleset, arg.RulesetID, arg.Region, arg.CharacterID)
+	return err
+}
+
+const upsertDailyPrice = `-- name: UpsertDailyPrice :exec
+INSERT INTO item_prices_daily (region, auction_house_id, kind, item_id, bonus_lists, day, min_unit_buyout,
+                               median_unit_buyout, quantity, snapshots, day_snapshots)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+ON CONFLICT (region, auction_house_id, item_id, bonus_lists, day, kind) DO UPDATE SET
+    min_unit_buyout = excluded.min_unit_buyout,
+    median_unit_buyout = excluded.median_unit_buyout,
+    quantity = excluded.quantity,
+    snapshots = excluded.snapshots,
+    day_snapshots = excluded.day_snapshots
+`
+
+type UpsertDailyPriceParams struct {
+	Region           string
+	AuctionHouseID   int64
+	Kind             string
+	ItemID           int64
+	BonusLists       string
+	Day              string
+	MinUnitBuyout    sql.NullInt64
+	MedianUnitBuyout sql.NullInt64
+	Quantity         float64
+	Snapshots        int64
+	DaySnapshots     int64
+}
+
+func (q *Queries) UpsertDailyPrice(ctx context.Context, arg UpsertDailyPriceParams) error {
+	_, err := q.db.ExecContext(ctx, upsertDailyPrice,
+		arg.Region,
+		arg.AuctionHouseID,
+		arg.Kind,
+		arg.ItemID,
+		arg.BonusLists,
+		arg.Day,
+		arg.MinUnitBuyout,
+		arg.MedianUnitBuyout,
+		arg.Quantity,
+		arg.Snapshots,
+		arg.DaySnapshots,
+	)
 	return err
 }
 
