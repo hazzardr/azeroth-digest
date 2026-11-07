@@ -55,6 +55,9 @@ func digestCard(slot time.Time, chars []link.Character, r trends.Report) []disco
 		if r.Crafting {
 			parts = append(parts, discord.NewTextDisplay(craftsText(r.Crafts)))
 		}
+		if len(r.Learnable) > 0 {
+			parts = append(parts, discord.NewSmallSeparator(), discord.NewTextDisplay(learnableText(r.Learnable)))
+		}
 		if r.Crafting && r.Gathering {
 			parts = append(parts, discord.NewSmallSeparator())
 		}
@@ -128,26 +131,39 @@ func craftsText(crafts []trends.Craft) string {
 			"and materials listed through most of the day to be priced.")
 		return b.String()
 	}
+	writeCrafts(&b, crafts)
+	return strings.TrimSuffix(b.String(), "\n")
+}
+
+func learnableText(crafts []trends.Craft) string {
+	var b strings.Builder
+	b.WriteString("### 📜 Recipes worth learning\n-# Recipes none of your characters know yet, within reach of " +
+		"your skill, from a trainer or a pattern.\n")
+	writeCrafts(&b, crafts)
+	return strings.TrimSuffix(b.String(), "\n")
+}
+
+// writeCrafts lists crafts with their profit, its trend, and what goes into it.
+func writeCrafts(b *strings.Builder, crafts []trends.Craft) {
 	for i, c := range crafts {
 		each := "each"
 		if c.Makes != 1 {
 			each = fmt.Sprintf("per craft (makes %s)", strings.TrimSuffix(fmt.Sprintf("%.1f", c.Makes), ".0"))
 		}
-		fmt.Fprintf(&b, "**%d. %s** · %s\nProfit **%s** %s", i+1, c.Item, c.Profession,
+		fmt.Fprintf(b, "**%d. %s** · %s\nProfit **%s** %s", i+1, c.Item, c.Profession,
 			trends.Money(c.Profit[trends.Now]), each)
 		for _, w := range trends.Compared {
 			if d, ok := c.ProfitChange(w); ok {
-				fmt.Fprintf(&b, " · %s vs %s", moneyChange(d), w.Label())
+				fmt.Fprintf(b, " · %s vs %s", moneyChange(d), w.Label())
 			}
 		}
-		fmt.Fprintf(&b, "\n-# Sells for %s after the auction house cut · materials %s", trends.Money(c.Sell),
+		fmt.Fprintf(b, "\n-# Sells for %s after the auction house cut · materials %s", trends.Money(c.Sell),
 			trends.Money(c.Cost))
 		if len(c.Made) > 0 {
-			fmt.Fprintf(&b, ", making your own %s", strings.Join(c.Made, " and "))
+			fmt.Fprintf(b, ", making your own %s", strings.Join(c.Made, " and "))
 		}
 		b.WriteString("\n")
 	}
-	return strings.TrimSuffix(b.String(), "\n")
 }
 
 func materialsText(materials []trends.Material) string {

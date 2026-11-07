@@ -18,15 +18,18 @@ Notable changes to azeroth-digest. The format follows
   from scratch: the sale after the auction house cut, minus the cheapest
   materials, bought, from a vendor or crafted yourself. **Worth farming**
   ranks the materials your gathering professions collect at your skill,
-  favoring rising prices and falling supply. Characters on other auction
-  houses are named in the digest until those are followed too.
+  favoring rising prices and falling supply. **Recipes worth learning** lists
+  up to 3 profitable recipes in your crafting professions that none of your
+  characters know yet, within reach of your skill. Characters on other
+  auction houses are named in the digest until those are followed too.
 - `azeroth-digest digest send --user <id>` sends one digest at once, to see
   how it looks without waiting for a slot; `--print` prints it instead.
 - **Recipe and item data:** every hour `serve` caches what your characters'
-  recipes make and use, and what each listed item is, from the Battle.net
-  static API. It falls back to Classic Era's data for the many items
-  Forever's is missing. `azeroth-digest gamedata sync` runs it once. The
-  first run fetches a few thousand items and takes a couple of minutes.
+  recipes make and use, every recipe in their professions, and what each
+  listed item is, from the Battle.net static API. It falls back to Classic
+  Era's data for the many items Forever's is missing. `azeroth-digest
+  gamedata sync` runs it once. The first run fetches a few thousand recipes
+  and items and takes a few minutes.
 - **Daily price history:** finished days are summarized into a daily table
   that's kept for good, and hourly snapshots older than 14 days are deleted,
   which caps them at about 500 MB. `azeroth-digest pricing rollup` runs it

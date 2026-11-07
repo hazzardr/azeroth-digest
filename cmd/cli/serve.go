@@ -170,9 +170,10 @@ func hourly(ctx context.Context, scraper *pricing.Scraper, linker *link.Linker, 
 	if err != nil && ctx.Err() == nil {
 		slog.WarnContext(ctx, "sync game data", slog.Any("err", err))
 	}
-	if res.Recipes+res.Items+res.Failed > 0 {
+	if res.Professions+res.Recipes+res.Items+res.Failed > 0 {
 		slog.InfoContext(ctx, "game data synced",
-			slog.Int("recipes", res.Recipes), slog.Int("items", res.Items), slog.Int("failed", res.Failed))
+			slog.Int("professions", res.Professions), slog.Int("recipes", res.Recipes), slog.Int("items", res.Items),
+			slog.Int("failed", res.Failed))
 	}
 	// Summarize finished days and prune old hourly rows.
 	if _, err := scraper.RollUp(ctx); err != nil && ctx.Err() == nil {

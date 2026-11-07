@@ -216,11 +216,34 @@ VALUES (?, ?, ?)
 ON CONFLICT DO NOTHING;
 
 -- name: ListUnknownRecipes :many
--- Recipes a linked character knows that aren't cached yet.
-SELECT DISTINCT r.recipe_id
-FROM character_recipes r
-WHERE NOT EXISTS (SELECT 1 FROM recipes x WHERE x.recipe_id = r.recipe_id)
-ORDER BY r.recipe_id;
+-- Recipes a linked character knows, or that a linked character's profession has, that aren't cached yet.
+SELECT recipe_id FROM (
+    SELECT recipe_id FROM character_recipes
+    UNION
+    SELECT recipe_id FROM profession_recipes
+) AS wanted
+WHERE NOT EXISTS (SELECT 1 FROM recipes x WHERE x.recipe_id = wanted.recipe_id)
+ORDER BY recipe_id;
+
+-- name: ListProfessionsToSync :many
+-- Professions a linked character has whose recipe list hasn't been fetched since the given time.
+SELECT DISTINCT p.profession_id
+FROM character_professions p
+WHERE NOT EXISTS (
+    SELECT 1 FROM professions_synced s
+    WHERE s.profession_id = p.profession_id AND s.fetched_at >= sqlc.arg(since)
+)
+ORDER BY p.profession_id;
+
+-- name: InsertProfessionRecipe :exec
+INSERT INTO profession_recipes (profession_id, recipe_id)
+VALUES (?, ?)
+ON CONFLICT DO NOTHING;
+
+-- name: MarkProfessionSynced :exec
+INSERT INTO professions_synced (profession_id, fetched_at)
+VALUES (?, ?)
+ON CONFLICT (profession_id) DO UPDATE SET fetched_at = excluded.fetched_at;
 
 -- name: InsertRecipe :exec
 INSERT INTO recipes (recipe_id, name, crafted_item_id, crafted_quantity, fetched_at)
@@ -262,10 +285,11 @@ ORDER BY p.item_id;
 
 -- name: InsertItem :exec
 INSERT INTO items (item_id, name, quality, item_class_id, item_subclass_id, purchase_price, sell_price, binding,
-                   fetched_at)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                   level, fetched_at)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 ON CONFLICT (item_id) DO UPDATE SET
     name = excluded.name,
+    level = excluded.level,
     quality = excluded.quality,
     item_class_id = excluded.item_class_id,
     item_subclass_id = excluded.item_subclass_id,
@@ -371,7 +395,7 @@ WHERE recipe_id IN (sqlc.slice(recipe_ids))
 ORDER BY recipe_id, item_id;
 
 -- name: ListItems :many
-SELECT item_id, name, binding, purchase_price
+SELECT item_id, name, binding, purchase_price, level
 FROM items
 WHERE item_id IN (sqlc.slice(item_ids));
 
@@ -407,3 +431,20 @@ WHERE region = sqlc.arg(region) AND auction_house_id = sqlc.arg(auction_house_id
   AND day >= sqlc.arg(since_day)
   AND bonus_lists = ''
   AND item_id IN (sqlc.slice(item_ids));
+
+-- name: ListUnknownProfessionRecipes :many
+-- Recipes in the given professions that make an item none of the user's characters know, for suggesting
+-- recipes worth learning.
+SELECT pr.profession_id, x.recipe_id, x.name, CAST(x.crafted_item_id AS INTEGER) AS crafted_item_id,
+       x.crafted_quantity
+FROM profession_recipes pr
+JOIN recipes x ON x.recipe_id = pr.recipe_id
+WHERE pr.profession_id IN (sqlc.slice(profession_ids))
+  AND x.crafted_item_id IS NOT NULL
+  AND NOT EXISTS (
+      SELECT 1
+      FROM character_recipes r
+      JOIN characters c ON c.region = r.region AND c.character_id = r.character_id
+      WHERE c.discord_user_id = sqlc.arg(discord_user_id) AND r.recipe_id = pr.recipe_id
+  )
+ORDER BY x.recipe_id;

@@ -13,8 +13,11 @@ import (
 	"azeroth-digest/internal/link"
 )
 
-// TopN is how many crafts and materials the digest lists.
-const TopN = 5
+// TopN is how many crafts and materials the digest lists, and LearnTopN how many recipes worth learning.
+const (
+	TopN      = 5
+	LearnTopN = 3
+)
 
 // Report is what one digest says.
 type Report struct {
@@ -33,6 +36,9 @@ type Report struct {
 	Crafting, Gathering bool
 	Crafts              []Craft
 	Materials           []Material
+	// Learnable are the most profitable recipes in the user's digest crafting professions that none of their
+	// characters know yet, within reach of their skill.
+	Learnable []Craft
 }
 
 // Analyzer builds reports from the database.
@@ -56,13 +62,17 @@ func (a *Analyzer) Report(ctx context.Context, discordUserID int64, chars []link
 	if err != nil {
 		return r, err
 	}
+	unknown, err := a.unknownRecipes(ctx, q, discordUserID, chars, onMarket)
+	if err != nil {
+		return r, err
+	}
 	gathered := gatherable(chars, onMarket)
 	for _, rc := range recipes {
 		r.Crafting = r.Crafting || rc.selected
 	}
 	r.Gathering = len(gathered) > 0
 
-	ids := itemIDs(recipes, gathered)
+	ids := itemIDs(slices.Concat(recipes, unknown), gathered)
 	items, err := listItems(ctx, q, ids)
 	if err != nil {
 		return r, err
@@ -74,6 +84,7 @@ func (a *Analyzer) Report(ctx context.Context, discordUserID int64, chars []link
 	r.History = history
 	p := newPricer(recipes, items, series)
 	r.Crafts = p.topCrafts()
+	r.Learnable = p.topLearnable(unknown)
 	r.Materials = topMaterials(gathered, items, series)
 	return r, nil
 }
@@ -113,6 +124,8 @@ type recipe struct {
 	profession string
 	selected   bool // its profession is in the digest, so it can be listed; others only supply intermediates
 	reagents   []reagent
+	// maxLevel, for a recipe the user doesn't know, is the highest item level within reach of their skill.
+	maxLevel int
 }
 
 type reagent struct {
@@ -144,6 +157,61 @@ func (a *Analyzer) recipes(ctx context.Context, q *db.Queries, discordUserID int
 		}
 		rc.selected = rc.selected || row.Selected == 1
 	}
+	return withReagents(ctx, q, byID, order)
+}
+
+// unknownRecipes lists the recipes in the user's digest crafting professions that none of their characters
+// know, each with the highest item level within reach: skill/5 + 15, the user's best skill in the profession.
+// The API doesn't say what skill a recipe needs, but the level of the item it makes tracks it.
+func (a *Analyzer) unknownRecipes(ctx context.Context, q *db.Queries, discordUserID int64, chars []link.Character,
+	onMarket map[int64]bool,
+) ([]recipe, error) {
+	type prof struct {
+		name  string
+		skill int
+	}
+	profs := map[int]prof{}
+	for _, c := range chars {
+		if !onMarket[c.ID] {
+			continue
+		}
+		for _, p := range c.Professions {
+			if _, gathering := gamedata.Gathers[p.ID]; p.Selected && !gathering && p.Skill >= profs[p.ID].skill {
+				profs[p.ID] = prof{p.Name, p.Skill}
+			}
+		}
+	}
+	if len(profs) == 0 {
+		return nil, nil
+	}
+	ids := make([]int64, 0, len(profs))
+	for id := range profs {
+		ids = append(ids, int64(id))
+	}
+	rows, err := q.ListUnknownProfessionRecipes(ctx, db.ListUnknownProfessionRecipesParams{
+		ProfessionIds: ids, DiscordUserID: discordUserID,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("list unknown recipes: %w", err)
+	}
+	byID := map[int64]*recipe{}
+	order := make([]int64, 0, len(rows))
+	for _, row := range rows {
+		if _, dup := byID[row.RecipeID]; dup {
+			continue
+		}
+		p := profs[int(row.ProfessionID)]
+		byID[row.RecipeID] = &recipe{
+			id: row.RecipeID, name: row.Name, product: row.CraftedItemID, makes: row.CraftedQuantity,
+			profession: p.name, selected: true, maxLevel: p.skill/5 + 15,
+		}
+		order = append(order, row.RecipeID)
+	}
+	return withReagents(ctx, q, byID, order)
+}
+
+// withReagents fills in the recipes' reagents and returns them in order.
+func withReagents(ctx context.Context, q *db.Queries, byID map[int64]*recipe, order []int64) ([]recipe, error) {
 	if len(order) == 0 {
 		return nil, nil
 	}
@@ -228,6 +296,7 @@ type item struct {
 	name    string
 	binding string
 	vendor  int64 // what a vendor charges, for VendorItems; 0 if no vendor sells it
+	level   int
 }
 
 func listItems(ctx context.Context, q *db.Queries, ids []int64) (map[int64]item, error) {
@@ -240,7 +309,7 @@ func listItems(ctx context.Context, q *db.Queries, ids []int64) (map[int64]item,
 		return nil, fmt.Errorf("list items: %w", err)
 	}
 	for _, r := range rows {
-		it := item{name: r.Name, binding: r.Binding}
+		it := item{name: r.Name, binding: r.Binding, level: int(r.Level)}
 		if _, ok := gamedata.VendorItems[r.ItemID]; ok {
 			it.vendor = r.PurchasePrice
 		}

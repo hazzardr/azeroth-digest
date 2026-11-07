@@ -333,10 +333,11 @@ func (q *Queries) InsertDigestProfession(ctx context.Context, arg InsertDigestPr
 
 const insertItem = `-- name: InsertItem :exec
 INSERT INTO items (item_id, name, quality, item_class_id, item_subclass_id, purchase_price, sell_price, binding,
-                   fetched_at)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                   level, fetched_at)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 ON CONFLICT (item_id) DO UPDATE SET
     name = excluded.name,
+    level = excluded.level,
     quality = excluded.quality,
     item_class_id = excluded.item_class_id,
     item_subclass_id = excluded.item_subclass_id,
@@ -355,6 +356,7 @@ type InsertItemParams struct {
 	PurchasePrice  int64
 	SellPrice      int64
 	Binding        string
+	Level          int64
 	FetchedAt      time.Time
 }
 
@@ -368,6 +370,7 @@ func (q *Queries) InsertItem(ctx context.Context, arg InsertItemParams) error {
 		arg.PurchasePrice,
 		arg.SellPrice,
 		arg.Binding,
+		arg.Level,
 		arg.FetchedAt,
 	)
 	return err
@@ -414,6 +417,22 @@ type InsertLinkStateParams struct {
 
 func (q *Queries) InsertLinkState(ctx context.Context, arg InsertLinkStateParams) error {
 	_, err := q.db.ExecContext(ctx, insertLinkState, arg.StateHash, arg.DiscordUserID, arg.ExpiresAt)
+	return err
+}
+
+const insertProfessionRecipe = `-- name: InsertProfessionRecipe :exec
+INSERT INTO profession_recipes (profession_id, recipe_id)
+VALUES (?, ?)
+ON CONFLICT DO NOTHING
+`
+
+type InsertProfessionRecipeParams struct {
+	ProfessionID int64
+	RecipeID     int64
+}
+
+func (q *Queries) InsertProfessionRecipe(ctx context.Context, arg InsertProfessionRecipeParams) error {
+	_, err := q.db.ExecContext(ctx, insertProfessionRecipe, arg.ProfessionID, arg.RecipeID)
 	return err
 }
 
@@ -1089,7 +1108,7 @@ func (q *Queries) ListHourlyPrices(ctx context.Context, arg ListHourlyPricesPara
 }
 
 const listItems = `-- name: ListItems :many
-SELECT item_id, name, binding, purchase_price
+SELECT item_id, name, binding, purchase_price, level
 FROM items
 WHERE item_id IN (/*SLICE:item_ids*/?)
 `
@@ -1099,6 +1118,7 @@ type ListItemsRow struct {
 	Name          string
 	Binding       string
 	PurchasePrice int64
+	Level         int64
 }
 
 func (q *Queries) ListItems(ctx context.Context, itemIds []int64) ([]ListItemsRow, error) {
@@ -1125,6 +1145,7 @@ func (q *Queries) ListItems(ctx context.Context, itemIds []int64) ([]ListItemsRo
 			&i.Name,
 			&i.Binding,
 			&i.PurchasePrice,
+			&i.Level,
 		); err != nil {
 			return nil, err
 		}
@@ -1172,6 +1193,40 @@ func (q *Queries) ListMarketSnapshots(ctx context.Context, arg ListMarketSnapsho
 			return nil, err
 		}
 		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listProfessionsToSync = `-- name: ListProfessionsToSync :many
+SELECT DISTINCT p.profession_id
+FROM character_professions p
+WHERE NOT EXISTS (
+    SELECT 1 FROM professions_synced s
+    WHERE s.profession_id = p.profession_id AND s.fetched_at >= ?1
+)
+ORDER BY p.profession_id
+`
+
+// Professions a linked character has whose recipe list hasn't been fetched since the given time.
+func (q *Queries) ListProfessionsToSync(ctx context.Context, since time.Time) ([]int64, error) {
+	rows, err := q.db.QueryContext(ctx, listProfessionsToSync, since)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []int64
+	for rows.Next() {
+		var profession_id int64
+		if err := rows.Scan(&profession_id); err != nil {
+			return nil, err
+		}
+		items = append(items, profession_id)
 	}
 	if err := rows.Close(); err != nil {
 		return nil, err
@@ -1371,6 +1426,77 @@ func (q *Queries) ListUnknownListedItems(ctx context.Context, fetchedAt time.Tim
 	return items, nil
 }
 
+const listUnknownProfessionRecipes = `-- name: ListUnknownProfessionRecipes :many
+SELECT pr.profession_id, x.recipe_id, x.name, CAST(x.crafted_item_id AS INTEGER) AS crafted_item_id,
+       x.crafted_quantity
+FROM profession_recipes pr
+JOIN recipes x ON x.recipe_id = pr.recipe_id
+WHERE pr.profession_id IN (/*SLICE:profession_ids*/?)
+  AND x.crafted_item_id IS NOT NULL
+  AND NOT EXISTS (
+      SELECT 1
+      FROM character_recipes r
+      JOIN characters c ON c.region = r.region AND c.character_id = r.character_id
+      WHERE c.discord_user_id = ?2 AND r.recipe_id = pr.recipe_id
+  )
+ORDER BY x.recipe_id
+`
+
+type ListUnknownProfessionRecipesParams struct {
+	ProfessionIds []int64
+	DiscordUserID int64
+}
+
+type ListUnknownProfessionRecipesRow struct {
+	ProfessionID    int64
+	RecipeID        int64
+	Name            string
+	CraftedItemID   int64
+	CraftedQuantity float64
+}
+
+// Recipes in the given professions that make an item none of the user's characters know, for suggesting
+// recipes worth learning.
+func (q *Queries) ListUnknownProfessionRecipes(ctx context.Context, arg ListUnknownProfessionRecipesParams) ([]ListUnknownProfessionRecipesRow, error) {
+	query := listUnknownProfessionRecipes
+	var queryParams []interface{}
+	if len(arg.ProfessionIds) > 0 {
+		for _, v := range arg.ProfessionIds {
+			queryParams = append(queryParams, v)
+		}
+		query = strings.Replace(query, "/*SLICE:profession_ids*/?", strings.Repeat(",?", len(arg.ProfessionIds))[1:], 1)
+	} else {
+		query = strings.Replace(query, "/*SLICE:profession_ids*/?", "NULL", 1)
+	}
+	queryParams = append(queryParams, arg.DiscordUserID)
+	rows, err := q.db.QueryContext(ctx, query, queryParams...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListUnknownProfessionRecipesRow
+	for rows.Next() {
+		var i ListUnknownProfessionRecipesRow
+		if err := rows.Scan(
+			&i.ProfessionID,
+			&i.RecipeID,
+			&i.Name,
+			&i.CraftedItemID,
+			&i.CraftedQuantity,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listUnknownRecipeItems = `-- name: ListUnknownRecipeItems :many
 SELECT item_id FROM (
     SELECT crafted_item_id AS item_id FROM recipes WHERE crafted_item_id IS NOT NULL
@@ -1406,13 +1532,16 @@ func (q *Queries) ListUnknownRecipeItems(ctx context.Context) ([]sql.NullInt64, 
 }
 
 const listUnknownRecipes = `-- name: ListUnknownRecipes :many
-SELECT DISTINCT r.recipe_id
-FROM character_recipes r
-WHERE NOT EXISTS (SELECT 1 FROM recipes x WHERE x.recipe_id = r.recipe_id)
-ORDER BY r.recipe_id
+SELECT recipe_id FROM (
+    SELECT recipe_id FROM character_recipes
+    UNION
+    SELECT recipe_id FROM profession_recipes
+) AS wanted
+WHERE NOT EXISTS (SELECT 1 FROM recipes x WHERE x.recipe_id = wanted.recipe_id)
+ORDER BY recipe_id
 `
 
-// Recipes a linked character knows that aren't cached yet.
+// Recipes a linked character knows, or that a linked character's profession has, that aren't cached yet.
 func (q *Queries) ListUnknownRecipes(ctx context.Context) ([]int64, error) {
 	rows, err := q.db.QueryContext(ctx, listUnknownRecipes)
 	if err != nil {
@@ -1503,6 +1632,22 @@ func (q *Queries) ListUserRecipes(ctx context.Context, arg ListUserRecipesParams
 		return nil, err
 	}
 	return items, nil
+}
+
+const markProfessionSynced = `-- name: MarkProfessionSynced :exec
+INSERT INTO professions_synced (profession_id, fetched_at)
+VALUES (?, ?)
+ON CONFLICT (profession_id) DO UPDATE SET fetched_at = excluded.fetched_at
+`
+
+type MarkProfessionSyncedParams struct {
+	ProfessionID int64
+	FetchedAt    time.Time
+}
+
+func (q *Queries) MarkProfessionSynced(ctx context.Context, arg MarkProfessionSyncedParams) error {
+	_, err := q.db.ExecContext(ctx, markProfessionSynced, arg.ProfessionID, arg.FetchedAt)
+	return err
 }
 
 const setDigestMuted = `-- name: SetDigestMuted :execrows

@@ -23,6 +23,8 @@ const (
 	listedWithin = 3 * time.Hour
 	// unknownClass marks an item the API doesn't know, so it isn't asked for again.
 	unknownClass = -1
+	// professionsEvery is how often a profession's recipe list is fetched again, in case a patch adds recipes.
+	professionsEvery = 7 * 24 * time.Hour
 )
 
 // Catalog fills the recipes, recipe_reagents and items tables from the static API.
@@ -37,25 +39,37 @@ type Catalog struct {
 
 // SyncResult counts what one Sync fetched.
 type SyncResult struct {
-	Recipes, Items, Failed int
+	Professions, Recipes, Items, Failed int
 }
 
-// Sync fetches the recipes linked characters know and the items they make and use, plus every item listed on
-// an auction house recently, skipping anything already cached. The first sync after a fresh start fetches a
-// few thousand items, a minute or two; later ones fetch only what's new. A failed fetch is retried next sync.
+// Sync fetches the recipe lists of the professions linked characters have, every recipe in them and the items
+// they make and use, plus every item listed on an auction house recently, skipping anything already cached.
+// The first sync after a fresh start fetches a few thousand recipes and items, a few minutes; later ones fetch
+// only what's new. A failed fetch is retried next sync.
 func (c *Catalog) Sync(ctx context.Context) (SyncResult, error) {
 	var res SyncResult
 	q := db.New(c.DB)
+
+	profs, err := q.ListProfessionsToSync(ctx, c.now().Add(-professionsEvery))
+	if err != nil {
+		return res, fmt.Errorf("list professions to sync: %w", err)
+	}
+	res.Professions, res.Failed, err = c.fetchAll(ctx, profs, c.fetchProfession)
+	if ctx.Err() != nil {
+		return res, ctx.Err()
+	}
+	errs := []error{err}
 
 	recipes, err := q.ListUnknownRecipes(ctx)
 	if err != nil {
 		return res, fmt.Errorf("list unknown recipes: %w", err)
 	}
-	res.Recipes, res.Failed, err = c.fetchAll(ctx, recipes, c.fetchRecipe)
+	recipesDone, failed, err := c.fetchAll(ctx, recipes, c.fetchRecipe)
+	res.Recipes, res.Failed = recipesDone, res.Failed+failed
 	if ctx.Err() != nil {
 		return res, ctx.Err()
 	}
-	errs := []error{err}
+	errs = append(errs, err)
 
 	fromRecipes, err := q.ListUnknownRecipeItems(ctx)
 	if err != nil {
@@ -122,6 +136,33 @@ func (c *Catalog) fetchAll(ctx context.Context, ids []int64, fetch func(context.
 	return done, failed, nil
 }
 
+func (c *Catalog) fetchProfession(ctx context.Context, id int64) error {
+	recipes, err := c.Client.ProfessionRecipes(ctx, int(id))
+	if err != nil && !errors.Is(err, blizzard.ErrNotFound) {
+		return fmt.Errorf("profession %d: %w", id, err)
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	tx, err := c.DB.BeginTx(ctx, nil)
+	if err != nil {
+		return fmt.Errorf("begin: %w", err)
+	}
+	defer tx.Rollback() //nolint:errcheck // no-op after Commit
+	q := db.New(tx)
+	for _, r := range recipes {
+		if err := q.InsertProfessionRecipe(ctx, db.InsertProfessionRecipeParams{
+			ProfessionID: id, RecipeID: int64(r.ID),
+		}); err != nil {
+			return fmt.Errorf("store recipe %d of profession %d: %w", r.ID, id, err)
+		}
+	}
+	synced := db.MarkProfessionSyncedParams{ProfessionID: id, FetchedAt: c.now()}
+	if err := q.MarkProfessionSynced(ctx, synced); err != nil {
+		return fmt.Errorf("mark profession %d synced: %w", id, err)
+	}
+	return tx.Commit()
+}
+
 func (c *Catalog) fetchRecipe(ctx context.Context, id int64) error {
 	r, err := c.Client.Recipe(ctx, int(id))
 	if errors.Is(err, blizzard.ErrNotFound) {
@@ -175,6 +216,7 @@ func (c *Catalog) fetchItem(ctx context.Context, id int64) error {
 		params.Name, params.Quality = it.Name, it.Quality.Type
 		params.ItemClassID, params.ItemSubclassID = int64(it.ItemClass.ID), int64(it.ItemSubclass.ID)
 		params.PurchasePrice, params.SellPrice, params.Binding = it.PurchasePrice, it.SellPrice, it.Binding()
+		params.Level = int64(it.Level)
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()

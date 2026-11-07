@@ -36,6 +36,7 @@ func (g *GamedataSyncCommand) Run() error {
 	catalog := &gamedata.Catalog{Client: blizzard.NewClient(ctx, region, g.ClientID, g.ClientSecret), DB: sqlDB}
 	res, err := catalog.Sync(ctx)
 	slog.InfoContext(ctx, "game data synced",
-		slog.Int("recipes", res.Recipes), slog.Int("items", res.Items), slog.Int("failed", res.Failed))
+		slog.Int("professions", res.Professions), slog.Int("recipes", res.Recipes), slog.Int("items", res.Items),
+		slog.Int("failed", res.Failed))
 	return err
 }

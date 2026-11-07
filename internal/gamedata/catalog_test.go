@@ -51,6 +51,11 @@ func fixture(t *testing.T) (*gamedata.Catalog, *atomic.Int32) {
 	item("2996", "Bolt of Linen Cloth", "7", "5", "")
 	item("2318", "Light Leather", "7", "6", "")
 	item("2321", "Fine Thread", "7", "5", "")
+	// Tailoring lists the vest and a recipe the API can't find; Skinning (no handler) is a 404 and has none.
+	serve("/data/wow/profession/197", `{"id":197,"skill_tiers":[{"name":"Tailoring","id":2948}]}`)
+	serve("/data/wow/profession/197/skill-tier/2948", `{"categories":[
+		{"name":"Robes","recipes":[{"name":"Barbaric Linen Vest","id":2368}]},
+		{"name":"Gloves","recipes":[{"name":"Missing Gloves","id":2369}]}]}`)
 	// Forever's namespace is missing Linen Cloth; Classic Era's has it.
 	mux.HandleFunc("GET /data/wow/item/2589", func(w http.ResponseWriter, r *http.Request) {
 		requests.Add(1)
@@ -119,15 +124,21 @@ func TestSyncCachesRecipesAndItemsOnce(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// Recipes 2368 and 4767; items 2578, 2996, 2318, 2321 from the recipe and 2589 from the auction house.
-	if res.Recipes != 2 || res.Items != 5 || res.Failed != 0 {
-		t.Errorf("Sync = %+v, want 2 recipes and 5 items", res)
+	// Tailoring and Skinning's lists; recipes 2368 and 4767 (known) and 2369 (Tailoring's, unknown to the API);
+	// items 2578, 2996, 2318, 2321 from the recipe and 2589 from the auction house.
+	if res.Professions != 2 || res.Recipes != 3 || res.Items != 5 || res.Failed != 0 {
+		t.Errorf("Sync = %+v, want 2 professions, 3 recipes and 5 items", res)
+	}
+	var listed int
+	if err := c.DB.QueryRowContext(t.Context(),
+		`SELECT COUNT(*) FROM profession_recipes WHERE profession_id = 197`).Scan(&listed); err != nil || listed != 2 {
+		t.Errorf("Tailoring's recipe list = %d, %v; want 2", listed, err)
 	}
 
 	checkStored(t, c.DB)
 
 	before := requests.Load()
-	if res, err := c.Sync(t.Context()); err != nil || res.Recipes+res.Items != 0 {
+	if res, err := c.Sync(t.Context()); err != nil || res.Professions+res.Recipes+res.Items != 0 {
 		t.Errorf("second Sync = %+v, %v; want nothing new", res, err)
 	}
 	if n := requests.Load() - before; n != 0 {

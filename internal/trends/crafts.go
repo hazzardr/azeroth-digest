@@ -132,11 +132,28 @@ func (p *pricer) craft(rc *recipe) (Craft, bool) {
 	return c, true
 }
 
+// topLearnable is the most profitable of the recipes the user doesn't know, within reach of their skill, at
+// most LearnTopN, one per item. Their materials are priced the same way, crafting only with known recipes.
+func (p *pricer) topLearnable(unknown []recipe) []Craft {
+	var reachable []recipe
+	for _, rc := range unknown {
+		if lvl := p.items[rc.product].level; lvl > 0 && lvl <= rc.maxLevel {
+			reachable = append(reachable, rc)
+		}
+	}
+	return p.top(reachable, LearnTopN)
+}
+
 // topCrafts is the most profitable crafts from the user's digest professions, at most TopN, one per item.
 func (p *pricer) topCrafts() []Craft {
+	return p.top(p.recipes, TopN)
+}
+
+// top prices the selected recipes and returns the n most profitable, one per item.
+func (p *pricer) top(recipes []recipe, n int) []Craft {
 	best := map[int64]Craft{}
-	for i := range p.recipes {
-		rc := &p.recipes[i]
+	for i := range recipes {
+		rc := &recipes[i]
 		if !rc.selected {
 			continue
 		}
@@ -155,5 +172,5 @@ func (p *pricer) topCrafts() []Craft {
 	slices.SortFunc(out, func(a, b Craft) int {
 		return cmp.Or(cmp.Compare(b.Profit[Now], a.Profit[Now]), cmp.Compare(a.Item, b.Item))
 	})
-	return out[:min(len(out), TopN)]
+	return out[:min(len(out), n)]
 }

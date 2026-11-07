@@ -52,6 +52,10 @@ the last 24 hours with the day before, the past 7 days and the past 30 days
   cheapest way to get the materials. Each material is bought on the auction
   house, bought from a vendor, or crafted with a recipe one of your
   characters knows, whichever is cheapest. Soulbound items are left out.
+- **Recipes worth learning** (top 3): the same, for recipes in your digest
+  crafting professions that none of your characters know yet. The API
+  doesn't say what skill a recipe needs, so only items up to level skill/5
+  + 15 count. Shown only when one turns a profit.
 - **Worth farming:** materials your digest gathering professions collect
   (Skinning, Mining, Herbalism), up to a little above your skill, ranked by
   price and weighted toward rising prices and falling supply.
@@ -120,8 +124,10 @@ and run `azeroth-digest serve`. They can rely on the following.
   low-level characters late.
 - **Game data:** after each scrape, `serve` caches what newly known recipes
   make and use, and what newly listed items are, from the static API, each
-  fetched once. The first run on an empty database fetches a few thousand
-  items, which takes a couple of minutes. Forever's static namespace is
+  fetched once, plus the full recipe list of every profession a linked
+  character has (refreshed weekly) and each recipe in it. The first run on
+  an empty database fetches a few thousand recipes and items, which takes a
+  few minutes. Forever's static namespace is
   missing many items, so those come from Classic Era's (`static-classic1x`).
   `azeroth-digest gamedata sync` runs this step on its own.
 - **Price history:** after each scrape, `serve` also summarizes every

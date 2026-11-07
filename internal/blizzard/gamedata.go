@@ -59,6 +59,8 @@ type ItemData struct {
 	} `json:"quality"`
 	ItemClass    NamedRef `json:"item_class"`
 	ItemSubclass NamedRef `json:"item_subclass"`
+	// Level is the item level. It tracks the skill a recipe for it or a material needs.
+	Level int `json:"level"`
 	// PurchasePrice is what a vendor would charge. Every item has one, whether or not a vendor sells it.
 	PurchasePrice int64 `json:"purchase_price"`
 	// SellPrice is what a vendor pays for one.
@@ -108,4 +110,32 @@ func (c *Client) CharacterRuleset(ctx context.Context, slug string) (int, error)
 		return 0, nil
 	}
 	return p.Ruleset.ID, nil
+}
+
+// ProfessionRecipes lists every recipe a profession has, across its skill tiers. A profession with no tiers
+// (some secondary skills) has none.
+func (c *Client) ProfessionRecipes(ctx context.Context, professionID int) ([]NamedRef, error) {
+	var prof struct {
+		SkillTiers []NamedRef `json:"skill_tiers"`
+	}
+	ns := c.region.StaticNamespace()
+	if _, err := c.get(ctx, fmt.Sprintf("/data/wow/profession/%d", professionID), ns, time.Time{}, &prof); err != nil {
+		return nil, notFound(err)
+	}
+	var out []NamedRef
+	for _, tier := range prof.SkillTiers {
+		var t struct {
+			Categories []struct {
+				Recipes []NamedRef `json:"recipes"`
+			} `json:"categories"`
+		}
+		path := fmt.Sprintf("/data/wow/profession/%d/skill-tier/%d", professionID, tier.ID)
+		if _, err := c.get(ctx, path, ns, time.Time{}, &t); err != nil {
+			return nil, fmt.Errorf("skill tier %d: %w", tier.ID, notFound(err))
+		}
+		for _, cat := range t.Categories {
+			out = append(out, cat.Recipes...)
+		}
+	}
+	return out, nil
 }

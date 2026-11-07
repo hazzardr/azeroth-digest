@@ -75,6 +75,7 @@ type Item struct {
 	SellPrice      int64
 	Binding        string
 	FetchedAt      time.Time
+	Level          int64
 }
 
 type ItemPrice struct {
@@ -118,6 +119,16 @@ type PriceRollup struct {
 	Region     string
 	Day        string
 	RolledUpAt time.Time
+}
+
+type ProfessionRecipe struct {
+	ProfessionID int64
+	RecipeID     int64
+}
+
+type ProfessionsSynced struct {
+	ProfessionID int64
+	FetchedAt    time.Time
 }
 
 type Recipe struct {
