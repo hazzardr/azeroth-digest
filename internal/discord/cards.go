@@ -21,6 +21,9 @@ const (
 // Custom IDs for the digest preference components.
 const (
 	chooseProfessionsID = "/digest/choose"
+	relinkID            = "/link/relink"
+	unlinkID            = "/link/unlink"
+	confirmUnlinkID     = "/link/unlink/confirm"
 	saveProfessionsID   = "/digest/save"
 	// characterFieldPrefix + character ID names each character's checkbox group in the modal.
 	characterFieldPrefix = "character:"
@@ -60,14 +63,21 @@ func characterCard(intro string, chars []link.Character) []discord.LayoutCompone
 	}
 
 	parts = append(parts, discord.NewLargeSeparator())
+	relink := discord.NewSecondaryButton("Relink", relinkID).WithEmoji(discord.ComponentEmoji{Name: "🔄"})
+	unlink := discord.NewDangerButton("Unlink", unlinkID)
 	if len(picked) == 0 {
-		parts = append(parts, discord.NewTextDisplay(
-			"None of your characters has learned a profession yet. Learn one in game, then run /link again."))
+		parts = append(parts,
+			discord.NewTextDisplay("None of your characters has learned a profession yet. "+
+				"Learn one in game, then relink."),
+			discord.NewActionRow(relink, unlink))
 	} else {
 		parts = append(parts,
-			discord.NewTextDisplay("-# ✅ marks the professions in your digest."),
-			discord.NewActionRow(discord.NewPrimaryButton("Choose professions", chooseProfessionsID).
-				WithEmoji(discord.ComponentEmoji{Name: "📜"})))
+			discord.NewTextDisplay("-# ✅ marks the professions in your digest. "+
+				"Relink to pick up a new character."),
+			discord.NewActionRow(
+				discord.NewPrimaryButton("Choose professions", chooseProfessionsID).
+					WithEmoji(discord.ComponentEmoji{Name: "📜"}),
+				relink, unlink))
 	}
 	return []discord.LayoutComponent{discord.NewContainer(parts...).WithAccentColor(colorSuccess)}
 }

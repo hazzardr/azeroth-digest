@@ -83,6 +83,10 @@ func TestCharacterCardFitsDiscordLimits(t *testing.T) {
 			if hasButton != (tt.withProfessions > 0) {
 				t.Errorf("Choose professions button shown = %v, want %v", hasButton, tt.withProfessions > 0)
 			}
+			// /link is also where you relink and unlink, so every card offers both.
+			if s := fmt.Sprint(card); !strings.Contains(s, relinkID) || !strings.Contains(s, unlinkID) {
+				t.Error("the card should have Relink and Unlink buttons")
+			}
 		})
 	}
 }

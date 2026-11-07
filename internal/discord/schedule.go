@@ -177,7 +177,7 @@ func registerScheduleHandlers(r *handler.Mux, d *Deps) {
 		}
 		msg := "✅ Your digest arrives " + s.Describe() + ". " + nextLine(s) + "\n-# Pause it any time with /mute."
 		if chars, err := d.Linker.Characters(e.Ctx, userID); err == nil && !anySelected(chars) {
-			msg += "\nYou haven't chosen any professions yet, so there's nothing to send: pick them with /characters."
+			msg += "\nYou haven't chosen any professions yet, so there's nothing to send: pick them with /link."
 		}
 		return respond(msg)
 	})
@@ -249,7 +249,7 @@ func digestCard(slot time.Time, chars []link.Character) []discord.LayoutComponen
 		discord.NewTextDisplay("📈 **Auction house trends are on the way.** Soon this digest will show how prices "+
 			"move for the materials and crafts behind your recipes."),
 		discord.NewTextDisplay("-# Change when it arrives with /schedule, pause it with /mute, "+
-			"or pick professions with /characters."),
+			"or change professions with /link."),
 	)
 	return []discord.LayoutComponent{discord.NewContainer(parts...).WithAccentColor(colorSuccess)}
 }

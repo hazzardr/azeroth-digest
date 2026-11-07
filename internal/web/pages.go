@@ -87,10 +87,10 @@ there's nothing to set up.</li>
 <li><strong>Link Battle.net.</strong> In your DM with Azeroth Digest, run <code>/link</code> and log in, so it
 knows your characters' professions and recipes.</li>
 <li><strong>Choose your professions.</strong> Tick the ones you want in your digest, and Azeroth Digest follows
-the auction house prices behind those recipes. Change them any time with <code>/characters</code>.</li>
+the auction house prices behind those recipes. Run <code>/link</code> again any time to change them.</li>
 </ol>
 <p class="fine">Azeroth Digest reads your character list when you link and never keeps your Battle.net login.
-<code>/unlink</code> deletes everything it stored. Not affiliated with Blizzard Entertainment.</p>
+Unlinking (from <code>/link</code>) deletes everything it stored. Not affiliated with Blizzard Entertainment.</p>
 </main>
 </body>
 </html>

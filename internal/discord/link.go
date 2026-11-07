@@ -21,7 +21,7 @@ const (
 	welcomeIntro = "## Account linked!\n" +
 		"Welcome to Azeroth Digest. These are the WoW: Forever characters on your Battle.net account. " +
 		"Choose the professions you want in your digest, and it will follow the auction house prices behind " +
-		"those recipes. Change them any time with /characters, and choose when the digest arrives with /schedule."
+		"those recipes. Change them any time with /link, and choose when the digest arrives with /schedule."
 	charactersIntro = "## Your characters"
 	savedIntro      = "## Your characters\n✅ Saved. Your digest follows auction house prices for the ticked " +
 		"professions. Choose when it arrives with /schedule."
@@ -31,81 +31,92 @@ func linkCommand(d *Deps) SlashCommand {
 	return SlashCommand{
 		Metadata: discord.SlashCommandCreate{
 			Name:             "link",
-			Description:      "Link Battle.net so your digest can track auction house prices for your recipes",
+			Description:      "Link Battle.net, or see your linked characters and choose your digest's professions",
 			IntegrationTypes: userInstall,
 			Contexts:         botDMOnly,
 		},
 		Path: "/link",
 		HandleFunc: func(_ discord.SlashCommandInteractionData, e *handler.CommandEvent) error {
-			authURL, err := d.Linker.Start(e.Ctx, callerID(e.User()))
+			userID := callerID(e.User())
+			// A link always stores at least one character (no characters fails the link), so having characters
+			// is being linked.
+			chars, err := d.Linker.Characters(e.Ctx, userID)
 			if err != nil {
-				slog.ErrorContext(e.Ctx, "start battle.net link", slog.Any("err", err))
+				slog.ErrorContext(e.Ctx, "list characters", slog.Any("err", err))
+				return reply(e, "Something went wrong reading your account. Try again in a minute.")
+			}
+			if len(chars) > 0 {
+				return e.CreateMessage(discord.NewMessageCreateV2(characterCard(charactersIntro, chars)...),
+					rest.WithCtx(e.Ctx))
+			}
+			msg, err := loginMessage(e.Ctx, d, userID)
+			if err != nil {
 				return reply(e, "Something went wrong starting the link. Try again in a minute.")
 			}
-			card := discord.NewContainer(
-				discord.NewTextDisplay("## Link your Battle.net account\n"+
-					"Log in with Battle.net so Azeroth Digest knows your WoW: Forever characters' professions and "+
-					"recipes. Your digest then tracks auction house prices for the crafts and materials behind them."),
-				discord.NewSmallSeparator(),
-				discord.NewTextDisplay(fmt.Sprintf("-# The button works once and expires in %d minutes. "+
-					"Azeroth Digest reads your character list once and never keeps your Battle.net login.",
-					int(link.StateTTL.Minutes()))),
-				discord.NewActionRow(discord.NewLinkButton("Log in with Battle.net", authURL)),
-			).WithAccentColor(colorSuccess)
-			// Ephemeral: the login URL is tied to this user, so it shouldn't stay in the DM history.
-			msg := discord.NewMessageCreateV2(card).WithEphemeral(true)
 			return e.CreateMessage(msg, rest.WithCtx(e.Ctx))
 		},
 	}
 }
 
-func unlinkCommand(d *Deps) SlashCommand {
-	return SlashCommand{
-		Metadata: discord.SlashCommandCreate{
-			Name:             "unlink",
-			Description:      "Unlink your Battle.net account and delete your stored characters",
-			IntegrationTypes: userInstall,
-			Contexts:         botDMOnly,
-		},
-		Path: "/unlink",
-		HandleFunc: func(_ discord.SlashCommandInteractionData, e *handler.CommandEvent) error {
-			ok, err := d.Linker.Unlink(e.Ctx, callerID(e.User()))
-			switch {
-			case err != nil:
-				slog.ErrorContext(e.Ctx, "unlink", slog.Any("err", err))
-				return reply(e, "Something went wrong unlinking. Try again in a minute.")
-			case !ok:
-				return reply(e, "You don't have a linked Battle.net account.")
-			default:
-				return reply(e, "Unlinked. Your characters, professions and digest choices are deleted.")
-			}
-		},
+// loginMessage is the "Log in with Battle.net" card, starting a new link for the user.
+func loginMessage(ctx context.Context, d *Deps, userID int64) (discord.MessageCreate, error) {
+	authURL, err := d.Linker.Start(ctx, userID)
+	if err != nil {
+		slog.ErrorContext(ctx, "start battle.net link", slog.Any("err", err))
+		return discord.MessageCreate{}, err
 	}
+	card := discord.NewContainer(
+		discord.NewTextDisplay("## Link your Battle.net account\n"+
+			"Log in with Battle.net so Azeroth Digest knows your WoW: Forever characters' professions and "+
+			"recipes. Your digest then tracks auction house prices for the crafts and materials behind them."),
+		discord.NewSmallSeparator(),
+		discord.NewTextDisplay(fmt.Sprintf("-# The button works once and expires in %d minutes. "+
+			"Azeroth Digest reads your character list once and never keeps your Battle.net login.",
+			int(link.StateTTL.Minutes()))),
+		discord.NewActionRow(discord.NewLinkButton("Log in with Battle.net", authURL)),
+	).WithAccentColor(colorSuccess)
+	// Ephemeral: the login URL is tied to this user, so it shouldn't stay in the DM history.
+	return discord.NewMessageCreateV2(card).WithEphemeral(true), nil
 }
 
-func charactersCommand(d *Deps) SlashCommand {
-	return SlashCommand{
-		Metadata: discord.SlashCommandCreate{
-			Name:             "characters",
-			Description:      "Show your characters and choose which professions your digest tracks",
-			IntegrationTypes: userInstall,
-			Contexts:         botDMOnly,
-		},
-		Path: "/characters",
-		HandleFunc: func(_ discord.SlashCommandInteractionData, e *handler.CommandEvent) error {
-			chars, err := d.Linker.Characters(e.Ctx, callerID(e.User()))
-			switch {
-			case err != nil:
-				slog.ErrorContext(e.Ctx, "list characters", slog.Any("err", err))
-				return reply(e, "Something went wrong reading your characters. Try again in a minute.")
-			case len(chars) == 0:
-				return reply(e, "No linked characters. Run /link to link your Battle.net account.")
-			default:
-				return e.CreateMessage(discord.NewMessageCreateV2(characterCard(charactersIntro, chars)...),
-					rest.WithCtx(e.Ctx))
-			}
-		},
-	}
+// ephemeral is a short reply to a button or modal that only the user sees.
+func ephemeral(content string) discord.MessageCreate {
+	return discord.NewMessageCreate().WithContent(content).WithEphemeral(true)
+}
+
+// registerLinkHandlers adds the character card's Relink and Unlink buttons, and the unlink confirmation.
+func registerLinkHandlers(r *handler.Mux, d *Deps) {
+	r.ButtonComponent(relinkID, func(_ discord.ButtonInteractionData, e *handler.ComponentEvent) error {
+		msg, err := loginMessage(e.Ctx, d, callerID(e.User()))
+		if err != nil {
+			msg = ephemeral("Something went wrong starting the link. Try again in a minute.")
+		}
+		return e.CreateMessage(msg, rest.WithCtx(e.Ctx))
+	})
+
+	r.ButtonComponent(unlinkID, func(_ discord.ButtonInteractionData, e *handler.ComponentEvent) error {
+		card := discord.NewContainer(
+			discord.NewTextDisplay("## Unlink Battle.net?\nThis deletes your characters, profession choices and "+
+				"digest schedule, and the digest stops. You can link again any time with /link."),
+			discord.NewActionRow(discord.NewDangerButton("Unlink and delete", confirmUnlinkID)),
+		).WithAccentColor(colorDanger)
+		return e.CreateMessage(discord.NewMessageCreateV2(card).WithEphemeral(true), rest.WithCtx(e.Ctx))
+	})
+
+	r.ButtonComponent(confirmUnlinkID, func(_ discord.ButtonInteractionData, e *handler.ComponentEvent) error {
+		text := "Unlinked. Your characters, profession choices and digest schedule are deleted."
+		ok, err := d.Linker.Unlink(e.Ctx, callerID(e.User()))
+		switch {
+		case err != nil:
+			slog.ErrorContext(e.Ctx, "unlink", slog.Any("err", err))
+			text = "Something went wrong unlinking. Try again in a minute."
+		case !ok:
+			text = "You don't have a linked Battle.net account."
+		}
+		// Replace the confirmation, so its button can't be pressed again.
+		return e.UpdateMessage(discord.NewMessageUpdateV2(discord.NewContainer(discord.NewTextDisplay(text))),
+			rest.WithCtx(e.Ctx))
+	})
 }
 
 // registerDigestHandlers adds the "Choose professions" button and the modal it opens.
@@ -118,9 +129,13 @@ func registerDigestHandlers(r *handler.Mux, d *Deps) {
 				WithContent("Something went wrong reading your characters. Try again in a minute.").
 				WithEphemeral(true), rest.WithCtx(e.Ctx))
 		}
+		if len(chars) == 0 {
+			return e.CreateMessage(ephemeral("Your Battle.net account isn't linked. Run /link to link it."),
+				rest.WithCtx(e.Ctx))
+		}
 		if picked, _ := choosable(chars); len(picked) == 0 {
 			return e.CreateMessage(discord.NewMessageCreate().
-				WithContent("None of your linked characters has a profession yet. Run /link after learning one.").
+				WithContent("None of your linked characters has a profession yet. Relink after learning one.").
 				WithEphemeral(true), rest.WithCtx(e.Ctx))
 		}
 		return e.Modal(professionsModal(chars), rest.WithCtx(e.Ctx))

@@ -33,8 +33,6 @@ func commandList(d *Deps) []SlashCommand {
 	return []SlashCommand{
 		pingCommand,
 		linkCommand(d),
-		unlinkCommand(d),
-		charactersCommand(d),
 		scheduleCommand(d),
 		muteCommand(d),
 	}
@@ -58,6 +56,7 @@ func NewBot(discordToken string, deps *Deps) (*Bot, error) {
 	b := &Bot{commands: commandList(deps), deps: deps}
 	r := initializeEventListeners(b.commands)
 	if deps != nil {
+		registerLinkHandlers(r, deps)
 		registerDigestHandlers(r, deps)
 		registerScheduleHandlers(r, deps)
 	}

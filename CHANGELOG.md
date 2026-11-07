@@ -16,6 +16,13 @@ Notable changes to azeroth-digest. The format follows
 - `azeroth-digest digest send --user <id>` sends one digest at once, to see
   how it looks without waiting for a slot.
 
+### Changed
+
+- **`/link` does more, and `/characters` and `/unlink` are gone:** once you're
+  linked, `/link` shows your characters with buttons to choose professions,
+  relink (to pick up a new character) and unlink (after a confirmation).
+  Run `mise run sync` after upgrading to remove the old commands.
+
 ## [0.1.0] - 2026-11-06
 
 The first release: a Discord bot for WoW: Forever that tracks auction house

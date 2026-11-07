@@ -31,14 +31,15 @@ Commands, all in the bot's DM:
 - `/link` links a Battle.net account and stores its WoW: Forever characters
   and professions. The bot then DMs a card of the characters with a **Choose
   professions** button, which opens a checklist of each character's
-  professions (up to 5 characters, Discord's limit for one form).
-- `/characters` shows the same card, to change the choices later.
+  professions (up to 5 characters, Discord's limit for one form). Once
+  linked, `/link` shows that card again, with **Relink** (to pick up new
+  characters) and **Unlink** (deletes the link, characters, choices and
+  schedule, after a confirmation).
 - `/schedule` sets when the digest DM arrives: once a day at 9 AM or 6 PM,
   or twice a day, Eastern time (New York, so it holds through daylight
   saving), on the days you pick. There's no digest until you set one.
 - `/mute` pauses the digest, keeping the schedule; run it again (or save
   `/schedule`) to turn it back on.
-- `/unlink` deletes the link, characters, choices and schedule.
 
 Until auction house trends exist, the digest lists your chosen professions
 and skills. To see one without waiting for 9 AM or 6 PM, `azeroth-digest

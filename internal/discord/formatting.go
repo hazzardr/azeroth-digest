@@ -2,6 +2,7 @@ package discord
 
 const (
 	colorSuccess    = 0x5c5fea
+	colorDanger     = 0xed4245 // Discord's red
 	partyEmoji      = "\U0001F389"
 	magnifyingGlass = "\U0001F50D"
 	crossedSwords   = "\u2694\uFE0F"
