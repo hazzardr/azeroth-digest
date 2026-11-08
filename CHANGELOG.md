@@ -6,6 +6,11 @@ Notable changes to azeroth-digest. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- Trends in the digest show 📈 when a price, profit or supply went up and 📉
+  when it went down, instead of ▲ and ▼.
+
 ## [0.2.1] - 2026-11-08
 
 ### Fixed

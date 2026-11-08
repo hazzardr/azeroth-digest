@@ -248,26 +248,26 @@ func materialsText(materials []trends.Material) string {
 	return strings.TrimSuffix(b.String(), "\n")
 }
 
-// percentChange is a fractional change as an arrow and a whole percentage: "▲ 12%", "▼ 3%", "→ 0%".
+// percentChange is a fractional change as a chart emoji and a whole percentage: "📈 12%", "📉 3%", "→ 0%".
 func percentChange(f float64) string {
 	pct := math.Round(f * 100)
 	switch {
 	case pct > 0:
-		return fmt.Sprintf("▲ %.0f%%", pct)
+		return fmt.Sprintf("📈 %.0f%%", pct)
 	case pct < 0:
-		return fmt.Sprintf("▼ %.0f%%", -pct)
+		return fmt.Sprintf("📉 %.0f%%", -pct)
 	default:
 		return "→ 0%"
 	}
 }
 
-// moneyChange is a change in copper as an arrow and an amount: "▲ 30c", "▼ 1s 5c".
+// moneyChange is a change in copper as a chart emoji and an amount: "📈 30c", "📉 1s 5c".
 func moneyChange(d int64) string {
 	switch {
 	case d > 0:
-		return "▲ " + trends.Money(d)
+		return "📈 " + trends.Money(d)
 	case d < 0:
-		return "▼ " + trends.Money(-d)
+		return "📉 " + trends.Money(-d)
 	default:
 		return "→ 0c"
 	}

@@ -53,9 +53,9 @@ func TestDigestCard(t *testing.T) {
 	for _, want := range []string{
 		"Friday morning", "PvP Horde auction house", "Char0 Longsurname · Tailoring", "### 🧵 Your crafts",
 		"### 📜 Recipes worth learning",
-		"Profit **55s 56c** per craft (makes 2) · ▲ 40c vs yesterday · ▲ 80c vs 7 days · ▲ 1s 20c vs 30 days",
+		"Profit **55s 56c** per craft (makes 2) · 📈 40c vs yesterday · 📈 80c vs 7 days · 📈 1s 20c vs 30 days",
 		"making your own Bolt of Woolen Cloth and Bolt of Linen Cloth", "### ⛏️ Worth farming",
-		"**12s** each · ▼ 8% vs yesterday · ▼ 14% vs 7 days · ▼ 20% vs 30 days", "1,234 listed · → 0% vs 30 days",
+		"**12s** each · 📉 8% vs yesterday · 📉 14% vs 7 days · 📉 20% vs 30 days", "1,234 listed · → 0% vs 30 days",
 	} {
 		if !strings.Contains(text, want) {
 			t.Errorf("card text missing %q:\n%s", want, text)
