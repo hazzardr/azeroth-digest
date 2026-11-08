@@ -6,6 +6,18 @@ Notable changes to azeroth-digest. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- In the hour after `/link`, before the hourly game data sync has looked up
+  your recipes, the digest said none of your professions crafts or gathers
+  anything and to choose others. It now says your recipes are still being
+  looked up, and notes when only some of them are.
+
+## [0.2.0] - 2026-11-08
+
+Digest DMs: on a schedule or on demand with `/digest`, with auction house
+trends for your crafts, recipes worth learning and materials worth farming.
+
 ### Added
 
 - **Digest DMs on a schedule:** `/schedule` picks once a day at 9 AM or 6 PM,
@@ -47,13 +59,6 @@ Notable changes to azeroth-digest. The format follows
   linked, `/link` shows your characters with buttons to choose professions,
   relink (to pick up a new character) and unlink (after a confirmation).
   Run `mise run sync` after upgrading to remove the old commands.
-
-### Fixed
-
-- In the hour after `/link`, before the hourly game data sync has looked up
-  your recipes, the digest said none of your professions crafts or gathers
-  anything and to choose others. It now says your recipes are still being
-  looked up, and notes when only some of them are.
 
 ## [0.1.0] - 2026-11-06
 
@@ -100,5 +105,6 @@ prices and links each user's characters and professions.
 - **Releases** publish `azeroth-digest_Linux_x86_64.tar.gz` and a checksums
   file to Forgejo.
 
-[Unreleased]: https://code.brihome.me/brian/azeroth-digest/compare/v0.1.0...HEAD
+[Unreleased]: https://code.brihome.me/brian/azeroth-digest/compare/v0.2.0...HEAD
+[0.2.0]: https://code.brihome.me/brian/azeroth-digest/compare/v0.1.0...v0.2.0
 [0.1.0]: https://code.brihome.me/brian/azeroth-digest/releases/tag/v0.1.0
