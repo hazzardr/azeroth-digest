@@ -59,7 +59,7 @@ func handleDigest(d *Deps, e *handler.CommandEvent) error {
 	if report, err := d.Analyzer.Report(e.Ctx, userID, chars, now); err != nil {
 		slog.ErrorContext(e.Ctx, "work out trends for digest", slog.Any("err", err))
 	} else {
-		msg = discord.NewMessageUpdateV2(digestCard(now, chars, report)...)
+		msg = discord.NewMessageUpdateV2(digestCard(now, chars, report, d.emoji.For(e.Ctx, reportItems(report)))...)
 	}
 	_, err = e.UpdateInteractionResponse(msg, rest.WithCtx(e.Ctx))
 	return err
@@ -69,15 +69,31 @@ func handleDigest(d *Deps, e *handler.CommandEvent) error {
 func (b *Bot) SendDigest(ctx context.Context, discordUserID int64, slot time.Time, chars []link.Character,
 	report trends.Report,
 ) error {
-	card := digestCard(slot, chars, report)
-	if card == nil {
+	if followingLine(chars) == "" {
 		return nil
 	}
+	card := digestCard(slot, chars, report, b.emoji.For(ctx, reportItems(report)))
 	return b.SendDM(ctx, discordUserID, discord.NewMessageCreateV2(card...))
 }
 
-// digestCard is the digest message, or nil if no character has a chosen profession.
-func digestCard(slot time.Time, chars []link.Character, r trends.Report) []discord.LayoutComponent {
+// reportItems is every item a digest lists, for their icons.
+func reportItems(r trends.Report) []int64 {
+	var ids []int64
+	for _, cs := range [][]trends.Craft{r.Crafts, r.Learnable} {
+		for _, c := range cs {
+			ids = append(ids, c.ItemID)
+		}
+	}
+	for _, m := range r.Materials {
+		ids = append(ids, m.ItemID)
+	}
+	return ids
+}
+
+// digestCard is the digest message, or nil if no character has a chosen profession. icons are the items' emoji,
+// by item ID; an item without one is listed without an icon.
+func digestCard(slot time.Time, chars []link.Character, r trends.Report, icons map[int64]string,
+) []discord.LayoutComponent {
 	following := followingLine(chars)
 	if following == "" {
 		return nil
@@ -104,20 +120,20 @@ func digestCard(slot time.Time, chars []link.Character, r trends.Report) []disco
 	default:
 		switch {
 		case r.Crafting:
-			parts = append(parts, discord.NewTextDisplay(craftsText(r.Crafts, r.Pending)))
+			parts = append(parts, discord.NewTextDisplay(craftsText(r.Crafts, r.Pending, icons)))
 		case r.Pending:
 			parts = append(parts, discord.NewTextDisplay("### 🧵 Your crafts\n⏳ Your recipes are still being "+
 				"looked up from Battle.net, which takes up to an hour. Run /digest again then, or wait for your "+
 				"next one."))
 		}
 		if len(r.Learnable) > 0 {
-			parts = append(parts, discord.NewSmallSeparator(), discord.NewTextDisplay(learnableText(r.Learnable)))
+			parts = append(parts, discord.NewSmallSeparator(), discord.NewTextDisplay(learnableText(r.Learnable, icons)))
 		}
 		if (r.Crafting || r.Pending) && r.Gathering {
 			parts = append(parts, discord.NewSmallSeparator())
 		}
 		if r.Gathering {
-			parts = append(parts, discord.NewTextDisplay(materialsText(r.Materials)))
+			parts = append(parts, discord.NewTextDisplay(materialsText(r.Materials, icons)))
 		}
 		if !r.Crafting && !r.Gathering && !r.Pending {
 			parts = append(parts, discord.NewTextDisplay("None of your chosen professions crafts or gathers "+
@@ -130,7 +146,7 @@ func digestCard(slot time.Time, chars []link.Character, r trends.Report) []disco
 // DigestText is the digest's text as it would be sent, for previewing; "" if nothing would be sent.
 func DigestText(slot time.Time, chars []link.Character, r trends.Report) string {
 	var texts []string
-	for _, layout := range digestCard(slot, chars, r) {
+	for _, layout := range digestCard(slot, chars, r, nil) {
 		container, ok := layout.(discord.ContainerComponent)
 		if !ok {
 			continue
@@ -173,14 +189,14 @@ func unfollowedText(r trends.Report) string {
 }
 
 // craftsText lists the user's crafts; pending notes that some of their recipes aren't in it yet.
-func craftsText(crafts []trends.Craft, pending bool) string {
+func craftsText(crafts []trends.Craft, pending bool, icons map[int64]string) string {
 	var b strings.Builder
 	b.WriteString("### 🧵 Your crafts\n")
 	if len(crafts) == 0 {
 		b.WriteString("Nothing you craft sells for more than its materials right now. Recipes need their item " +
 			"and materials listed through most of the day to be priced.\n")
 	} else {
-		writeCrafts(&b, crafts)
+		writeCrafts(&b, crafts, icons)
 	}
 	if pending {
 		b.WriteString("-# Some of your recipes are still being looked up from Battle.net, so they're left out " +
@@ -189,22 +205,22 @@ func craftsText(crafts []trends.Craft, pending bool) string {
 	return strings.TrimSuffix(b.String(), "\n")
 }
 
-func learnableText(crafts []trends.Craft) string {
+func learnableText(crafts []trends.Craft, icons map[int64]string) string {
 	var b strings.Builder
 	b.WriteString("### 📜 Recipes worth learning\n-# Recipes none of your characters know yet, within reach of " +
 		"your skill, from a trainer or a pattern.\n")
-	writeCrafts(&b, crafts)
+	writeCrafts(&b, crafts, icons)
 	return strings.TrimSuffix(b.String(), "\n")
 }
 
 // writeCrafts lists crafts with their profit, its trend, and what goes into it.
-func writeCrafts(b *strings.Builder, crafts []trends.Craft) {
+func writeCrafts(b *strings.Builder, crafts []trends.Craft, icons map[int64]string) {
 	for i, c := range crafts {
 		each := "each"
 		if c.Makes != 1 {
 			each = fmt.Sprintf("per craft (makes %s)", strings.TrimSuffix(fmt.Sprintf("%.1f", c.Makes), ".0"))
 		}
-		fmt.Fprintf(b, "**%d. %s** · %s\nProfit **%s** %s", i+1, c.Item, c.Profession,
+		fmt.Fprintf(b, "**%d. %s%s** · %s\nProfit **%s** %s", i+1, iconPrefix(icons, c.ItemID), c.Item, c.Profession,
 			trends.Money(c.Profit[trends.Now]), each)
 		for _, w := range trends.Compared {
 			if d, ok := c.ProfitChange(w); ok {
@@ -220,7 +236,7 @@ func writeCrafts(b *strings.Builder, crafts []trends.Craft) {
 	}
 }
 
-func materialsText(materials []trends.Material) string {
+func materialsText(materials []trends.Material, icons map[int64]string) string {
 	var b strings.Builder
 	b.WriteString("### ⛏️ Worth farming\n")
 	if len(materials) == 0 {
@@ -229,7 +245,8 @@ func materialsText(materials []trends.Material) string {
 	}
 	for i, m := range materials {
 		s := m.Series
-		fmt.Fprintf(&b, "**%d. %s** · %s\n**%s** each", i+1, m.Item, m.Profession, trends.Money(s[trends.Now].Price))
+		fmt.Fprintf(&b, "**%d. %s%s** · %s\n**%s** each", i+1, iconPrefix(icons, m.ItemID), m.Item, m.Profession,
+			trends.Money(s[trends.Now].Price))
 		for _, w := range trends.Compared {
 			if d, ok := s.PriceChange(w); ok {
 				fmt.Fprintf(&b, " · %s vs %s", percentChange(d), w.Label())
@@ -246,6 +263,14 @@ func materialsText(materials []trends.Material) string {
 		b.WriteString("\n")
 	}
 	return strings.TrimSuffix(b.String(), "\n")
+}
+
+// iconPrefix is an item's emoji and a space, or "" if it has none.
+func iconPrefix(icons map[int64]string, itemID int64) string {
+	if m := icons[itemID]; m != "" {
+		return m + " "
+	}
+	return ""
 }
 
 // percentChange is a fractional change as a chart emoji and a whole percentage: "📈 12%", "📉 3%", "→ 0%".

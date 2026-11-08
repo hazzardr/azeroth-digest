@@ -1,6 +1,7 @@
 package discord
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -20,7 +21,8 @@ func fullReport() trends.Report {
 	for i := range trends.TopN {
 		c := trends.Craft{
 			Recipe: "Heavy Woolen Gloves", Profession: "Tailoring", Item: "Heavy Woolen Gloves of the Longest Name",
-			Makes: 1, Sell: 12345, Cost: 6789, Made: []string{"Bolt of Woolen Cloth", "Bolt of Linen Cloth"},
+			ItemID: int64(100000 + i),
+			Makes:  1, Sell: 12345, Cost: 6789, Made: []string{"Bolt of Woolen Cloth", "Bolt of Linen Cloth"},
 		}
 		if i == 0 {
 			c.Makes = 2
@@ -32,7 +34,9 @@ func fullReport() trends.Report {
 		if i < trends.LearnTopN {
 			r.Learnable = append(r.Learnable, c)
 		}
-		r.Materials = append(r.Materials, trends.Material{Item: "Perfect Deviate Scale", Profession: "Skinning", Series: s})
+		r.Materials = append(r.Materials, trends.Material{
+			ItemID: int64(200000 + i), Item: "Perfect Deviate Scale", Profession: "Skinning", Series: s,
+		})
 	}
 	return r
 }
@@ -42,7 +46,12 @@ func TestDigestCard(t *testing.T) {
 	chars := testCharacters(8, 7) // each has Tailoring selected
 	chars = append(chars, link.Character{Name: "Bare", Professions: []link.Profession{{Name: "Mining"}}})
 
-	card := digestCard(slot, chars, fullReport())
+	// Every item with an icon, at the longest an emoji's markup gets.
+	icons := map[int64]string{}
+	for _, id := range reportItems(fullReport()) {
+		icons[id] = fmt.Sprintf("<:item_%d:1234567890123456789>", id)
+	}
+	card := digestCard(slot, chars, fullReport(), icons)
 	if card == nil {
 		t.Fatal("no card for characters with chosen professions")
 	}
@@ -55,6 +64,8 @@ func TestDigestCard(t *testing.T) {
 		"### 📜 Recipes worth learning",
 		"Profit **55s 56c** per craft (makes 2) · 📈 40c vs yesterday · 📈 80c vs 7 days · 📈 1s 20c vs 30 days",
 		"making your own Bolt of Woolen Cloth and Bolt of Linen Cloth", "### ⛏️ Worth farming",
+		"**1. <:item_100000:1234567890123456789> Heavy Woolen Gloves of the Longest Name** · Tailoring",
+		"**5. <:item_200004:1234567890123456789> Perfect Deviate Scale** · Skinning",
 		"**12s** each · 📉 8% vs yesterday · 📉 14% vs 7 days · 📉 20% vs 30 days", "1,234 listed · → 0% vs 30 days",
 	} {
 		if !strings.Contains(text, want) {
@@ -66,11 +77,11 @@ func TestDigestCard(t *testing.T) {
 	}
 
 	evening := DigestText(slot.Add(9*time.Hour), chars[:1], fullReport())
-	if !strings.Contains(evening, "Friday evening") {
-		t.Errorf("6 PM digest should say evening:\n%s", evening)
+	if !strings.Contains(evening, "Friday evening") || !strings.Contains(evening, "**1. Heavy Woolen Gloves") {
+		t.Errorf("6 PM digest should say evening, and list items without icons when there are none:\n%s", evening)
 	}
 	bare := []link.Character{{Name: "Bare", Professions: []link.Profession{{Name: "Mining"}}}}
-	if digestCard(slot, bare, fullReport()) != nil {
+	if digestCard(slot, bare, fullReport(), nil) != nil {
 		t.Error("no chosen professions should mean no digest")
 	}
 }

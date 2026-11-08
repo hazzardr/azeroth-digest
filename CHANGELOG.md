@@ -6,6 +6,13 @@ Notable changes to azeroth-digest. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- The digest shows each item's icon next to its name. The bot looks up an
+  item's icon on Battle.net once and uploads it as one of its own Discord
+  emoji the first time the item is in a digest, so the first digests after
+  this release can take a few seconds longer to arrive.
+
 ### Changed
 
 - Trends in the digest show 📈 when a price, profit or supply went up and 📉

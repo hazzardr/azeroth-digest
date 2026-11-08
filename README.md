@@ -25,6 +25,11 @@ Portal:
   Install isn't needed), and give User Install the `applications.commands`
   scope. People add the bot with the install link on that page.
 - **Bot:** no privileged gateway intents are needed.
+- **Emojis:** the bot shows each item's icon next to it in the digest, as
+  one of its own application emoji (named `item_<item ID>`, on the Emojis
+  page). It uploads an item's icon the first time the item is in a digest,
+  up to Discord's 2,000 per app. Don't rename them; delete one to have it
+  uploaded again.
 
 Commands, all in the bot's DM:
 

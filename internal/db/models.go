@@ -77,6 +77,12 @@ type Item struct {
 	FetchedAt      time.Time
 }
 
+type ItemIcon struct {
+	ItemID    int64
+	Url       string
+	FetchedAt time.Time
+}
+
 type ItemPrice struct {
 	SnapshotID       int64
 	ItemID           int64

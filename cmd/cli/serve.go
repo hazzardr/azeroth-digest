@@ -95,8 +95,10 @@ func (s *ServeCommand) Run() error {
 		App:    client,
 	}
 
-	bot, err := connectDiscord(ctx, s.DiscordToken,
-		&discord.Deps{Linker: linker, Analyzer: &trends.Analyzer{DB: sqlDB, Region: string(region)}})
+	catalog := &gamedata.Catalog{Client: client, DB: sqlDB}
+	bot, err := connectDiscord(ctx, s.DiscordToken, &discord.Deps{
+		Linker: linker, Analyzer: &trends.Analyzer{DB: sqlDB, Region: string(region)}, ItemIcon: catalog.Icon,
+	})
 	if err != nil {
 		return err
 	}
@@ -133,7 +135,6 @@ func (s *ServeCommand) Run() error {
 		slog.String("battlenet_redirect", linker.OAuth.RedirectURL))
 
 	scraper := &pricing.Scraper{Client: client, DB: sqlDB}
-	catalog := &gamedata.Catalog{Client: client, DB: sqlDB}
 	var wg sync.WaitGroup
 	wg.Go(func() {
 		pricing.Hourly(ctx, s.ScrapeMinute, func(ctx context.Context) { hourly(ctx, scraper, linker, catalog, s.Ruleset) })

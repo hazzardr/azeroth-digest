@@ -66,6 +66,18 @@ func fixture(t *testing.T) (*gamedata.Catalog, *atomic.Int32) {
 		_, _ = w.Write([]byte(`{"id":2589,"name":"Linen Cloth","quality":{"type":"COMMON"},
 			"item_class":{"id":7},"item_subclass":{"id":5},"purchase_price":55,"sell_price":13}`))
 	})
+	// Bolt of Linen Cloth's icon is in Forever's namespace; Linen Cloth's only in Classic Era's.
+	serve("/data/wow/media/item/2996", `{"id":2996,"assets":[{"key":"icon",
+		"value":"https://render.worldofwarcraft.com/forever-us/icons/56/132891.jpg"}]}`)
+	mux.HandleFunc("GET /data/wow/media/item/2589", func(w http.ResponseWriter, r *http.Request) {
+		requests.Add(1)
+		if r.URL.Query().Get("namespace") != "static-classic1x-us" {
+			http.NotFound(w, r)
+			return
+		}
+		_, _ = w.Write([]byte(`{"id":2589,"assets":[{"key":"icon",
+			"value":"https://render.worldofwarcraft.com/classic1x-us/icons/56/inv_fabric_linen_01.jpg"}]}`))
+	})
 	// Everything else is 404, like the API for an ID it doesn't know.
 	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
 		requests.Add(1)

@@ -459,3 +459,10 @@ WHERE pr.profession_id IN (sqlc.slice(profession_ids))
       WHERE c.discord_user_id = sqlc.arg(discord_user_id) AND r.recipe_id = pr.recipe_id
   )
 ORDER BY x.recipe_id;
+
+-- name: GetItemIcon :one
+SELECT url FROM item_icons WHERE item_id = ?;
+
+-- name: InsertItemIcon :exec
+INSERT INTO item_icons (item_id, url, fetched_at) VALUES (?, ?, ?)
+ON CONFLICT (item_id) DO UPDATE SET url = excluded.url, fetched_at = excluded.fetched_at;

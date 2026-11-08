@@ -30,6 +30,11 @@ type Deps struct {
 	Linker *link.Linker
 	// Analyzer works out the trends for /digest.
 	Analyzer *trends.Analyzer
+	// ItemIcon is an item's icon URL, "" for none, for the icons digests show next to items. It's cached, so
+	// Battle.net is asked once per item. Nil shows only icons the bot has already uploaded.
+	ItemIcon func(ctx context.Context, itemID int64) (string, error)
+
+	emoji *itemEmoji // set by NewBot
 }
 
 func commandList(d *Deps) []SlashCommand {
@@ -53,6 +58,7 @@ type Bot struct {
 	client   *bot.Client
 	commands []SlashCommand
 	deps     *Deps
+	emoji    *itemEmoji
 }
 
 // NewBot builds the bot. deps may be nil when only syncing commands.
@@ -81,6 +87,14 @@ func NewBot(discordToken string, deps *Deps) (*Bot, error) {
 		return nil, err
 	}
 	b.client = client
+	var iconURL func(context.Context, int64) (string, error)
+	if deps != nil {
+		iconURL = deps.ItemIcon
+	}
+	b.emoji = newItemEmoji(client.Rest, client.ApplicationID, iconURL)
+	if deps != nil {
+		deps.emoji = b.emoji
+	}
 	return b, nil
 }
 

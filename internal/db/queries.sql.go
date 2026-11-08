@@ -206,6 +206,17 @@ func (q *Queries) GetDigestSchedule(ctx context.Context, discordUserID int64) (G
 	return i, err
 }
 
+const getItemIcon = `-- name: GetItemIcon :one
+SELECT url FROM item_icons WHERE item_id = ?
+`
+
+func (q *Queries) GetItemIcon(ctx context.Context, itemID int64) (string, error) {
+	row := q.db.QueryRowContext(ctx, getItemIcon, itemID)
+	var url string
+	err := row.Scan(&url)
+	return url, err
+}
+
 const insertCharacter = `-- name: InsertCharacter :exec
 INSERT INTO characters (region, character_id, discord_user_id, slug, name, surname, level, class_name, race_name,
                         faction, image_url, ruleset_id, updated_at)
@@ -370,6 +381,22 @@ func (q *Queries) InsertItem(ctx context.Context, arg InsertItemParams) error {
 		arg.Binding,
 		arg.FetchedAt,
 	)
+	return err
+}
+
+const insertItemIcon = `-- name: InsertItemIcon :exec
+INSERT INTO item_icons (item_id, url, fetched_at) VALUES (?, ?, ?)
+ON CONFLICT (item_id) DO UPDATE SET url = excluded.url, fetched_at = excluded.fetched_at
+`
+
+type InsertItemIconParams struct {
+	ItemID    int64
+	Url       string
+	FetchedAt time.Time
+}
+
+func (q *Queries) InsertItemIcon(ctx context.Context, arg InsertItemIconParams) error {
+	_, err := q.db.ExecContext(ctx, insertItemIcon, arg.ItemID, arg.Url, arg.FetchedAt)
 	return err
 }
 

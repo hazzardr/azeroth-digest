@@ -137,3 +137,32 @@ func (c *Client) ProfessionRecipes(ctx context.Context, professionID int) ([]Nam
 	}
 	return out, nil
 }
+
+// itemMedia is an item's media (/data/wow/media/item/{id}): its icon, among the assets.
+type itemMedia struct {
+	Assets []struct {
+		Key   string `json:"key"`
+		Value string `json:"value"`
+	} `json:"assets"`
+}
+
+// ItemIcon is the URL of an item's 56px icon on Blizzard's render CDN, from Forever's static namespace, falling
+// back to Classic Era's like Item. ErrNotFound means neither has an icon for it.
+func (c *Client) ItemIcon(ctx context.Context, id int) (string, error) {
+	path := fmt.Sprintf("/data/wow/media/item/%d", id)
+	for _, ns := range []string{c.region.StaticNamespace(), c.region.ClassicStaticNamespace()} {
+		var m itemMedia
+		_, err := c.get(ctx, path, ns, time.Time{}, &m)
+		if err = notFound(err); errors.Is(err, ErrNotFound) {
+			continue
+		} else if err != nil {
+			return "", err
+		}
+		for _, a := range m.Assets {
+			if a.Key == "icon" && a.Value != "" {
+				return a.Value, nil
+			}
+		}
+	}
+	return "", ErrNotFound
+}
