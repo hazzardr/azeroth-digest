@@ -6,6 +6,8 @@ Notable changes to azeroth-digest. The format follows
 
 ## [Unreleased]
 
+## [0.2.1] - 2026-11-08
+
 ### Fixed
 
 - In the hour after `/link`, before the hourly game data sync has looked up
@@ -105,6 +107,7 @@ prices and links each user's characters and professions.
 - **Releases** publish `azeroth-digest_Linux_x86_64.tar.gz` and a checksums
   file to Forgejo.
 
-[Unreleased]: https://code.brihome.me/brian/azeroth-digest/compare/v0.2.0...HEAD
+[Unreleased]: https://code.brihome.me/brian/azeroth-digest/compare/v0.2.1...HEAD
+[0.2.1]: https://code.brihome.me/brian/azeroth-digest/compare/v0.2.0...v0.2.1
 [0.2.0]: https://code.brihome.me/brian/azeroth-digest/compare/v0.1.0...v0.2.0
 [0.1.0]: https://code.brihome.me/brian/azeroth-digest/releases/tag/v0.1.0
