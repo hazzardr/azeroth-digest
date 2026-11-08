@@ -10,8 +10,8 @@ name: Release
 # the commit here is the one CI checked. So instead of testing again: check its
 # green CI status, re-run govulncheck (the vulnerability database moves even
 # when the code doesn't), then release to Forgejo, where brian/hosted's
-# release_binary role downloads it from, and start hosted's Renovate run for
-# the version bump. A manual run retries a failed release of main's head.
+# release_binary role downloads it from, and open the version bump PR there.
+# A manual run retries a failed release of main's head.
 on:
     push:
         branches:
@@ -30,8 +30,8 @@ jobs:
               with:
                   fetch-depth: 0
 
-            # Outputs release (true when the top heading isn't released yet) and
-            # version (no v), and writes that heading's section to
+            # Outputs release (true when the top heading isn't released yet),
+            # version (no v) and previous (the latest tag before it), and writes that heading's section to
             # /tmp/release-notes.md. A tag already on this commit is fine (a
             # retry after a failed publish); one on another commit, or a version
             # no newer than the latest tag, fails.
@@ -67,20 +67,22 @@ jobs:
                       }
                       if (res.status !== 404) throw new Error(`releases API: HTTP ${res.status}`);
                       const tags = git("tag", "--list", "v*").split("\n").filter(Boolean).map((t) => t.slice(1));
+                      const latest = tags
+                        .filter((t) => t !== version && /^\d+\.\d+\.\d+$/.test(t))
+                        .reduce((a, t) => (newer(t, a) ? t : a), "0.0.0");
                       if (tags.includes(version)) {
                         if (git("rev-list", "-n", "1", `v${version}`) !== git("rev-parse", "HEAD")) {
                           throw new Error(`v${version} is tagged on another commit. Give this change a new version heading.`);
                         }
-                      } else {
-                        const latest = tags.filter((t) => /^\d+\.\d+\.\d+$/.test(t)).reduce((a, t) => (newer(t, a) ? t : a), "0.0.0");
-                        if (!newer(version, latest)) {
-                          throw new Error(`The top heading, ${version}, isn'"'"'t newer than v${latest}.`);
-                        }
+                      }
+                      if (!newer(version, latest)) {
+                        throw new Error(`The top heading, ${version}, isn'"'"'t newer than v${latest}.`);
                       }
                       fs.writeFileSync("/tmp/release-notes.md", notes.trim() + "\n");
                       console.log(`Releasing v${version}:\n${notes.trim()}`);
                       out("release", "true");
                       out("version", version);
+                      out("previous", latest);
                     })().catch((e) => { console.error(e.message); process.exit(1); });
                   '
 
@@ -150,31 +152,75 @@ jobs:
               env:
                   GITEA_TOKEN: ${{ secrets.goreleaser_token }}
 
-            # Renovate in brian/hosted opens the bump PR for azeroth_digest_version.
-            # HOSTED_RENOVATE_TOKEN needs write access to brian/hosted (Forgejo's
-            # bar for starting a workflow). Without it, or if the request fails,
-            # this only warns: the release is out, and Renovate can be run by hand.
-            - name: Start hosted's Renovate run
+            # The bump PR in brian/hosted, opened from claude's fork the way a
+            # hand-made one is: HOSTED_BUMP_TOKEN is the claude user's, which can
+            # push only to its own forks (no deploy runners or hosted secrets
+            # there) and open PRs. A release that changes README's Deploying
+            # section or adds a migration says so in the PR. Without the secret,
+            # or on any failure, this only warns: the release is out, and
+            # Renovate opens the bump on its next run.
+            - name: Open the bump PR in brian/hosted
               if: steps.version.outputs.release == 'true'
               env:
-                  TOKEN: ${{ secrets.hosted_renovate_token }}
-                  URL: https://code.brihome.me/api/v1/repos/brian/hosted/actions/workflows/renovate.yml/dispatches
+                  TOKEN: ${{ secrets.hosted_bump_token }}
+                  VERSION: ${{ steps.version.outputs.version }}
+                  PREVIOUS: ${{ steps.version.outputs.previous }}
               run: |
+                  set -u
+                  warn() { echo "::warning::Opening the hosted bump PR failed: $1. Run Renovate in brian/hosted, or bump it by hand."; exit 0; }
+                  if [ -z "$TOKEN" ]; then
+                    echo "::warning::No HOSTED_BUMP_TOKEN secret: run Renovate in brian/hosted, or bump it by hand."
+                    exit 0
+                  fi
+                  defaults=brihome/ansible/roles/azeroth_digest/defaults/main.yml
+                  branch="bump/azeroth-digest-$VERSION"
+                  rm -rf /tmp/hosted
+                  # Full history: the fork rejects a shallow push it can't connect.
+                  git clone -q --single-branch --branch main "https://claude:$TOKEN@code.brihome.me/brian/hosted.git" /tmp/hosted || warn "clone"
+                  cd /tmp/hosted
+                  current=$(sed -n 's/^azeroth_digest_version: "\(.*\)"$/\1/p' "$defaults")
+                  if [ "$current" = "$VERSION" ]; then
+                    echo "brian/hosted is already on $VERSION."
+                    exit 0
+                  fi
+                  sed -i.orig "s/^azeroth_digest_version: \".*\"$/azeroth_digest_version: \"$VERSION\"/" "$defaults"
+                  rm -f "$defaults.orig"
+                  git -c user.name=claude -c user.email=claude@noreply.code.brihome.me commit -q -am "feat(azeroth-digest): bump to v$VERSION" || warn "commit"
+                  git push -q -f "https://claude:$TOKEN@code.brihome.me/claude/hosted.git" "HEAD:refs/heads/$branch" || warn "push to claude/hosted"
+
+                  cd "$GITHUB_WORKSPACE"
+                  {
+                    echo "Bumps Azeroth Digest from $current to [v$VERSION](https://code.brihome.me/brian/azeroth-digest/releases/tag/v$VERSION). Opened by its release workflow."
+                    echo
+                    if git diff --quiet "v$PREVIOUS" HEAD -- migrations; then :; else
+                      echo "**Migrations:** this release adds database migrations, which run when it starts."
+                      echo
+                    fi
+                    if [ "$(git show "v$PREVIOUS:README.md" | sed -n '/^## Deploying/,$p')" != "$(sed -n '/^## Deploying/,$p' README.md)" ]; then
+                      echo "**Deploy contract changed:** README's Deploying section differs from v$PREVIOUS. Check whether the role needs more than this bump:"
+                      echo "https://code.brihome.me/brian/azeroth-digest/compare/v$PREVIOUS...v$VERSION"
+                      echo
+                    fi
+                    echo "## Release notes"
+                    echo
+                    cat /tmp/release-notes.md
+                  } > /tmp/pr-body.md
                   node -e '
+                    const fs = require("fs");
                     (async () => {
-                      if (!process.env.TOKEN) {
-                        console.log("::warning::No HOSTED_RENOVATE_TOKEN secret: run Renovate in brian/hosted by hand for the bump PR.");
-                        return;
-                      }
-                      const res = await fetch(process.env.URL, {
+                      const res = await fetch("https://code.brihome.me/api/v1/repos/brian/hosted/pulls", {
                         method: "POST",
                         headers: { Authorization: `token ${process.env.TOKEN}`, "Content-Type": "application/json" },
-                        body: JSON.stringify({ ref: "main" }),
+                        body: JSON.stringify({
+                          head: `claude:bump/azeroth-digest-${process.env.VERSION}`,
+                          base: "main",
+                          title: `feat(azeroth-digest): bump to v${process.env.VERSION}`,
+                          body: fs.readFileSync("/tmp/pr-body.md", "utf8"),
+                        }),
                       });
-                      if (!res.ok) {
-                        console.log(`::warning::Starting hosted Renovate failed (HTTP ${res.status}): run it by hand for the bump PR.`);
-                        return;
-                      }
-                      console.log("Started Renovate in brian/hosted.");
-                    })().catch((e) => console.log(`::warning::Starting hosted Renovate failed: ${e.message}`));
+                      const text = await res.text();
+                      if (res.status === 409) return console.log("The bump PR is already open; its branch is updated.");
+                      if (!res.ok) return console.log(`::warning::Opening the hosted bump PR failed (HTTP ${res.status}): ${text.slice(0, 300)}`);
+                      console.log(`Opened ${JSON.parse(text).html_url}`);
+                    })().catch((e) => console.log(`::warning::Opening the hosted bump PR failed: ${e.message}`));
                   '
