@@ -40,6 +40,9 @@ Commands, all in the bot's DM:
   saving), on the days you pick. There's no digest until you set one.
 - `/mute` pauses the digest, keeping the schedule; run it again (or save
   `/schedule`) to turn it back on.
+- `/digest` replies with your digest right away, with the latest trends. It
+  works without a schedule, even when muted, and the next scheduled digest
+  still arrives.
 
 The digest follows the auction house your characters trade on. Only PvP
 Horde for now; `trends.Markets` maps a ruleset and faction to an auction

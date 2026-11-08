@@ -3,17 +3,67 @@ package discord
 import (
 	"context"
 	"fmt"
+	"log/slog"
 	"math"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/disgoorg/disgo/discord"
+	"github.com/disgoorg/disgo/handler"
+	"github.com/disgoorg/disgo/rest"
 
 	"azeroth-digest/internal/digest"
 	"azeroth-digest/internal/link"
 	"azeroth-digest/internal/trends"
 )
+
+// digestCommand replies with the digest right away, outside the schedule. It doesn't count as a delivery, so the
+// next scheduled one still goes out.
+func digestCommand(d *Deps) SlashCommand {
+	return SlashCommand{
+		Metadata: discord.SlashCommandCreate{
+			Name:             "digest",
+			Description:      "Get your digest now, with the latest auction house trends",
+			IntegrationTypes: userInstall,
+			Contexts:         botDMOnly,
+		},
+		Path: "/digest",
+		HandleFunc: func(_ discord.SlashCommandInteractionData, e *handler.CommandEvent) error {
+			return handleDigest(d, e)
+		},
+	}
+}
+
+// handleDigest is /digest: checks there is something to send, then the digest as the reply.
+func handleDigest(d *Deps, e *handler.CommandEvent) error {
+	userID := callerID(e.User())
+	chars, err := d.Linker.Characters(e.Ctx, userID)
+	if err != nil {
+		slog.ErrorContext(e.Ctx, "list characters for digest", slog.Any("err", err))
+		return reply(e, "Something went wrong reading your account. Try again in a minute.")
+	}
+	if len(chars) == 0 {
+		return reply(e, "Link your Battle.net account with /link first; your digest follows your characters.")
+	}
+	if !anySelected(chars) {
+		return reply(e, "Choose the professions your digest follows with /link first.")
+	}
+	// Working out the trends can outlast Discord's 3-second reply deadline while a scrape is writing.
+	if err := e.DeferCreateMessage(false, rest.WithCtx(e.Ctx)); err != nil {
+		return err
+	}
+	now := time.Now()
+	msg := discord.NewMessageUpdate().
+		WithContent("Something went wrong working out your trends. Try again in a minute.")
+	if report, err := d.Analyzer.Report(e.Ctx, userID, chars, now); err != nil {
+		slog.ErrorContext(e.Ctx, "work out trends for digest", slog.Any("err", err))
+	} else {
+		msg = discord.NewMessageUpdateV2(digestCard(now, chars, report)...)
+	}
+	_, err = e.UpdateInteractionResponse(msg, rest.WithCtx(e.Ctx))
+	return err
+}
 
 // SendDigest renders one digest and DMs it. With no profession in the digest, nothing is sent.
 func (b *Bot) SendDigest(ctx context.Context, discordUserID int64, slot time.Time, chars []link.Character,
@@ -69,12 +119,6 @@ func digestCard(slot time.Time, chars []link.Character, r trends.Report) []disco
 				"anything sold on the auction house. Choose others with /link."))
 		}
 	}
-	parts = append(parts,
-		discord.NewLargeSeparator(),
-		discord.NewTextDisplay("-# Trends compare the last 24 hours with the day before, the past 7 days and "+
-			"the past 30 days, each once there's enough history. Change when it arrives with /schedule, pause it "+
-			"with /mute, or change professions with /link."),
-	)
 	return []discord.LayoutComponent{discord.NewContainer(parts...).WithAccentColor(colorSuccess)}
 }
 

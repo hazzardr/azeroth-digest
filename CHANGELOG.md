@@ -23,6 +23,8 @@ Notable changes to azeroth-digest. The format follows
   characters know yet, within reach of your skill (using Forever's recipe
   skill levels from the game client, built in). Characters on other
   auction houses are named in the digest until those are followed too.
+- `/digest` replies with your digest right away, with the latest auction
+  house trends, outside your schedule (and even when muted).
 - `azeroth-digest digest send --user <id>` sends one digest at once, to see
   how it looks without waiting for a slot; `--print` prints it instead.
 - **Recipe and item data:** every hour `serve` caches what your characters'

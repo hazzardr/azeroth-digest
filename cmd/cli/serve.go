@@ -95,7 +95,8 @@ func (s *ServeCommand) Run() error {
 		App:    client,
 	}
 
-	bot, err := connectDiscord(ctx, s.DiscordToken, &discord.Deps{Linker: linker})
+	bot, err := connectDiscord(ctx, s.DiscordToken,
+		&discord.Deps{Linker: linker, Analyzer: &trends.Analyzer{DB: sqlDB, Region: string(region)}})
 	if err != nil {
 		return err
 	}

@@ -16,6 +16,7 @@ import (
 	"github.com/disgoorg/snowflake/v2"
 
 	"azeroth-digest/internal/link"
+	"azeroth-digest/internal/trends"
 )
 
 type SlashCommand struct {
@@ -27,6 +28,8 @@ type SlashCommand struct {
 // Deps are what the command handlers need. Syncing commands passes nil: it only reads their metadata.
 type Deps struct {
 	Linker *link.Linker
+	// Analyzer works out the trends for /digest.
+	Analyzer *trends.Analyzer
 }
 
 func commandList(d *Deps) []SlashCommand {
@@ -35,6 +38,7 @@ func commandList(d *Deps) []SlashCommand {
 		linkCommand(d),
 		scheduleCommand(d),
 		muteCommand(d),
+		digestCommand(d),
 	}
 }
 
