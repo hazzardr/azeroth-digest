@@ -1,14 +1,22 @@
 name: Release
 
-# Tags are cut from main, whose head is always a commit that passed CI on its
-# PR (see ci.yml). So instead of testing again: check that the tagged commit
-# has a green CI status, re-run govulncheck (the vulnerability database moves
-# even when the code doesn't), then release to Forgejo, where the hosted
-# release_binary role downloads it from.
+# Merging to main releases. When CHANGELOG.md's top version heading
+# (`## [x.y.z] - date`) has no Forgejo release yet, this tags the merged commit
+# vx.y.z and publishes it, with that changelog section as the release notes.
+# A merge with no new heading (refactors, tests, CI, lines left under
+# [Unreleased]) releases nothing.
+#
+# main only takes fast-forward merges of PRs whose CI passed (see ci.yml), so
+# the commit here is the one CI checked. So instead of testing again: check its
+# green CI status, re-run govulncheck (the vulnerability database moves even
+# when the code doesn't), then release to Forgejo, where brian/hosted's
+# release_binary role downloads it from, and start hosted's Renovate run for
+# the version bump. A manual run retries a failed release of main's head.
 on:
     push:
-        tags:
-            - "v*"
+        branches:
+            - main
+    workflow_dispatch:
 
 jobs:
     release:
@@ -17,32 +25,97 @@ jobs:
         container:
             image: localhost/brihome-go-ci:1.27
         steps:
+            - name: Checkout
+              uses: https://github.com/actions/checkout@v4
+              with:
+                  fetch-depth: 0
+
+            # Outputs release (true when the top heading isn't released yet) and
+            # version (no v), and writes that heading's section to
+            # /tmp/release-notes.md. A tag already on this commit is fine (a
+            # retry after a failed publish); one on another commit, or a version
+            # no newer than the latest tag, fails.
+            - name: Find the version to release
+              id: version
+              env:
+                  TOKEN: ${{ secrets.GITHUB_TOKEN }}
+                  API: https://code.brihome.me/api/v1/repos/${{ github.repository }}
+              run: |
+                  node -e '
+                    const fs = require("fs");
+                    const { execFileSync } = require("child_process");
+                    const git = (...args) => execFileSync("git", args, { encoding: "utf8" }).trim();
+                    const out = (k, v) => fs.appendFileSync(process.env.GITHUB_OUTPUT, `${k}=${v}\n`);
+                    const parse = (v) => v.split(".").map(Number);
+                    const newer = (a, b) => {
+                      const [x, y] = [parse(a), parse(b)];
+                      for (let i = 0; i < 3; i++) if (x[i] !== y[i]) return x[i] > y[i];
+                      return false;
+                    };
+                    (async () => {
+                      const text = fs.readFileSync("CHANGELOG.md", "utf8");
+                      const m = text.match(/^## \[(\d+\.\d+\.\d+)\][^\n]*\n([\s\S]*?)(?=^## \[|^\[[^\]]+\]: )/m);
+                      if (!m) throw new Error("No ## [x.y.z] heading in CHANGELOG.md");
+                      const [, version, notes] = m;
+                      const res = await fetch(`${process.env.API}/releases/tags/v${version}`, {
+                        headers: { Authorization: `token ${process.env.TOKEN}` },
+                      });
+                      if (res.ok) {
+                        console.log(`v${version} is already released, so this merge releases nothing.`);
+                        out("release", "false");
+                        return;
+                      }
+                      if (res.status !== 404) throw new Error(`releases API: HTTP ${res.status}`);
+                      const tags = git("tag", "--list", "v*").split("\n").filter(Boolean).map((t) => t.slice(1));
+                      if (tags.includes(version)) {
+                        if (git("rev-list", "-n", "1", `v${version}`) !== git("rev-parse", "HEAD")) {
+                          throw new Error(`v${version} is tagged on another commit. Give this change a new version heading.`);
+                        }
+                      } else {
+                        const latest = tags.filter((t) => /^\d+\.\d+\.\d+$/.test(t)).reduce((a, t) => (newer(t, a) ? t : a), "0.0.0");
+                        if (!newer(version, latest)) {
+                          throw new Error(`The top heading, ${version}, isn'"'"'t newer than v${latest}.`);
+                        }
+                      }
+                      fs.writeFileSync("/tmp/release-notes.md", notes.trim() + "\n");
+                      console.log(`Releasing v${version}:\n${notes.trim()}`);
+                      out("release", "true");
+                      out("version", version);
+                    })().catch((e) => { console.error(e.message); process.exit(1); });
+                  '
+
             # Looks only at CI's statuses: this run's own pending status is on
-            # the same commit. Fails on a commit that never went through a PR.
-            - name: Require a green CI run on the tagged commit
+            # the same commit. Waits out a run still in progress (a manual
+            # retry right after a re-run of CI), and fails on a commit that
+            # never went through a PR.
+            - name: Require a green CI run on this commit
+              if: steps.version.outputs.release == 'true'
               env:
                   TOKEN: ${{ secrets.GITHUB_TOKEN }}
                   URL: https://code.brihome.me/api/v1/repos/${{ github.repository }}/commits/${{ github.sha }}/status
               run: |
                   node -e '
                     (async () => {
-                      const res = await fetch(process.env.URL, { headers: { Authorization: `token ${process.env.TOKEN}` } });
-                      if (!res.ok) throw new Error(`status API: HTTP ${res.status}`);
-                      const ci = ((await res.json()).statuses || []).filter((s) => s.context.startsWith("CI / "));
-                      for (const s of ci) console.log(`${s.context}: ${s.status}`);
-                      if (ci.length === 0 || ci.some((s) => s.status !== "success")) {
-                        console.error("No green CI run on this commit. Tag a commit from main that passed CI on its PR.");
-                        process.exit(1);
+                      for (let wait = 0; ; wait += 15) {
+                        const res = await fetch(process.env.URL, { headers: { Authorization: `token ${process.env.TOKEN}` } });
+                        if (!res.ok) throw new Error(`status API: HTTP ${res.status}`);
+                        const ci = ((await res.json()).statuses || []).filter((s) => s.context.startsWith("CI / "));
+                        for (const s of ci) console.log(`${s.context}: ${s.status}`);
+                        const pending = ci.some((s) => s.status === "pending");
+                        if (!pending || wait >= 900) {
+                          if (ci.length === 0 || ci.some((s) => s.status !== "success")) {
+                            console.error("No green CI run on this commit. Release a commit from main that passed CI on its PR.");
+                            process.exit(1);
+                          }
+                          return;
+                        }
+                        await new Promise((r) => setTimeout(r, 15000));
                       }
                     })().catch((e) => { console.error(e.message); process.exit(1); });
                   '
 
-            - name: Checkout
-              uses: https://github.com/actions/checkout@v4
-              with:
-                  fetch-depth: 0
-
             - name: Cache Go modules and build output
+              if: steps.version.outputs.release == 'true'
               uses: https://github.com/actions/cache@v4
               with:
                   path: |
@@ -52,13 +125,56 @@ jobs:
                   restore-keys: go-1.27-
 
             - name: Run govulncheck
+              if: steps.version.outputs.release == 'true'
               run: go run golang.org/x/vuln/cmd/govulncheck@latest ./...
 
+            # Pushed before GoReleaser, which reads the version from it. Already
+            # there on a retry, and on this commit (checked above).
+            - name: Tag the release
+              if: steps.version.outputs.release == 'true'
+              env:
+                  TOKEN: ${{ secrets.goreleaser_token }}
+                  TAG: v${{ steps.version.outputs.version }}
+                  REMOTE: code.brihome.me/${{ github.repository }}.git
+              run: |
+                  git rev-parse -q --verify "refs/tags/$TAG" >/dev/null || git tag "$TAG"
+                  git push "https://release:$TOKEN@$REMOTE" "refs/tags/$TAG"
+
             - name: Run GoReleaser
+              if: steps.version.outputs.release == 'true'
               uses: https://github.com/goreleaser/goreleaser-action@v7
               with:
                   # Keep in step with ci.yml.
                   version: "v2.6.1"
-                  args: release --clean
+                  args: release --clean --release-notes=/tmp/release-notes.md
               env:
                   GITEA_TOKEN: ${{ secrets.goreleaser_token }}
+
+            # Renovate in brian/hosted opens the bump PR for azeroth_digest_version.
+            # HOSTED_RENOVATE_TOKEN needs write access to brian/hosted (Forgejo's
+            # bar for starting a workflow). Without it, or if the request fails,
+            # this only warns: the release is out, and Renovate can be run by hand.
+            - name: Start hosted's Renovate run
+              if: steps.version.outputs.release == 'true'
+              env:
+                  TOKEN: ${{ secrets.hosted_renovate_token }}
+                  URL: https://code.brihome.me/api/v1/repos/brian/hosted/actions/workflows/renovate.yml/dispatches
+              run: |
+                  node -e '
+                    (async () => {
+                      if (!process.env.TOKEN) {
+                        console.log("::warning::No HOSTED_RENOVATE_TOKEN secret: run Renovate in brian/hosted by hand for the bump PR.");
+                        return;
+                      }
+                      const res = await fetch(process.env.URL, {
+                        method: "POST",
+                        headers: { Authorization: `token ${process.env.TOKEN}`, "Content-Type": "application/json" },
+                        body: JSON.stringify({ ref: "main" }),
+                      });
+                      if (!res.ok) {
+                        console.log(`::warning::Starting hosted Renovate failed (HTTP ${res.status}): run it by hand for the bump PR.`);
+                        return;
+                      }
+                      console.log("Started Renovate in brian/hosted.");
+                    })().catch((e) => console.log(`::warning::Starting hosted Renovate failed: ${e.message}`));
+                  '

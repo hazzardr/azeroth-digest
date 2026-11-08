@@ -1,12 +1,10 @@
 name: CI
 
-# The one full check run, on the PR. release.yml checks this run's status on
-# the tagged commit instead of testing again, so tag only commits from main
-# that passed CI on their PR. (Same model as brian/racket.)
+# The one full check run, on every PR, including one stacked on another PR's
+# branch. main takes only fast-forward merges of PRs that passed, so release.yml
+# checks this run's status on the merged commit instead of testing again.
 on:
     pull_request:
-        branches:
-            - main
     workflow_dispatch:
 
 jobs:

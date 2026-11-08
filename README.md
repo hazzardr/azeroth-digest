@@ -75,10 +75,11 @@ Run `mise run sync` after changing a command so Discord picks it up.
 azeroth-digest is one static binary. Deployments install it from a release
 and run `azeroth-digest serve`. They can rely on the following.
 
-- **Releases:** each `v*` tag publishes `azeroth-digest_Linux_x86_64.tar.gz`,
-  with the `azeroth-digest` binary at the archive root, and
-  `azeroth-digest_<version>_checksums.txt` (the tag without its `v`) holding
-  its SHA-256 sum.
+- **Releases:** merging a PR that adds a version heading to `CHANGELOG.md`
+  tags the merged commit `v<version>`. Each `v*` tag publishes
+  `azeroth-digest_Linux_x86_64.tar.gz`, with the `azeroth-digest` binary at
+  the archive root, and `azeroth-digest_<version>_checksums.txt` (the tag
+  without its `v`) holding its SHA-256 sum.
 - **Configuration** is environment variables only:
 
   | Variable | In production |
