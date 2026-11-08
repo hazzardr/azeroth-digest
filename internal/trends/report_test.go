@@ -116,8 +116,8 @@ func TestReport(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !r.Followed || r.Market.AuctionHouse != 113 || !r.History || !r.Crafting || !r.Gathering {
-		t.Fatalf("report = %+v; want PvP Horde with history, crafting and gathering", r)
+	if !r.Followed || r.Market.AuctionHouse != 113 || !r.History || !r.Crafting || !r.Gathering || r.Pending {
+		t.Fatalf("report = %+v; want PvP Horde with history, crafting and gathering, nothing pending", r)
 	}
 	if !slices.Equal(r.Unfollowed, []string{"Normal Alliance"}) {
 		t.Errorf("Unfollowed = %v, want Davina's Normal Alliance", r.Unfollowed)
@@ -163,5 +163,36 @@ func TestReportWithoutHistoryOrMarket(t *testing.T) {
 	}
 	if r.Followed || !slices.Equal(r.Unfollowed, []string{"Normal Alliance"}) {
 		t.Errorf("only an Alliance character: %+v; want no market and Normal Alliance named", r)
+	}
+}
+
+func TestReportPendingRecipes(t *testing.T) {
+	sqlDB := fixture(t)
+	a := &trends.Analyzer{DB: sqlDB, Region: "us"}
+	pending := func() bool {
+		t.Helper()
+		r, err := a.Report(t.Context(), 1001, characters(), now)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return r.Pending
+	}
+	// A Skinning "recipe" not fetched yet doesn't count: gathering professions' recipes aren't listed.
+	exec(t, sqlDB, `INSERT INTO character_recipes VALUES ('us', 7, 393, 7000, 'Skinning Knife')`)
+	if pending() {
+		t.Error("Pending for an unfetched Skinning recipe")
+	}
+	// Cooking on Davina, who isn't on the followed market, doesn't count either.
+	exec(t, sqlDB, `INSERT INTO character_recipes VALUES ('us', 8, 185, 7001, 'Spiced Wolf Meat')`)
+	if pending() {
+		t.Error("Pending for a character on an unfollowed market")
+	}
+	exec(t, sqlDB, `INSERT INTO character_recipes VALUES ('us', 7, 197, 7002, 'Brown Linen Pants')`)
+	if !pending() {
+		t.Error("not Pending with a known Tailoring recipe the sync hasn't fetched")
+	}
+	exec(t, sqlDB, `INSERT INTO recipes VALUES (7002, 'Brown Linen Pants', NULL, 1, '2026-11-07 00:00:00+00:00')`)
+	if pending() {
+		t.Error("Pending once the sync stored the recipe, even with no item")
 	}
 }

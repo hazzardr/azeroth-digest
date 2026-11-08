@@ -89,11 +89,21 @@ func TestDigestCardEmptyStates(t *testing.T) {
 		{"no history yet", trends.Report{Market: trends.Markets[0], Followed: true}, "Not enough auction house history"},
 		{"nothing profitable", trends.Report{Market: trends.Markets[0], Followed: true, History: true, Crafting: true},
 			"Nothing you craft sells for more than its materials"},
+		{"recipes not fetched yet", trends.Report{Market: trends.Markets[0], Followed: true, History: true,
+			Pending: true}, "Your recipes are still being looked up from Battle.net"},
+		{"some recipes not fetched yet", trends.Report{Market: trends.Markets[0], Followed: true, History: true,
+			Crafting: true, Pending: true}, "Some of your recipes are still being looked up"},
+		{"nothing crafted or gathered", trends.Report{Market: trends.Markets[0], Followed: true, History: true},
+			"None of your chosen professions crafts or gathers"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			if text := DigestText(slot, chars, tt.report); !strings.Contains(text, tt.want) {
+			text := DigestText(slot, chars, tt.report)
+			if !strings.Contains(text, tt.want) {
 				t.Errorf("digest missing %q:\n%s", tt.want, text)
+			}
+			if tt.report.Pending && strings.Contains(text, "None of your chosen professions") {
+				t.Errorf("digest with recipes pending says nothing is crafted:\n%s", text)
 			}
 		})
 	}

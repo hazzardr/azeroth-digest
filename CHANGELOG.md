@@ -48,6 +48,13 @@ Notable changes to azeroth-digest. The format follows
   relink (to pick up a new character) and unlink (after a confirmation).
   Run `mise run sync` after upgrading to remove the old commands.
 
+### Fixed
+
+- In the hour after `/link`, before the hourly game data sync has looked up
+  your recipes, the digest said none of your professions crafts or gathers
+  anything and to choose others. It now says your recipes are still being
+  looked up, and notes when only some of them are.
+
 ## [0.1.0] - 2026-11-06
 
 The first release: a Discord bot for WoW: Forever that tracks auction house

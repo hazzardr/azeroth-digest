@@ -102,19 +102,24 @@ func digestCard(slot time.Time, chars []link.Character, r trends.Report) []disco
 		parts = append(parts, discord.NewTextDisplay("📈 Not enough auction house history yet. Trends start "+
 			"once Azeroth Digest has watched the "+r.Market.Name+" auction house for a few hours."))
 	default:
-		if r.Crafting {
-			parts = append(parts, discord.NewTextDisplay(craftsText(r.Crafts)))
+		switch {
+		case r.Crafting:
+			parts = append(parts, discord.NewTextDisplay(craftsText(r.Crafts, r.Pending)))
+		case r.Pending:
+			parts = append(parts, discord.NewTextDisplay("### 🧵 Your crafts\n⏳ Your recipes are still being "+
+				"looked up from Battle.net, which takes up to an hour. Run /digest again then, or wait for your "+
+				"next one."))
 		}
 		if len(r.Learnable) > 0 {
 			parts = append(parts, discord.NewSmallSeparator(), discord.NewTextDisplay(learnableText(r.Learnable)))
 		}
-		if r.Crafting && r.Gathering {
+		if (r.Crafting || r.Pending) && r.Gathering {
 			parts = append(parts, discord.NewSmallSeparator())
 		}
 		if r.Gathering {
 			parts = append(parts, discord.NewTextDisplay(materialsText(r.Materials)))
 		}
-		if !r.Crafting && !r.Gathering {
+		if !r.Crafting && !r.Gathering && !r.Pending {
 			parts = append(parts, discord.NewTextDisplay("None of your chosen professions crafts or gathers "+
 				"anything sold on the auction house. Choose others with /link."))
 		}
@@ -167,15 +172,20 @@ func unfollowedText(r trends.Report) string {
 		"More auction houses are on the way.", strings.Join(followed, " and "), strings.Join(r.Unfollowed, " and "))
 }
 
-func craftsText(crafts []trends.Craft) string {
+// craftsText lists the user's crafts; pending notes that some of their recipes aren't in it yet.
+func craftsText(crafts []trends.Craft, pending bool) string {
 	var b strings.Builder
 	b.WriteString("### 🧵 Your crafts\n")
 	if len(crafts) == 0 {
 		b.WriteString("Nothing you craft sells for more than its materials right now. Recipes need their item " +
-			"and materials listed through most of the day to be priced.")
-		return b.String()
+			"and materials listed through most of the day to be priced.\n")
+	} else {
+		writeCrafts(&b, crafts)
 	}
-	writeCrafts(&b, crafts)
+	if pending {
+		b.WriteString("-# Some of your recipes are still being looked up from Battle.net, so they're left out " +
+			"for up to an hour.\n")
+	}
 	return strings.TrimSuffix(b.String(), "\n")
 }
 

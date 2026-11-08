@@ -34,8 +34,12 @@ type Report struct {
 	// Crafting and Gathering say whether the user chose any crafting or gathering profession on the market, so
 	// an empty list can say why.
 	Crafting, Gathering bool
-	Crafts              []Craft
-	Materials           []Material
+	// Pending is true while some recipes the user's digest crafting professions know haven't been fetched from the
+	// static API yet (the hourly game data sync does it, so for up to an hour after /link). They're left out
+	// until then.
+	Pending   bool
+	Crafts    []Craft
+	Materials []Material
 	// Learnable are the most profitable recipes in the user's digest crafting professions that none of their
 	// characters know yet, within reach of their skill.
 	Learnable []Craft
@@ -64,6 +68,9 @@ func (a *Analyzer) Report(ctx context.Context, discordUserID int64, chars []link
 	}
 	unknown, err := a.unknownRecipes(ctx, q, discordUserID, chars, onMarket)
 	if err != nil {
+		return r, err
+	}
+	if r.Pending, err = a.pending(ctx, q, discordUserID, onMarket); err != nil {
 		return r, err
 	}
 	gathered := gatherable(chars, onMarket)
@@ -158,6 +165,23 @@ func (a *Analyzer) recipes(ctx context.Context, q *db.Queries, discordUserID int
 		rc.selected = rc.selected || row.Selected == 1
 	}
 	return withReagents(ctx, q, byID, order)
+}
+
+// pending reports whether a digest crafting profession of a character on the market knows recipes the game data
+// sync hasn't fetched yet. Gathering professions are left out: their recipes aren't what the digest lists.
+func (a *Analyzer) pending(ctx context.Context, q *db.Queries, discordUserID int64, onMarket map[int64]bool) (
+	bool, error,
+) {
+	rows, err := q.ListUnfetchedDigestRecipes(ctx, db.ListUnfetchedDigestRecipesParams{
+		DiscordUserID: discordUserID, Region: a.Region,
+	})
+	if err != nil {
+		return false, fmt.Errorf("list unfetched recipes: %w", err)
+	}
+	return slices.ContainsFunc(rows, func(r db.ListUnfetchedDigestRecipesRow) bool {
+		_, gathering := gamedata.Gathers[int(r.ProfessionID)]
+		return onMarket[r.CharacterID] && !gathering
+	}), nil
 }
 
 // unknownRecipes lists the recipes in the user's digest crafting professions that none of their characters

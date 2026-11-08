@@ -1388,6 +1388,52 @@ func (q *Queries) ListSnapshotPrices(ctx context.Context, snapshotID int64) ([]L
 	return items, nil
 }
 
+const listUnfetchedDigestRecipes = `-- name: ListUnfetchedDigestRecipes :many
+SELECT DISTINCT r.character_id, r.profession_id
+FROM digest_professions d
+JOIN character_recipes r
+    ON r.region = d.region AND r.character_id = d.character_id AND r.profession_id = d.profession_id
+WHERE d.discord_user_id = ?1
+  AND d.region = ?2
+  AND NOT EXISTS (SELECT 1 FROM recipes x WHERE x.recipe_id = r.recipe_id)
+ORDER BY r.character_id, r.profession_id
+`
+
+type ListUnfetchedDigestRecipesParams struct {
+	DiscordUserID int64
+	Region        string
+}
+
+type ListUnfetchedDigestRecipesRow struct {
+	CharacterID  int64
+	ProfessionID int64
+}
+
+// The user's characters and digest professions with known recipes the game data sync hasn't fetched yet, so the
+// digest can say they're on the way rather than that nothing is crafted.
+func (q *Queries) ListUnfetchedDigestRecipes(ctx context.Context, arg ListUnfetchedDigestRecipesParams) ([]ListUnfetchedDigestRecipesRow, error) {
+	rows, err := q.db.QueryContext(ctx, listUnfetchedDigestRecipes, arg.DiscordUserID, arg.Region)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListUnfetchedDigestRecipesRow
+	for rows.Next() {
+		var i ListUnfetchedDigestRecipesRow
+		if err := rows.Scan(&i.CharacterID, &i.ProfessionID); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listUnknownListedItems = `-- name: ListUnknownListedItems :many
 SELECT DISTINCT p.item_id
 FROM snapshots s

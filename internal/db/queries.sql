@@ -387,6 +387,18 @@ WHERE c.discord_user_id = sqlc.arg(discord_user_id)
   AND x.crafted_item_id IS NOT NULL
 ORDER BY r.recipe_id, r.character_id;
 
+-- name: ListUnfetchedDigestRecipes :many
+-- The user's characters and digest professions with known recipes the game data sync hasn't fetched yet, so the
+-- digest can say they're on the way rather than that nothing is crafted.
+SELECT DISTINCT r.character_id, r.profession_id
+FROM digest_professions d
+JOIN character_recipes r
+    ON r.region = d.region AND r.character_id = d.character_id AND r.profession_id = d.profession_id
+WHERE d.discord_user_id = sqlc.arg(discord_user_id)
+  AND d.region = sqlc.arg(region)
+  AND NOT EXISTS (SELECT 1 FROM recipes x WHERE x.recipe_id = r.recipe_id)
+ORDER BY r.character_id, r.profession_id;
+
 -- name: ListRecipeReagents :many
 SELECT recipe_id, item_id, quantity
 FROM recipe_reagents
