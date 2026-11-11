@@ -3,7 +3,9 @@ package pricing_test
 import (
 	"database/sql"
 	"errors"
+	"fmt"
 	"path/filepath"
+	"slices"
 	"testing"
 	"time"
 
@@ -182,5 +184,53 @@ func TestRollUpDailyPercentiles(t *testing.T) {
 		WHERE item_id = 2589 AND day = '2026-11-01' AND kind = 'commodities'`).Scan(&p10, &p25); err != nil ||
 		p25.Int64 != 10 || p10.Int64 != 9 {
 		t.Errorf("daily p10, p25 = %v, %v, %v; want the lower medians 9 and 10", p10, p25, err)
+	}
+}
+
+// TestRollUpPrunesEachKindByItsRetention: gear (auctions) goes after HourlyRetention, materials and
+// consumables (commodities) after CommodityRetention.
+func TestRollUpPrunesEachKindByItsRetention(t *testing.T) {
+	sqlDB, err := db.Open(t.Context(), filepath.Join(t.TempDir(), "test.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { sqlDB.Close() })
+	now := time.Date(2026, 11, 20, 12, 0, 0, 0, time.UTC)
+	s := &pricing.Scraper{
+		Client: blizzard.NewClientWithHTTP(blizzard.RegionUS, "", nil), DB: sqlDB, Now: func() time.Time { return now },
+	}
+	ago := func(days int) time.Time { return now.AddDate(0, 0, -days) }
+	cloth := commodity{2589, 10, 11, 12, 13, 5}
+	for _, kind := range []string{"auctions", "commodities"} {
+		for _, days := range []int{2, 20, 50} {
+			storeCommodities(t, sqlDB, kind, ago(days), cloth)
+		}
+	}
+	res, err := s.RollUp(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	rows, err := sqlDB.QueryContext(t.Context(), `SELECT kind, last_modified FROM snapshots ORDER BY kind, last_modified`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rows.Close()
+	var left []string
+	for rows.Next() {
+		var kind string
+		var at time.Time
+		if err := rows.Scan(&kind, &at); err != nil {
+			t.Fatal(err)
+		}
+		left = append(left, fmt.Sprintf("%s %d days ago", kind, int(now.Sub(at).Hours()/24)))
+	}
+	if err := rows.Err(); err != nil {
+		t.Fatal(err)
+	}
+	want := []string{"auctions 2 days ago", "commodities 20 days ago", "commodities 2 days ago"}
+	slices.Sort(left)
+	slices.Sort(want)
+	if res.Pruned != 3 || !slices.Equal(left, want) {
+		t.Errorf("pruned %d, left %v; want 3 pruned, leaving %v", res.Pruned, left, want)
 	}
 }

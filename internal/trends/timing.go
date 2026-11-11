@@ -493,13 +493,15 @@ type FlipReport struct {
 	Flips []Flip
 }
 
-// flipClasses are the item classes flips come from: consumables, reagents and trade goods. Others, such as
-// quest items and collectibles, trade too thinly for their swings to mean much.
-var flipClasses = map[int64]bool{0: true, 5: true, 7: true}
+// flipClasses are the item classes flips come from: consumables (0), reagents (5), projectiles (6, arrows and
+// shot), trade goods (7) and miscellaneous (15, where Classic files many crafting materials, such as Light
+// Feather and Fish Oil). Quest items, keys and gear trade too thinly for their swings to mean much; flipMinListed
+// keeps out the thin ones left in these classes.
+var flipClasses = map[int64]bool{0: true, 5: true, 6: true, 7: true, 15: true}
 
-// Flips finds the market's best flips: materials and consumables (flipClasses) whose cheap part comes before
-// their dear part with a margin after the cut, worth flipMinPrice or more, with flipMinListed or more listed when
-// cheap, and not sold by vendors. They're ranked by what flipping up to 20 units makes.
+// Flips finds the market's best flips: materials, consumables and ammunition (flipClasses) whose cheap part
+// comes before their dear part with a margin after the cut, worth flipMinPrice or more, with flipMinListed or
+// more listed when cheap, and not sold by vendors. They're ranked by what flipping up to 20 units makes.
 func (a *Analyzer) Flips(ctx context.Context, chars []link.Character, now time.Time) (FlipReport, error) {
 	var r FlipReport
 	r.Market, r.Followed = MarketOf(chars)

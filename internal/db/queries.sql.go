@@ -133,27 +133,34 @@ WHERE id IN (
     SELECT s.id
     FROM snapshots s
     WHERE s.region = ?1
-      AND s.last_modified < ?2
+      AND s.kind = ?2
+      AND s.last_modified < ?3
       AND EXISTS (
           SELECT 1 FROM price_rollups r
           WHERE r.region = s.region AND r.day = substr(s.last_modified, 1, 10)
       )
     ORDER BY s.last_modified
-    LIMIT ?3
+    LIMIT ?4
 )
 `
 
 type DeleteSnapshotsBeforeParams struct {
 	Region string
+	Kind   string
 	Before time.Time
 	Batch  int64
 }
 
-// Prunes up to batch hourly snapshots (cascading to their item prices) published before the given time, and only
-// on days already summarized into item_prices_daily. Called in a loop: small batches keep each write short, so
-// the bot isn't locked out of the database while millions of rows go.
+// Prunes up to batch hourly snapshots of one kind (cascading to their item prices) published before the given
+// time, and only on days already summarized into item_prices_daily. Called in a loop: small batches keep each
+// write short, so the bot isn't locked out of the database while millions of rows go.
 func (q *Queries) DeleteSnapshotsBefore(ctx context.Context, arg DeleteSnapshotsBeforeParams) (int64, error) {
-	result, err := q.db.ExecContext(ctx, deleteSnapshotsBefore, arg.Region, arg.Before, arg.Batch)
+	result, err := q.db.ExecContext(ctx, deleteSnapshotsBefore,
+		arg.Region,
+		arg.Kind,
+		arg.Before,
+		arg.Batch,
+	)
 	if err != nil {
 		return 0, err
 	}

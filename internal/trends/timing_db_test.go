@@ -2,6 +2,7 @@ package trends_test
 
 import (
 	"fmt"
+	"slices"
 	"testing"
 	"time"
 
@@ -17,13 +18,17 @@ func partsFixture(t *testing.T) *trends.Analyzer {
 		`INSERT INTO items (item_id, name, quality, item_class_id, item_subclass_id, purchase_price, sell_price,
 			binding, fetched_at) VALUES
 			(2728, 'Green Hills of Stranglethorn - Page 4', 'COMMON', 12, 0, 0, 0, '', '2026-11-07 00:00:00+00:00'),
-			(2320, 'Coarse Thread', 'COMMON', 7, 5, 10, 2, '', '2026-11-07 00:00:00+00:00')`)
+			(2320, 'Coarse Thread', 'COMMON', 7, 5, 10, 2, '', '2026-11-07 00:00:00+00:00'),
+			(17056, 'Light Feather', 'COMMON', 15, 0, 10, 2, '', '2026-11-07 00:00:00+00:00'),
+			(2512, 'Rough Arrow', 'COMMON', 6, 2, 10, 2, '', '2026-11-07 00:00:00+00:00')`)
 	parts := map[int64][4]int64{
-		2589: {100, 125, 100, 60}, // Linen Cloth, which the bolt recipe uses: cheap evenings
-		2996: {100, 130, 100, 95}, // Bolt of Linen Cloth, which Tailoring makes: dear mornings
-		2728: {100, 125, 100, 60}, // a quest item: no flip
-		2320: {100, 125, 100, 60}, // sold by vendors: no flip
-		777:  {100, 125, 100, 60}, // unknown to the static API: no flip
+		2589:  {100, 125, 100, 60}, // Linen Cloth, which the bolt recipe uses: cheap evenings
+		2996:  {100, 130, 100, 95}, // Bolt of Linen Cloth, which Tailoring makes: dear mornings
+		2728:  {100, 125, 100, 60}, // a quest item: no flip
+		17056: {100, 125, 100, 60}, // a crafting material Classic files under Miscellaneous: a flip
+		2512:  {100, 125, 100, 60}, // ammunition: a flip
+		2320:  {100, 125, 100, 60}, // sold by vendors: no flip
+		777:   {100, 125, 100, 60}, // unknown to the static API: no flip
 	}
 	for item, prices := range parts {
 		for d := 1; d <= 10; d++ {
@@ -61,8 +66,14 @@ func TestFlipsFromTheDatabase(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(fr.Flips) != 1 || fr.Flips[0].ItemID != 2589 || fr.Days != 10 || fr.Market.AuctionHouse != 113 {
-		t.Errorf("Flips = %+v, want only Linen Cloth", fr)
+	// Equally good flips go by item ID: the arrows, the cloth, the feather. Not the quest item, the vendor's
+	// thread or the unknown item.
+	var got []int64
+	for _, f := range fr.Flips {
+		got = append(got, f.ItemID)
+	}
+	if !slices.Equal(got, []int64{2512, 2589, 17056}) || fr.Days != 10 || fr.Market.AuctionHouse != 113 {
+		t.Errorf("Flips = %v (%+v), want Rough Arrow, Linen Cloth and Light Feather", got, fr)
 	}
 }
 

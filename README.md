@@ -53,9 +53,10 @@ Commands, all in the bot's DM:
   time) at least 10% off that day's usual price on most of the last 28 days.
   `/timing item:<name>` (with autocomplete) shows one item's whole day, and
   its week once there are 3 of each weekday. Patterns need 5 days of history.
-- `/flips` lists materials and consumables that are usually cheap in one part
-  of the day and dear enough in another to clear the 5% auction house cut by
-  10% or more, with enough listed to buy. It flags early data under 21 days.
+- `/flips` lists materials, consumables and ammunition that are usually
+  cheap in one part of the day and dear enough in another to clear the 5%
+  auction house cut by 10% or more, with enough listed to buy. It flags early
+  data under 21 days.
 
 The digest follows the auction house your characters trade on. Only PvP
 Horde for now; `trends.Markets` maps a ruleset and faction to an auction
@@ -162,12 +163,13 @@ and run `azeroth-digest serve`. They can rely on the following.
   them with `mise run gamedata:skills` after a Forever patch.
 - **Price history:** after each scrape, `serve` also summarizes every
   finished UTC day into a daily table, and every finished New York day's
-  commodity prices (materials and consumables) by part of the day (night,
-  morning, afternoon, evening) into another, both kept for good. Then it
-  deletes hourly snapshots older than 14 days. Hourly rows for every auction
-  house come to about 36 MB a day, so expect roughly 500 MB of them, plus
-  daily and part-of-day tables growing by a few MB a day together (the
-  part-of-day one is about 2 MB a day).
+  commodity prices (stackable materials, consumables and ammunition) by part
+  of the day (night, morning, afternoon, evening) into another, both kept for
+  good. Then it deletes hourly snapshots: gear and other single items after
+  14 days, commodities after 42. Hourly rows for every auction house come to
+  about 55 MB a day for gear and 7 MB for commodities (index included), so
+  expect roughly 1.1 GB of them, plus the daily and part-of-day tables
+  growing by about 8 MB a day together. The nightly backup doubles all of it.
   `azeroth-digest pricing rollup` runs this step on its own.
 - **Digests:** `serve` checks every minute for digest DMs due at 9 AM or
   6 PM New York time, and sends one up to an hour late after a restart. Each

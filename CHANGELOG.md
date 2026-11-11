@@ -16,9 +16,9 @@ Notable changes to azeroth-digest. The format follows
   week once there are three of each weekday. Run `mise run sync` (or
   `azeroth-digest bot sync`) after deploying so Discord shows the new
   commands.
-- `/flips` lists materials and consumables that are usually cheap at one
-  time of day and dear enough at another to clear the auction house cut,
-  flagged as early data until there are three weeks of history.
+- `/flips` lists materials, consumables and ammunition that are usually
+  cheap at one time of day and dear enough at another to clear the auction
+  house cut, flagged as early data until there are three weeks of history.
 - The digest can end with one ⏰ line when one of your items is usually much
   cheaper or dearer later that day.
 - The hourly scrape also records each item's 10th and 25th percentile
@@ -27,6 +27,12 @@ Notable changes to azeroth-digest. The format follows
   day for good. On its first start, this release summarizes the hourly
   history already stored (up to two weeks), so patterns can show within days.
   The database grows by about 2 MB more a day.
+
+### Changed
+
+- Hourly prices of materials and consumables are kept for six weeks instead
+  of two (gear stays at two), so the database holds about 200 MB more, plus
+  the same again in the nightly backup.
 
 ## [0.4.0] - 2026-11-11
 

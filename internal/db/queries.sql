@@ -359,14 +359,15 @@ VALUES (?, ?, ?)
 ON CONFLICT (region, day) DO UPDATE SET rolled_up_at = excluded.rolled_up_at;
 
 -- name: DeleteSnapshotsBefore :execrows
--- Prunes up to batch hourly snapshots (cascading to their item prices) published before the given time, and only
--- on days already summarized into item_prices_daily. Called in a loop: small batches keep each write short, so
--- the bot isn't locked out of the database while millions of rows go.
+-- Prunes up to batch hourly snapshots of one kind (cascading to their item prices) published before the given
+-- time, and only on days already summarized into item_prices_daily. Called in a loop: small batches keep each
+-- write short, so the bot isn't locked out of the database while millions of rows go.
 DELETE FROM snapshots
 WHERE id IN (
     SELECT s.id
     FROM snapshots s
     WHERE s.region = sqlc.arg(region)
+      AND s.kind = sqlc.arg(kind)
       AND s.last_modified < sqlc.arg(before)
       AND EXISTS (
           SELECT 1 FROM price_rollups r

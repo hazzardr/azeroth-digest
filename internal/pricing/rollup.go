@@ -13,10 +13,14 @@ import (
 )
 
 const (
-	// HourlyRetention is how long hourly snapshots are kept. Older ones are pruned once their day is summarized
-	// in item_prices_daily, which is kept for good. Two weeks of hourly rows is about 500 MB for every auction
-	// house in a region.
-	HourlyRetention = 14 * 24 * time.Hour
+	// HourlyRetention is how long hourly snapshots of gear and other non-stackables (auctions) are kept, and
+	// CommodityRetention those of materials and consumables (commodities). Older ones are pruned once their day
+	// is summarized in item_prices_daily and item_prices_parts, which are kept for good. Auctions are about 55 MB
+	// a day for every auction house in a region and only the last two days are read hourly; commodities are about
+	// 7 MB a day, and six weeks of them (six of each weekday) leave room to look at the time of day more finely
+	// than item_prices_parts does.
+	HourlyRetention    = 14 * 24 * time.Hour
+	CommodityRetention = 42 * 24 * time.Hour
 	// pruneBatch is how many snapshots one prune statement deletes: about an hour's worth.
 	pruneBatch = 30
 	dayLayout  = time.DateOnly
@@ -31,8 +35,9 @@ type RollupResult struct {
 
 // RollUp summarizes every finished UTC day that hasn't been summarized yet into item_prices_daily, and every
 // finished New York day into item_prices_parts (commodities by part of day), then prunes hourly snapshots older
-// than HourlyRetention. It's cheap when there's nothing to do, so it can run after every
-// scrape; a day is only summarized once it's over, since the scrape can't fetch past publications.
+// than their kind's retention (HourlyRetention, CommodityRetention). It's cheap when there's nothing to do, so it
+// can run after every scrape; a day is only summarized once it's over, since the scrape can't fetch past
+// publications.
 func (s *Scraper) RollUp(ctx context.Context) (RollupResult, error) {
 	var res RollupResult
 	region := string(s.Client.Region())
@@ -58,16 +63,21 @@ func (s *Scraper) RollUp(ctx context.Context) (RollupResult, error) {
 		return res, err
 	}
 
-	for {
-		n, err := db.New(s.DB).DeleteSnapshotsBefore(ctx, db.DeleteSnapshotsBeforeParams{
-			Region: region, Before: now.Add(-HourlyRetention), Batch: pruneBatch,
-		})
-		if err != nil {
-			return res, fmt.Errorf("prune hourly snapshots: %w", err)
-		}
-		res.Pruned += n
-		if n < pruneBatch {
-			break
+	for _, k := range []struct {
+		kind string
+		keep time.Duration
+	}{{"auctions", HourlyRetention}, {"commodities", CommodityRetention}} {
+		for {
+			n, err := db.New(s.DB).DeleteSnapshotsBefore(ctx, db.DeleteSnapshotsBeforeParams{
+				Region: region, Kind: k.kind, Before: now.Add(-k.keep), Batch: pruneBatch,
+			})
+			if err != nil {
+				return res, fmt.Errorf("prune hourly %s snapshots: %w", k.kind, err)
+			}
+			res.Pruned += n
+			if n < pruneBatch {
+				break
+			}
 		}
 	}
 	return res, nil
