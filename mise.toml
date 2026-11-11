@@ -7,6 +7,8 @@ sqlc = "1.31.1"
 "go:github.com/pressly/goose/v3/cmd/goose" = "3.29.0"
 # Keep in step with the GoReleaser version in .forgejo/workflows/ci.yml and release.yml.
 goreleaser = "2.6.1"
+# For exploring a copy of the production database (db:prod:pull, db:duck); the app doesn't use it.
+duckdb = "2.0.0"
 
 [env]
 # Local settings (Discord and Battle.net credentials); see .env.example.
@@ -74,6 +76,40 @@ if [ -n "${usage_sql:-}" ]; then
   printf '%s\n' "$usage_sql" | ${AZDG_SSH:-ssh azdg} "$remote -header -column $db"
 else
   exec ${AZDG_SSH:-ssh -t azdg} "$remote $db"
+fi
+'''
+
+[tasks."db:prod:pull"]
+description = "Copy the production database to data/prod.db (a consistent backup over ssh azdg), to explore with db:duck"
+# One ssh connection: sqlite3 backs the live database up to a temporary file
+# on the VM (safe while it's written to), which streams back gzipped and is
+# deleted. data/ is gitignored. The copy holds users' Discord IDs and
+# characters, so keep it on this machine.
+run = '''
+set -eu
+mkdir -p data
+${AZDG_SSH:-ssh azdg} 'set -e; f=$(mktemp); trap "rm -f $f" EXIT
+  sqlite3 -readonly -cmd ".timeout 5000" /var/lib/azeroth-digest/azdg.db ".backup $f"
+  gzip -1 -c "$f"' | gunzip > data/prod.db.part
+mv data/prod.db.part data/prod.db
+ls -lh data/prod.db
+'''
+
+[tasks."db:duck"]
+description = "Explore data/prod.db (from db:prod:pull) in DuckDB: mise run db:duck [-- SQL]"
+usage = 'arg "[sql]" help="A statement to run and print, instead of opening the DuckDB shell"'
+# DuckDB reads the SQLite file through its sqlite extension (fetched on first
+# use), read-only, as schema azdg, so median(), quantile_cont(), arg_min() and
+# AT TIME ZONE 'America/New_York' all work on the price tables. SQL goes in on
+# stdin, like db:prod. AZDG_DUCK_DB picks another file (default data/prod.db).
+run = '''
+db=${AZDG_DUCK_DB:-data/prod.db}
+[ -f "$db" ] || { echo "No $db: run mise run db:prod:pull first." >&2; exit 1; }
+attach="ATTACH '$db' AS azdg (TYPE sqlite, READ_ONLY); USE azdg;"
+if [ -n "${usage_sql:-}" ]; then
+  printf '%s\n' "$usage_sql" | duckdb -cmd "$attach"
+else
+  exec duckdb -cmd "$attach"
 fi
 '''
 
