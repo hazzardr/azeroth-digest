@@ -6,7 +6,7 @@ Notable changes to azeroth-digest. The format follows
 
 ## [Unreleased]
 
-## [0.3.0] - 2026-11-08
+## [0.3.0] - 2026-11-11
 
 ### Added
 
@@ -19,6 +19,12 @@ Notable changes to azeroth-digest. The format follows
 
 - Trends in the digest show 📈 when a price, profit or supply went up and 📉
   when it went down, instead of ▲ and ▼.
+
+### Fixed
+
+- Built with Go 1.27.4, which fixes a crash in Go's HTTP/1 server
+  ([GO-2026-6859](https://pkg.go.dev/vuln/GO-2026-6859)) that could take
+  down the bot's web server.
 
 ## [0.2.1] - 2026-11-08
 

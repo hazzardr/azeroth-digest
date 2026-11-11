@@ -128,6 +128,12 @@ jobs:
 
             - name: Run govulncheck
               if: steps.version.outputs.release == 'true'
+              # Job containers are capped at 2g with no swap (brian/hosted, the
+              # forgejo role's runner config). govulncheck's call graph over
+              # modernc's sqlite peaks around 2.2g by default; a soft heap limit
+              # holds it near 1.5g, at the cost of a few seconds of extra GC.
+              env:
+                  GOMEMLIMIT: 1200MiB
               run: go run golang.org/x/vuln/cmd/govulncheck@latest ./...
 
             # Pushed before GoReleaser, which reads the version from it. Already
