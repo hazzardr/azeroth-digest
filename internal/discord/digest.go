@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf16"
 
 	"github.com/disgoorg/disgo/discord"
 	"github.com/disgoorg/disgo/handler"
@@ -90,9 +91,52 @@ func reportItems(r trends.Report) []int64 {
 	return ids
 }
 
+// maxCardText is Discord's limit on the text in one message's text displays, counted conservatively in UTF-16
+// code units.
+const maxCardText = 4000
+
+// wowheadItem is an item's page on Wowhead's Forever database, without the item ID.
+const wowheadItem = "https://www.wowhead.com/forever/item="
+
+// itemStyle is how a digest shows an item's name: after its emoji (icons, by item ID) and as a link to it on
+// Wowhead. left names what's left out to fit Discord's limit, for a note under the header.
+type itemStyle struct {
+	icons map[int64]string
+	links bool
+	left  string
+}
+
+func (s itemStyle) name(itemID int64, name string) string {
+	if s.links && itemID > 0 {
+		// The angle brackets stop Discord previewing every link.
+		name = fmt.Sprintf("[%s](<%s%d>)", name, wowheadItem, itemID)
+	}
+	if m := s.icons[itemID]; m != "" {
+		name = m + " " + name
+	}
+	return name
+}
+
 // digestCard is the digest message, or nil if no character has a chosen profession. icons are the items' emoji,
-// by item ID; an item without one is listed without an icon.
+// by item ID; an item without one is listed without an icon. Items link to Wowhead, unless that would take the
+// message past Discord's text limit: then it goes without the links, and if need be the icons, and says so.
 func digestCard(slot time.Time, chars []link.Character, r trends.Report, icons map[int64]string,
+) []discord.LayoutComponent {
+	styles := []itemStyle{{icons: icons, links: true}, {icons: icons, left: "item links"}}
+	if len(icons) > 0 {
+		styles = append(styles, itemStyle{left: "item links and icons"})
+	}
+	var card []discord.LayoutComponent
+	for _, style := range styles {
+		card = buildCard(slot, chars, r, style)
+		if card == nil || cardTextLen(card) <= maxCardText {
+			break
+		}
+	}
+	return card
+}
+
+func buildCard(slot time.Time, chars []link.Character, r trends.Report, style itemStyle,
 ) []discord.LayoutComponent {
 	following := followingLine(chars)
 	if following == "" {
@@ -107,8 +151,12 @@ func digestCard(slot time.Time, chars []link.Character, r trends.Report, icons m
 	if r.Followed {
 		header += " · " + r.Market.Name + " auction house"
 	}
+	header += "\n" + following
+	if style.left != "" {
+		header += "\n-# ⚠️ This digest is too long for Discord with " + style.left + ", so they're left out this time."
+	}
 	parts := []discord.ContainerSubComponent{
-		discord.NewTextDisplay(header + "\n" + following),
+		discord.NewTextDisplay(header),
 		discord.NewLargeSeparator(),
 	}
 	switch {
@@ -120,20 +168,20 @@ func digestCard(slot time.Time, chars []link.Character, r trends.Report, icons m
 	default:
 		switch {
 		case r.Crafting:
-			parts = append(parts, discord.NewTextDisplay(craftsText(r.Crafts, r.Pending, icons)))
+			parts = append(parts, discord.NewTextDisplay(craftsText(r.Crafts, r.Pending, style)))
 		case r.Pending:
 			parts = append(parts, discord.NewTextDisplay("### 🧵 Your crafts\n⏳ Your recipes are still being "+
 				"looked up from Battle.net, which takes up to an hour. Run /digest again then, or wait for your "+
 				"next one."))
 		}
 		if len(r.Learnable) > 0 {
-			parts = append(parts, discord.NewSmallSeparator(), discord.NewTextDisplay(learnableText(r.Learnable, icons)))
+			parts = append(parts, discord.NewSmallSeparator(), discord.NewTextDisplay(learnableText(r.Learnable, style)))
 		}
 		if (r.Crafting || r.Pending) && r.Gathering {
 			parts = append(parts, discord.NewSmallSeparator())
 		}
 		if r.Gathering {
-			parts = append(parts, discord.NewTextDisplay(materialsText(r.Materials, icons)))
+			parts = append(parts, discord.NewTextDisplay(materialsText(r.Materials, style)))
 		}
 		if !r.Crafting && !r.Gathering && !r.Pending {
 			parts = append(parts, discord.NewTextDisplay("None of your chosen professions crafts or gathers "+
@@ -145,8 +193,13 @@ func digestCard(slot time.Time, chars []link.Character, r trends.Report, icons m
 
 // DigestText is the digest's text as it would be sent, for previewing; "" if nothing would be sent.
 func DigestText(slot time.Time, chars []link.Character, r trends.Report) string {
+	return strings.Join(cardTexts(digestCard(slot, chars, r, nil)), "\n\n")
+}
+
+// cardTexts is the content of each text display in a card.
+func cardTexts(card []discord.LayoutComponent) []string {
 	var texts []string
-	for _, layout := range digestCard(slot, chars, r, nil) {
+	for _, layout := range card {
 		container, ok := layout.(discord.ContainerComponent)
 		if !ok {
 			continue
@@ -157,7 +210,17 @@ func DigestText(slot time.Time, chars []link.Character, r trends.Report) string 
 			}
 		}
 	}
-	return strings.Join(texts, "\n\n")
+	return texts
+}
+
+func cardTextLen(card []discord.LayoutComponent) int {
+	n := 0
+	for _, t := range cardTexts(card) {
+		for _, r := range t {
+			n += utf16.RuneLen(r)
+		}
+	}
+	return n
 }
 
 // followingLine names the characters and professions in the digest, one line each, at most maxChoosable.
@@ -189,14 +252,14 @@ func unfollowedText(r trends.Report) string {
 }
 
 // craftsText lists the user's crafts; pending notes that some of their recipes aren't in it yet.
-func craftsText(crafts []trends.Craft, pending bool, icons map[int64]string) string {
+func craftsText(crafts []trends.Craft, pending bool, style itemStyle) string {
 	var b strings.Builder
 	b.WriteString("### 🧵 Your crafts\n")
 	if len(crafts) == 0 {
 		b.WriteString("Nothing you craft sells for more than its materials right now. Recipes need their item " +
 			"and materials listed through most of the day to be priced.\n")
 	} else {
-		writeCrafts(&b, crafts, icons)
+		writeCrafts(&b, crafts, style)
 	}
 	if pending {
 		b.WriteString("-# Some of your recipes are still being looked up from Battle.net, so they're left out " +
@@ -205,22 +268,22 @@ func craftsText(crafts []trends.Craft, pending bool, icons map[int64]string) str
 	return strings.TrimSuffix(b.String(), "\n")
 }
 
-func learnableText(crafts []trends.Craft, icons map[int64]string) string {
+func learnableText(crafts []trends.Craft, style itemStyle) string {
 	var b strings.Builder
 	b.WriteString("### 📜 Recipes worth learning\n-# Recipes none of your characters know yet, within reach of " +
 		"your skill, from a trainer or a pattern.\n")
-	writeCrafts(&b, crafts, icons)
+	writeCrafts(&b, crafts, style)
 	return strings.TrimSuffix(b.String(), "\n")
 }
 
 // writeCrafts lists crafts with their profit, its trend, and what goes into it.
-func writeCrafts(b *strings.Builder, crafts []trends.Craft, icons map[int64]string) {
+func writeCrafts(b *strings.Builder, crafts []trends.Craft, style itemStyle) {
 	for i, c := range crafts {
 		each := "each"
 		if c.Makes != 1 {
 			each = fmt.Sprintf("per craft (makes %s)", strings.TrimSuffix(fmt.Sprintf("%.1f", c.Makes), ".0"))
 		}
-		fmt.Fprintf(b, "**%d. %s%s** · %s\nProfit **%s** %s", i+1, iconPrefix(icons, c.ItemID), c.Item, c.Profession,
+		fmt.Fprintf(b, "**%d. %s** · %s\nProfit **%s** %s", i+1, style.name(c.ItemID, c.Item), c.Profession,
 			trends.Money(c.Profit[trends.Now]), each)
 		for _, w := range trends.Compared {
 			if d, ok := c.ProfitChange(w); ok {
@@ -236,7 +299,7 @@ func writeCrafts(b *strings.Builder, crafts []trends.Craft, icons map[int64]stri
 	}
 }
 
-func materialsText(materials []trends.Material, icons map[int64]string) string {
+func materialsText(materials []trends.Material, style itemStyle) string {
 	var b strings.Builder
 	b.WriteString("### ⛏️ Worth farming\n")
 	if len(materials) == 0 {
@@ -245,7 +308,7 @@ func materialsText(materials []trends.Material, icons map[int64]string) string {
 	}
 	for i, m := range materials {
 		s := m.Series
-		fmt.Fprintf(&b, "**%d. %s%s** · %s\n**%s** each", i+1, iconPrefix(icons, m.ItemID), m.Item, m.Profession,
+		fmt.Fprintf(&b, "**%d. %s** · %s\n**%s** each", i+1, style.name(m.ItemID, m.Item), m.Profession,
 			trends.Money(s[trends.Now].Price))
 		for _, w := range trends.Compared {
 			if d, ok := s.PriceChange(w); ok {
@@ -263,14 +326,6 @@ func materialsText(materials []trends.Material, icons map[int64]string) string {
 		b.WriteString("\n")
 	}
 	return strings.TrimSuffix(b.String(), "\n")
-}
-
-// iconPrefix is an item's emoji and a space, or "" if it has none.
-func iconPrefix(icons map[int64]string, itemID int64) string {
-	if m := icons[itemID]; m != "" {
-		return m + " "
-	}
-	return ""
 }
 
 // percentChange is a fractional change as a chart emoji and a whole percentage: "📈 12%", "📉 3%", "→ 0%".

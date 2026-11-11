@@ -6,6 +6,12 @@ Notable changes to azeroth-digest. The format follows
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-11-11
+
+### Added
+
+- Item names in the digest link to the item on Wowhead's Forever database.
+
 ## [0.3.0] - 2026-11-11
 
 ### Added
@@ -127,7 +133,8 @@ prices and links each user's characters and professions.
 - **Releases** publish `azeroth-digest_Linux_x86_64.tar.gz` and a checksums
   file to Forgejo.
 
-[Unreleased]: https://code.brihome.me/brian/azeroth-digest/compare/v0.3.0...HEAD
+[Unreleased]: https://code.brihome.me/brian/azeroth-digest/compare/v0.4.0...HEAD
+[0.4.0]: https://code.brihome.me/brian/azeroth-digest/compare/v0.3.0...v0.4.0
 [0.3.0]: https://code.brihome.me/brian/azeroth-digest/compare/v0.2.1...v0.3.0
 [0.2.1]: https://code.brihome.me/brian/azeroth-digest/compare/v0.2.0...v0.2.1
 [0.2.0]: https://code.brihome.me/brian/azeroth-digest/compare/v0.1.0...v0.2.0

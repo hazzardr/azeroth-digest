@@ -77,12 +77,63 @@ func TestDigestCard(t *testing.T) {
 	}
 
 	evening := DigestText(slot.Add(9*time.Hour), chars[:1], fullReport())
-	if !strings.Contains(evening, "Friday evening") || !strings.Contains(evening, "**1. Heavy Woolen Gloves") {
-		t.Errorf("6 PM digest should say evening, and list items without icons when there are none:\n%s", evening)
+	if !strings.Contains(evening, "Friday evening") ||
+		!strings.Contains(evening, "**1. [Heavy Woolen Gloves of the Longest Name](<"+wowheadItem+"100000>)**") {
+		t.Errorf("6 PM digest should say evening, and link items without icons when there are none:\n%s", evening)
 	}
 	bare := []link.Character{{Name: "Bare", Professions: []link.Profession{{Name: "Mining"}}}}
 	if digestCard(slot, bare, fullReport(), nil) != nil {
 		t.Error("no chosen professions should mean no digest")
+	}
+}
+
+// TestDigestCardFitsDiscordsLimit: items link to Wowhead, and drop the links, then the icons, rather than go past
+// Discord's text limit.
+func TestDigestCardFitsDiscordsLimit(t *testing.T) {
+	slot := time.Date(2026, 11, 6, 9, 0, 0, 0, digest.Location)
+	icons := func(r trends.Report, mention string) map[int64]string {
+		m := map[int64]string{}
+		for _, id := range reportItems(r) {
+			m[id] = fmt.Sprintf(mention, id)
+		}
+		return m
+	}
+	short := trends.Report{Market: trends.Markets[0], Followed: true, History: true, Crafting: true,
+		Crafts: fullReport().Crafts[:1]}
+	short.Crafts[0].Item = "Linen Bag"
+	huge := "<:item_%d:1234567890123456789>" + strings.Repeat("x", 200) // no real emoji is this long
+	tests := []struct {
+		name        string
+		chars       int
+		report      trends.Report
+		mention     string
+		want, avoid string
+	}{
+		{"short digest: icon and link", 1, short, "<:item_%d:1>",
+			"**1. <:item_100000:1> [Linen Bag](<https://www.wowhead.com/forever/item=100000>)**", "⚠️"},
+		{"longest digest with icons: icons only", 8, fullReport(), "<:item_%d:1234567890123456789>",
+			"**1. <:item_100000:1234567890123456789> Heavy Woolen Gloves of the Longest Name**", "wowhead.com"},
+		{"too long even then: neither", 8, fullReport(), huge,
+			"**1. Heavy Woolen Gloves of the Longest Name**", "<:item_"},
+	}
+	notes := []string{"", "with item links, so they're left out", "with item links and icons, so they're left out"}
+	for i, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			card := digestCard(slot, testCharacters(tt.chars, 7), tt.report, icons(tt.report, tt.mention))
+			text := strings.Join(cardTexts(card), "")
+			if n := cardTextLen(card); n > maxCardText {
+				t.Errorf("%d characters, over Discord's %d", n, maxCardText)
+			}
+			if !strings.Contains(text, tt.want) || (tt.avoid != "" && strings.Contains(text, tt.avoid)) {
+				t.Errorf("want %q and no %q in:\n%s", tt.want, tt.avoid, text)
+			}
+			// The note is under the header, before the first list.
+			note := strings.Index(text, "⚠️ This digest is too long for Discord")
+			if (notes[i] == "") != (note < 0) || !strings.Contains(text, notes[i]) ||
+				note > strings.Index(text, "###") {
+				t.Errorf("want the note %q under the header:\n%s", notes[i], text)
+			}
+		})
 	}
 }
 

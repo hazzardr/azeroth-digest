@@ -68,6 +68,10 @@ the last 24 hours with the day before, the past 7 days and the past 30 days
   (Skinning, Mining, Herbalism), up to a little above your skill, ranked by
   price and weighted toward rising prices and falling supply.
 
+Each item in the lists links to its page on Wowhead's Forever database. A
+digest that would go past Discord's 4,000-character limit drops the links,
+then the item icons, with a ⚠️ note under the header saying so.
+
 To see one without waiting for 9 AM or 6 PM, `azeroth-digest digest send
 --user <discord user ID>` sends one at once (REST only, so it doesn't
 compete with a running `serve`, and it doesn't count as a delivery). Add
