@@ -114,6 +114,7 @@ and run `azeroth-digest serve`. They can rely on the following.
   | `AZDG_HOST` | Default `127.0.0.1`; keep it behind a reverse proxy or tunnel |
   | `PORT` | Default `8080` |
   | `AZDG_REGION` | Default `us` |
+  | `AZDG_METRICS_ADDR` | Optional `host:port` for Prometheus `/metrics`, e.g. `127.0.0.1:8081`; empty (the default) serves none |
 
 - **Serving:** plain HTTP on `AZDG_HOST:PORT`; TLS ends in front of it.
   `GET /` is a public landing page with an **Add to Discord** button (the
@@ -187,6 +188,24 @@ and run `azeroth-digest serve`. They can rely on the following.
   WAL, so read-only opens work while the server is stopped.
 - **Migrations** run on startup and only go forward. Roll back by restoring a
   backup taken before the upgrade, not by installing the old binary alone.
+- **Metrics:** with `AZDG_METRICS_ADDR` set, `GET /metrics` on that
+  address serves the Prometheus text format. It's a listener of its own, so
+  keep it off whatever exposes `PORT`: the counts say how many people use the
+  bot. Nothing is labelled per user (who ran what is in the log).
+
+  | Metric | Type | What |
+  |---|---|---|
+  | `azdg_linked_users` | gauge | Discord users with a linked Battle.net account |
+  | `azdg_linked_characters` | gauge | Characters on those accounts |
+  | `azdg_digest_users{state}` | gauge | Users with a profession in their digest: `active`, `muted`, or `unscheduled` (no schedule saved) |
+  | `azdg_auction_last_snapshot_timestamp_seconds` | gauge | When the newest stored auction house publication was fetched |
+  | `azdg_database_stats_up` | gauge | 0 when the gauges above couldn't be read at this scrape |
+  | `azdg_discord_interactions_total{kind,command,result}` | counter | `kind` is `command`, `autocomplete`, `component` or `modal`; `command` is empty for the last two; `result` is `ok` or `error` |
+  | `azdg_battlenet_links_total{result}` | counter | Link callbacks: `linked`, `cancelled`, `expired`, `no_characters`, `incomplete`, `failed` |
+  | `azdg_digests_total{result}` | counter | Digest sends: `sent`, `retrying`, `failed` (gave up), `maybe_sent` |
+
+  The database gauges are read at each scrape. Counters start at 0 on every
+  start. Go runtime and process metrics are included too.
 - **Logs** go to stderr: one line per HTTP request (method, path and status,
   never the query) and per Discord command (command and user), plus app
   events.

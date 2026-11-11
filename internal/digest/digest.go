@@ -14,6 +14,7 @@ import (
 
 	"azeroth-digest/internal/db"
 	"azeroth-digest/internal/link"
+	"azeroth-digest/internal/metrics"
 )
 
 // Location is where the slots' wall-clock times hold, through daylight saving.
@@ -270,6 +271,7 @@ func (s *Sender) sendSlot(ctx context.Context, slot Slot, at, now time.Time) (in
 		switch {
 		case errors.Is(err, ErrMaybeSent):
 			delete(s.retries, key)
+			metrics.Digests.WithLabelValues(metrics.DigestMaybeSent).Inc()
 			slog.WarnContext(ctx, "send digest, may have been sent, so not trying again",
 				slog.Int64("discord_user", userID), slog.Any("err", err))
 			if ctx.Err() != nil {
@@ -285,6 +287,7 @@ func (s *Sender) sendSlot(ctx context.Context, slot Slot, at, now time.Time) (in
 			delete(s.retries, key)
 			if ok {
 				sent++
+				metrics.Digests.WithLabelValues(metrics.DigestSent).Inc()
 			}
 		}
 	}
@@ -304,12 +307,14 @@ func (s *Sender) failed(ctx context.Context, key retryKey, now time.Time, err er
 			}
 			s.retries[key] = r
 			s.release(ctx, key.userID, key.slot)
+			metrics.Digests.WithLabelValues(metrics.DigestRetrying).Inc()
 			slog.WarnContext(ctx, "send digest, will try again", slog.Int64("discord_user", key.userID),
 				slog.Int("failures", r.failures), slog.Time("next", r.next), slog.Any("err", err))
 			return err
 		}
 	}
 	delete(s.retries, key)
+	metrics.Digests.WithLabelValues(metrics.DigestFailed).Inc()
 	slog.WarnContext(ctx, "send digest, giving up", slog.Int64("discord_user", key.userID),
 		slog.Int("failures", r.failures), slog.Any("err", err))
 	if s.Failed != nil {

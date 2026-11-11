@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"azeroth-digest/internal/link"
+	"azeroth-digest/internal/metrics"
 )
 
 // CallbackPath is where Battle.net sends the browser after login. The redirect URL registered on the Battle.net
@@ -28,12 +29,14 @@ func (s *Server) battlenetCallback(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
 	if q.Get("error") != "" { // the player declined, or Battle.net refused the request
 		slog.InfoContext(r.Context(), "battle.net login not completed", slog.String("error", q.Get("error")))
+		metrics.Links.WithLabelValues(metrics.LinkCancelled).Inc()
 		renderPage(w, http.StatusOK, pageInfo, "Login cancelled",
 			"Your Battle.net account wasn't linked.", "Run /link in your DM with Azeroth Digest to try again.")
 		return
 	}
 	state, code := q.Get("state"), q.Get("code")
 	if state == "" || code == "" {
+		metrics.Links.WithLabelValues(metrics.LinkIncomplete).Inc()
 		renderPage(w, http.StatusBadRequest, pageError, "Link incomplete",
 			"This link is missing part of the Battle.net login.",
 			"Run /link in your DM with Azeroth Digest to get a new one.")
@@ -45,11 +48,13 @@ func (s *Server) battlenetCallback(w http.ResponseWriter, r *http.Request) {
 	linked, err := s.Linker.Complete(ctx, state, code)
 	switch {
 	case errors.Is(err, link.ErrUnknownState), errors.Is(err, link.ErrExpiredState):
+		metrics.Links.WithLabelValues(metrics.LinkExpired).Inc()
 		renderPage(w, http.StatusBadRequest, pageError, "Link expired",
 			"This login link has expired or was already used. Each one works once, for 10 minutes.",
 			"Run /link in your DM with Azeroth Digest to get a new one.")
 		return
 	case errors.Is(err, link.ErrNoCharacters):
+		metrics.Links.WithLabelValues(metrics.LinkNoCharacters).Inc()
 		renderPage(w, http.StatusOK, pageInfo, "No characters yet",
 			"Battle.net doesn't list any WoW: Forever characters on this account yet. "+
 				"Characters show up after you log in to the game with them and back out.",
@@ -57,6 +62,7 @@ func (s *Server) battlenetCallback(w http.ResponseWriter, r *http.Request) {
 		return
 	case err != nil:
 		slog.ErrorContext(ctx, "battle.net link failed", slog.Any("err", err))
+		metrics.Links.WithLabelValues(metrics.LinkFailed).Inc()
 		renderPage(w, http.StatusBadGateway, pageError, "Something went wrong",
 			"Azeroth Digest couldn't read your characters from Battle.net.",
 			"Run /link in your DM with Azeroth Digest to try again.")
@@ -65,6 +71,7 @@ func (s *Server) battlenetCallback(w http.ResponseWriter, r *http.Request) {
 
 	slog.InfoContext(ctx, "battle.net account linked",
 		slog.Int64("discord_user", linked.DiscordUserID), slog.Int("characters", len(linked.Characters)))
+	metrics.Links.WithLabelValues(metrics.LinkLinked).Inc()
 	if s.OnLinked != nil {
 		s.OnLinked(context.WithoutCancel(ctx), linked)
 	}

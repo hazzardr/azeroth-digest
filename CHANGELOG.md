@@ -6,6 +6,17 @@ Notable changes to azeroth-digest. The format follows
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-11-11
+
+### Added
+
+- `AZDG_METRICS_ADDR` (for example `127.0.0.1:8081`) serves Prometheus
+  metrics at `/metrics` on a listener of its own, off by default. It reports
+  linked users and characters, digest users (active, muted or with no
+  schedule), when the newest auction data was fetched, and counts of Discord
+  commands and other interactions, Battle.net link results and digest sends.
+  Keep it off the public port: the counts say how many people use the bot.
+
 ## [0.5.0] - 2026-11-11
 
 ### Added
@@ -175,7 +186,8 @@ prices and links each user's characters and professions.
 - **Releases** publish `azeroth-digest_Linux_x86_64.tar.gz` and a checksums
   file to Forgejo.
 
-[Unreleased]: https://code.brihome.me/brian/azeroth-digest/compare/v0.5.0...HEAD
+[Unreleased]: https://code.brihome.me/brian/azeroth-digest/compare/v0.6.0...HEAD
+[0.6.0]: https://code.brihome.me/brian/azeroth-digest/compare/v0.5.0...v0.6.0
 [0.5.0]: https://code.brihome.me/brian/azeroth-digest/compare/v0.4.0...v0.5.0
 [0.4.0]: https://code.brihome.me/brian/azeroth-digest/compare/v0.3.0...v0.4.0
 [0.3.0]: https://code.brihome.me/brian/azeroth-digest/compare/v0.2.1...v0.3.0

@@ -16,6 +16,7 @@ import (
 	"github.com/disgoorg/snowflake/v2"
 
 	"azeroth-digest/internal/link"
+	"azeroth-digest/internal/metrics"
 	"azeroth-digest/internal/trends"
 )
 
@@ -172,15 +173,38 @@ func initializeEventListeners(commands []SlashCommand) *handler.Mux {
 	return r
 }
 
-// logInteraction logs who ran which command. It replaces disgo's middleware.Logger, which logs the whole
-// interaction, including its token: anyone holding that can reply as the bot for 15 minutes.
+// logInteraction logs who ran which command, and counts it for /metrics. It replaces disgo's middleware.Logger,
+// which logs the whole interaction, including its token: anyone holding that can reply as the bot for 15 minutes.
 func logInteraction(next handler.Handler) handler.Handler {
 	return func(e *handler.InteractionEvent) error {
 		attrs := []slog.Attr{slog.String("user", e.User().ID.String())}
-		if cmd, ok := e.Interaction.(discord.ApplicationCommandInteraction); ok {
-			attrs = append(attrs, slog.String("command", cmd.Data.CommandName()))
+		kind, command := interactionKind(e.Interaction)
+		if kind == metrics.KindCommand {
+			attrs = append(attrs, slog.String("command", command))
 		}
 		slog.LogAttrs(e.Ctx, slog.LevelInfo, "interaction", attrs...)
-		return next(e)
+		err := next(e)
+		result := "ok"
+		if err != nil {
+			result = "error"
+		}
+		metrics.Interactions.WithLabelValues(kind, command, result).Inc()
+		return err
+	}
+}
+
+// interactionKind is an interaction's kind for /metrics, and its command name for commands and autocompletes.
+func interactionKind(i discord.Interaction) (kind, command string) { //nolint:nonamedreturns // documents the pair
+	switch i := i.(type) {
+	case discord.ApplicationCommandInteraction:
+		return metrics.KindCommand, i.Data.CommandName()
+	case discord.AutocompleteInteraction:
+		return metrics.KindAutocomplete, i.Data.CommandName
+	case discord.ComponentInteraction:
+		return metrics.KindComponent, ""
+	case discord.ModalSubmitInteraction:
+		return metrics.KindModal, ""
+	default:
+		return metrics.KindOther, ""
 	}
 }

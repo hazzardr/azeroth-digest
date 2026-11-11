@@ -2,6 +2,7 @@ package cli
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -21,6 +22,7 @@ import (
 	"azeroth-digest/internal/discord"
 	"azeroth-digest/internal/gamedata"
 	"azeroth-digest/internal/link"
+	"azeroth-digest/internal/metrics"
 	"azeroth-digest/internal/pricing"
 	"azeroth-digest/internal/trends"
 	"azeroth-digest/internal/web"
@@ -50,6 +52,8 @@ type ServeCommand struct {
 	// BaseURL is the public URL; Battle.net redirects to BaseURL + web.CallbackPath, which must be registered on
 	// the Battle.net client exactly.
 	BaseURL string `env:"AZDG_BASE_URL" help:"Public URL of the HTTP server. Default http://localhost:PORT."`
+	// MetricsAddr serves /metrics on a listener of its own, so it stays off whatever exposes the main one.
+	MetricsAddr string `env:"AZDG_METRICS_ADDR" help:"host:port to serve Prometheus /metrics on. Empty: off."`
 
 	Region       string `default:"us" enum:"us,eu,kr,tw" env:"AZDG_REGION" help:"API region to scrape."`
 	Ruleset      []int  `default:"1"                                       help:"Ruleset IDs to scrape."`
@@ -80,12 +84,11 @@ func (s *ServeCommand) Run() error {
 	defer sqlDB.Close()
 
 	// Bind before connecting outward, so a taken port fails startup at once.
-	addr := net.JoinHostPort(s.Host, s.Port)
-	listener, err := (&net.ListenConfig{}).Listen(ctx, "tcp", addr)
+	ln, err := s.listen(ctx)
 	if err != nil {
-		return fmt.Errorf("listen: %w", err)
+		return err
 	}
-	defer listener.Close() // already closed by Serve/Shutdown on the normal path
+	defer ln.close() // already closed by Serve/Shutdown on the normal path
 
 	client := blizzard.NewClient(ctx, region, s.ClientID, s.ClientSecret)
 	linker := &link.Linker{
@@ -123,15 +126,8 @@ func (s *ServeCommand) Run() error {
 	routes := &web.Server{
 		InstallURL: bot.InstallURL(), Checks: checks, Linker: linker, OnLinked: bot.NotifyLinked,
 	}
-	server := &http.Server{
-		Handler:      routes.Routes(),
-		ReadTimeout:  5 * time.Second,
-		WriteTimeout: writeTimeout,
-		IdleTimeout:  120 * time.Second,
-	}
-	served := make(chan error, 1)
-	go func() { served <- server.Serve(listener) }()
-	slog.InfoContext(ctx, "http listening", slog.String("addr", addr),
+	servers, served := startHTTP(ctx, ln, routes.Routes(), sqlDB)
+	slog.InfoContext(ctx, "http listening", slog.String("addr", ln.http.Addr().String()),
 		slog.String("battlenet_redirect", linker.OAuth.RedirectURL))
 
 	scraper := &pricing.Scraper{Client: client, DB: sqlDB}
@@ -155,7 +151,62 @@ func (s *ServeCommand) Run() error {
 	case <-ctx.Done():
 		slog.Info("shutting down")
 	}
-	return errors.Join(serveErr, shutdown(server, &wg))
+	return errors.Join(serveErr, shutdown(servers, &wg))
+}
+
+// listeners are serve's bound sockets: the app's HTTP, and /metrics when --metrics-addr is set (nil otherwise).
+type listeners struct {
+	http, metrics net.Listener
+}
+
+func (s *ServeCommand) listen(ctx context.Context) (listeners, error) {
+	var ln listeners
+	var err error
+	ln.http, err = (&net.ListenConfig{}).Listen(ctx, "tcp", net.JoinHostPort(s.Host, s.Port))
+	if err != nil {
+		return ln, fmt.Errorf("listen: %w", err)
+	}
+	if s.MetricsAddr != "" {
+		ln.metrics, err = (&net.ListenConfig{}).Listen(ctx, "tcp", s.MetricsAddr)
+		if err != nil {
+			ln.http.Close()
+			return ln, fmt.Errorf("listen for metrics: %w", err)
+		}
+	}
+	return ln, nil
+}
+
+func (ln listeners) close() {
+	ln.http.Close()
+	if ln.metrics != nil {
+		ln.metrics.Close()
+	}
+}
+
+// startHTTP serves routes on ln.http and, when it's bound, /metrics (with the database gauges) on ln.metrics.
+// Each server's exit goes to the returned channel; the servers are for shutdown.
+func startHTTP(ctx context.Context, ln listeners, routes http.Handler, sqlDB *sql.DB) ([]*http.Server, <-chan error) {
+	served := make(chan error, 2)
+	server := &http.Server{
+		Handler:      routes,
+		ReadTimeout:  5 * time.Second,
+		WriteTimeout: writeTimeout,
+		IdleTimeout:  120 * time.Second,
+	}
+	go func() { served <- server.Serve(ln.http) }()
+	servers := []*http.Server{server}
+	if ln.metrics != nil {
+		metrics.RegisterDB(sqlDB)
+		metricsServer := &http.Server{
+			Handler:      metrics.Handler(),
+			ReadTimeout:  5 * time.Second,
+			WriteTimeout: 15 * time.Second,
+		}
+		go func() { served <- metricsServer.Serve(ln.metrics) }()
+		servers = append(servers, metricsServer)
+		slog.InfoContext(ctx, "metrics listening", slog.String("addr", ln.metrics.Addr().String()))
+	}
+	return servers, served
 }
 
 // hourly is the work after each auction house publication. Every step keeps going after a failure, which it
@@ -184,17 +235,19 @@ func hourly(ctx context.Context, scraper *pricing.Scraper, linker *link.Linker, 
 	}
 }
 
-// shutdown stops HTTP, giving requests in flight shutdownTimeout, and waits for the scrape to stop. The scrape
-// commits each snapshot in one transaction, so cancelling it mid-run loses nothing already stored.
-func shutdown(server *http.Server, scrape *sync.WaitGroup) error {
+// shutdown stops the HTTP servers, giving requests in flight shutdownTimeout, and waits for the scrape to stop.
+// The scrape commits each snapshot in one transaction, so cancelling it mid-run loses nothing already stored.
+func shutdown(servers []*http.Server, scrape *sync.WaitGroup) error {
 	ctx, cancel := context.WithTimeout(context.Background(), shutdownTimeout)
 	defer cancel()
-	var err error
-	if shutdownErr := server.Shutdown(ctx); shutdownErr != nil {
-		err = fmt.Errorf("shut down http: %w", shutdownErr)
+	var errs []error
+	for _, server := range servers {
+		if err := server.Shutdown(ctx); err != nil {
+			errs = append(errs, fmt.Errorf("shut down http: %w", err))
+		}
 	}
 	scrape.Wait()
-	return err
+	return errors.Join(errs...)
 }
 
 // connectDiscord logs the bot in and waits for the gateway, so a bad token fails startup.

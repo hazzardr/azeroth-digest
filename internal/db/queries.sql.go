@@ -2276,3 +2276,45 @@ func (q *Queries) UpsertPartPrice(ctx context.Context, arg UpsertPartPriceParams
 	)
 	return err
 }
+
+const usageStats = `-- name: UsageStats :one
+SELECT
+    (SELECT COUNT(*) FROM linked_accounts) AS linked_users,
+    (SELECT COUNT(*) FROM characters) AS characters,
+    (SELECT COUNT(DISTINCT discord_user_id) FROM digest_professions) AS digest_users,
+    (SELECT COUNT(*)
+     FROM digest_schedules s
+     WHERE s.muted = 0
+       AND EXISTS (SELECT 1 FROM digest_professions d WHERE d.discord_user_id = s.discord_user_id)) AS active_digests,
+    (SELECT COUNT(*)
+     FROM digest_schedules s
+     WHERE s.muted = 1
+       AND EXISTS (SELECT 1 FROM digest_professions d WHERE d.discord_user_id = s.discord_user_id)) AS muted_digests,
+    (SELECT CAST(COALESCE(STRFTIME('%s', MAX(fetched_at)), 0) AS INTEGER) FROM snapshots) AS last_snapshot
+`
+
+type UsageStatsRow struct {
+	LinkedUsers   int64
+	Characters    int64
+	DigestUsers   int64
+	ActiveDigests int64
+	MutedDigests  int64
+	LastSnapshot  int64
+}
+
+// Counts for the /metrics gauges. A digest user has at least one profession in their digest; active and muted
+// split those with a schedule by its mute, as ListDueDigests does. last_snapshot is the Unix time of the newest
+// stored auction house publication, 0 for none.
+func (q *Queries) UsageStats(ctx context.Context) (UsageStatsRow, error) {
+	row := q.db.QueryRowContext(ctx, usageStats)
+	var i UsageStatsRow
+	err := row.Scan(
+		&i.LinkedUsers,
+		&i.Characters,
+		&i.DigestUsers,
+		&i.ActiveDigests,
+		&i.MutedDigests,
+		&i.LastSnapshot,
+	)
+	return i, err
+}
