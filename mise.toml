@@ -63,17 +63,18 @@ usage = 'arg "[sql]" help="A statement to run and print, instead of opening the 
 # Read-only, as you: hosted's azeroth_digest role gives brian a read ACL on the
 # database (the service user's directory is 0750). The timeout waits out the
 # hourly scrape's write lock instead of failing with "database is locked".
-# The SQL goes to the remote shell single-quoted. AZDG_SSH replaces the ssh
-# command (default `ssh -t azdg`, from ~/.ssh/config).
+# SQL goes to sqlite3 on stdin, not as an argument, so it needs no quoting and
+# can start with a -- comment (as an argument, sqlite3 reads that as an
+# option): `mise run db:prod -- "$(cat query.sql)"`. AZDG_SSH replaces the ssh
+# command (default `ssh azdg`, from ~/.ssh/config; -t is added for the shell).
 run = '''
-sql=${usage_sql:-}
+db=/var/lib/azeroth-digest/azdg.db
 remote="sqlite3 -readonly -cmd '.timeout 5000'"
-if [ -n "$sql" ]; then
-  remote="$remote -header -column /var/lib/azeroth-digest/azdg.db '$(printf %s "$sql" | sed "s/'/'\\\\''/g")'"
+if [ -n "${usage_sql:-}" ]; then
+  printf '%s\n' "$usage_sql" | ${AZDG_SSH:-ssh azdg} "$remote -header -column $db"
 else
-  remote="$remote /var/lib/azeroth-digest/azdg.db"
+  exec ${AZDG_SSH:-ssh -t azdg} "$remote $db"
 fi
-exec ${AZDG_SSH:-ssh -t azdg} "$remote"
 '''
 
 [tasks."db:migration:create"]
