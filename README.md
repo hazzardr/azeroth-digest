@@ -154,9 +154,11 @@ and run `azeroth-digest serve`. They can rely on the following.
   daily table. `azeroth-digest pricing rollup` runs this step on its own.
 - **Digests:** `serve` checks every minute for digest DMs due at 9 AM or
   6 PM New York time, and sends one up to an hour late after a restart. Each
-  is recorded before it's sent, so it goes out at most once; a failed send
-  (say, someone blocked DMs from apps) is logged and not retried. The zone
-  database is built into the binary.
+  is recorded before it's sent, so it goes out at most once. A failed send
+  is tried again 5 and then 10 minutes later; after the third failure the
+  user gets a short DM saying their digest couldn't be put together (which
+  also fails if they blocked DMs from apps). A send cut off by a restart is
+  picked up again after it. The zone database is built into the binary.
 - **Data:** one SQLite file at `AZDG_DB`. SQLite writes a rollback journal
   beside it, so the service user needs write access to the directory. Back it
   up with `sqlite3 -readonly <db> ".backup <file>"`, which is safe while the

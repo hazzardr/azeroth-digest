@@ -1718,6 +1718,22 @@ func (q *Queries) MarkProfessionSynced(ctx context.Context, arg MarkProfessionSy
 	return err
 }
 
+const releaseDigestDelivery = `-- name: ReleaseDigestDelivery :exec
+DELETE FROM digest_deliveries
+WHERE discord_user_id = ? AND slot_at = ?
+`
+
+type ReleaseDigestDeliveryParams struct {
+	DiscordUserID int64
+	SlotAt        time.Time
+}
+
+// Undoes a claim whose send failed, so the slot can be tried again.
+func (q *Queries) ReleaseDigestDelivery(ctx context.Context, arg ReleaseDigestDeliveryParams) error {
+	_, err := q.db.ExecContext(ctx, releaseDigestDelivery, arg.DiscordUserID, arg.SlotAt)
+	return err
+}
+
 const setDigestMuted = `-- name: SetDigestMuted :execrows
 UPDATE digest_schedules
 SET muted = ?, updated_at = ?

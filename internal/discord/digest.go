@@ -77,6 +77,16 @@ func (b *Bot) SendDigest(ctx context.Context, discordUserID int64, slot time.Tim
 	return b.SendDM(ctx, discordUserID, discord.NewMessageCreateV2(card...))
 }
 
+// SendDigestFailed tells the user their scheduled digest for slot couldn't be put together or sent.
+func (b *Bot) SendDigestFailed(ctx context.Context, discordUserID int64, slot time.Time) error {
+	when := "morning"
+	if slot.In(digest.Location).Hour() >= 12 {
+		when = "evening"
+	}
+	return b.SendDM(ctx, discordUserID, discord.MessageCreate{Content: fmt.Sprintf("⚠️ Your %s digest couldn't "+
+		"be put together this time. Run /digest to try again, or wait for your next one.", when)})
+}
+
 // reportItems is every item a digest lists, for their icons.
 func reportItems(r trends.Report) []int64 {
 	var ids []int64

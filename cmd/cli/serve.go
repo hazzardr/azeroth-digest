@@ -143,6 +143,7 @@ func (s *ServeCommand) Run() error {
 	digests := &digest.Sender{
 		DB: sqlDB, Characters: linker.Characters,
 		Deliver: digestDelivery(&trends.Analyzer{DB: sqlDB, Region: string(region)}, bot),
+		Failed:  bot.SendDigestFailed,
 	}
 	wg.Go(func() { digests.Run(ctx) })
 

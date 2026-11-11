@@ -190,16 +190,37 @@ func boolInt(b bool) int64 {
 // Deliver renders and sends one digest. The slot is when it was due.
 type Deliver func(ctx context.Context, discordUserID int64, slot time.Time, chars []link.Character) error
 
+// retryAfter is how long a failed digest waits before each try again: 5 then 10 minutes, all inside Window.
+var retryAfter = []time.Duration{5 * time.Minute, 10 * time.Minute}
+
+// retryKey is one user's digest for one slot.
+type retryKey struct {
+	userID int64
+	slot   time.Time
+}
+
+// retry is a failed digest waiting to be tried again.
+type retry struct {
+	failures int
+	next     time.Time
+}
+
 // Sender sends the digests that are due.
 type Sender struct {
 	DB         *sql.DB
 	Characters func(ctx context.Context, discordUserID int64) ([]link.Character, error)
 	Deliver    Deliver
+	// Failed tells the user their digest for slot couldn't be sent after every try; nil skips it.
+	Failed func(ctx context.Context, discordUserID int64, slot time.Time) error
+
+	retries map[retryKey]retry // failed digests waiting to be tried again; one goroutine runs SendDue
 }
 
 // SendDue sends every digest due at now: for each slot whose window holds now, every user on that slot and
 // weekday who hasn't had it yet. Each delivery is claimed in the database before it's sent, so it goes out at
-// most once even across restarts; a failed send is logged and not retried. It returns how many were sent.
+// most once even across restarts. A failed one is released and tried again after each of retryAfter, inside
+// the slot's window; after the last try it stays claimed and Failed tells the user. A send cut off by shutdown
+// is released, for the next start to pick up. It returns how many were sent.
 func (s *Sender) SendDue(ctx context.Context, now time.Time) (int, error) {
 	sent := 0
 	var errs []error
@@ -208,29 +229,88 @@ func (s *Sender) SendDue(ctx context.Context, now time.Time) (int, error) {
 		if now.Before(at) || !now.Before(at.Add(Window)) {
 			continue
 		}
-		q := db.New(s.DB)
-		due, err := q.ListDueDigests(ctx, db.ListDueDigestsParams{
-			EveningSlot: int64(slot), Weekday: int64(at.Weekday()), SlotAt: at.UTC(),
-		})
-		if err != nil {
-			return sent, fmt.Errorf("list due digests: %w", err)
+		n, err := s.sendSlot(ctx, slot, at, now)
+		sent += n
+		if ctx.Err() != nil {
+			return sent, ctx.Err()
 		}
-		for _, userID := range due {
-			ok, err := s.sendOne(ctx, userID, at, now)
-			if err != nil {
-				if ctx.Err() != nil {
-					return sent, ctx.Err()
-				}
-				slog.WarnContext(ctx, "send digest", slog.Int64("discord_user", userID), slog.Any("err", err))
-				errs = append(errs, err)
-				continue
-			}
+		errs = append(errs, err)
+	}
+	return sent, errors.Join(errs...)
+}
+
+// sendSlot sends the slot's due digests, skipping failed ones still waiting to be tried again.
+func (s *Sender) sendSlot(ctx context.Context, slot Slot, at, now time.Time) (int, error) {
+	due, err := db.New(s.DB).ListDueDigests(ctx, db.ListDueDigestsParams{
+		EveningSlot: int64(slot), Weekday: int64(at.Weekday()), SlotAt: at.UTC(),
+	})
+	if err != nil {
+		return 0, fmt.Errorf("list due digests: %w", err)
+	}
+	sent := 0
+	var errs []error
+	for _, userID := range due {
+		key := retryKey{userID, at}
+		if r, ok := s.retries[key]; ok && now.Before(r.next) {
+			continue
+		}
+		ok, err := s.sendOne(ctx, userID, at, now)
+		switch {
+		case err != nil && ctx.Err() != nil:
+			s.release(ctx, userID, at)
+			return sent, ctx.Err()
+		case err != nil:
+			errs = append(errs, s.failed(ctx, key, now, err))
+		default:
+			delete(s.retries, key)
 			if ok {
 				sent++
 			}
 		}
 	}
 	return sent, errors.Join(errs...)
+}
+
+// failed handles a digest whose send failed: released for another try if one fits in the slot's window,
+// otherwise left claimed with the user told. It returns err, for SendDue to report.
+func (s *Sender) failed(ctx context.Context, key retryKey, now time.Time, err error) error {
+	r := s.retries[key]
+	r.failures++
+	if r.failures <= len(retryAfter) {
+		r.next = now.Add(retryAfter[r.failures-1])
+		if r.next.Before(key.slot.Add(Window)) {
+			if s.retries == nil {
+				s.retries = map[retryKey]retry{}
+			}
+			s.retries[key] = r
+			s.release(ctx, key.userID, key.slot)
+			slog.WarnContext(ctx, "send digest, will try again", slog.Int64("discord_user", key.userID),
+				slog.Int("failures", r.failures), slog.Time("next", r.next), slog.Any("err", err))
+			return err
+		}
+	}
+	delete(s.retries, key)
+	slog.WarnContext(ctx, "send digest, giving up", slog.Int64("discord_user", key.userID),
+		slog.Int("failures", r.failures), slog.Any("err", err))
+	if s.Failed != nil {
+		if ferr := s.Failed(ctx, key.userID, key.slot); ferr != nil {
+			slog.WarnContext(ctx, "tell user their digest failed", slog.Int64("discord_user", key.userID),
+				slog.Any("err", ferr))
+		}
+	}
+	return err
+}
+
+// release undoes a delivery's claim, so the slot is due again. It runs even after ctx is done (a send cut off by
+// shutdown), so it isn't cancelled with ctx.
+func (s *Sender) release(ctx context.Context, userID int64, slot time.Time) {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+	defer cancel()
+	if err := db.New(s.DB).ReleaseDigestDelivery(ctx, db.ReleaseDigestDeliveryParams{
+		DiscordUserID: userID, SlotAt: slot.UTC(),
+	}); err != nil {
+		slog.WarnContext(ctx, "release digest claim", slog.Int64("discord_user", userID), slog.Any("err", err))
+	}
 }
 
 func (s *Sender) sendOne(ctx context.Context, userID int64, slot, now time.Time) (bool, error) {

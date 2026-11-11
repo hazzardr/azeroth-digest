@@ -215,6 +215,11 @@ INSERT INTO digest_deliveries (discord_user_id, slot_at, sent_at)
 VALUES (?, ?, ?)
 ON CONFLICT DO NOTHING;
 
+-- name: ReleaseDigestDelivery :exec
+-- Undoes a claim whose send failed, so the slot can be tried again.
+DELETE FROM digest_deliveries
+WHERE discord_user_id = ? AND slot_at = ?;
+
 -- name: ListUnknownRecipes :many
 -- Recipes a linked character knows, or that a linked character's profession has, that aren't cached yet.
 SELECT recipe_id FROM (

@@ -12,6 +12,13 @@ Notable changes to azeroth-digest. The format follows
 
 - Item names in the digest link to the item on Wowhead's Forever database.
 
+### Fixed
+
+- A scheduled digest that failed to build or send was lost for that slot.
+  It's now tried again 5 and 10 minutes later, and if it still fails you get
+  a short DM saying so. A digest cut off by a restart or deploy is sent after
+  it, within the hour.
+
 ## [0.3.0] - 2026-11-11
 
 ### Added

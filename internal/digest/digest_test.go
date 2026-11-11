@@ -176,27 +176,105 @@ func TestSendDue(t *testing.T) {
 	}
 }
 
-func TestSendDueDoesNotRetryFailedSends(t *testing.T) {
+// failingSender has user 1001 on the evening slot every day, with Deliver failing the first fail calls (-1:
+// always). It counts Deliver and Failed calls.
+func failingSender(t *testing.T, now time.Time, fail int) (*digest.Sender, *int, *int) {
+	t.Helper()
 	sqlDB := fixture(t)
-	now := at(2026, 11, 6, 18, 1)
 	evenings := digest.Schedule{Evening: true, Days: digest.AllDays}
 	if err := digest.Save(t.Context(), sqlDB, 1001, evenings, now); err != nil {
 		t.Fatal(err)
 	}
-	calls := 0
-	s := newSender(sqlDB, nil)
-	s.Deliver = func(context.Context, int64, time.Time, []link.Character) error {
+	var calls, failed int
+	s := newSender(sqlDB, &recorder{})
+	deliver := s.Deliver
+	s.Deliver = func(ctx context.Context, id int64, slot time.Time, chars []link.Character) error {
 		calls++
-		return errors.New("50007: cannot send messages to this user")
+		if fail < 0 || calls <= fail {
+			return errors.New("50007: cannot send messages to this user")
+		}
+		return deliver(ctx, id, slot, chars)
 	}
-	if _, err := s.SendDue(t.Context(), now); err == nil {
-		t.Error("a failed send should be reported")
+	s.Failed = func(_ context.Context, id int64, slot time.Time) error {
+		if id != 1001 || !slot.Equal(at(2026, 11, 6, 18, 0)) {
+			t.Errorf("Failed(%d, %v), want 1001's 6 PM digest", id, slot)
+		}
+		failed++
+		return nil
 	}
-	if _, err := s.SendDue(t.Context(), now.Add(time.Minute)); err != nil {
-		t.Error(err)
+	return s, &calls, &failed
+}
+
+func claimed(t *testing.T, s *digest.Sender) bool {
+	t.Helper()
+	var n int
+	if err := s.DB.QueryRowContext(t.Context(), `SELECT COUNT(*) FROM digest_deliveries`).Scan(&n); err != nil {
+		t.Fatal(err)
 	}
-	if calls != 1 {
-		t.Errorf("Deliver called %d times, want 1 (claimed, not retried)", calls)
+	return n > 0
+}
+
+func TestSendDueRetriesFailedSends(t *testing.T) {
+	s, calls, failed := failingSender(t, at(2026, 11, 6, 18, 1), -1)
+	steps := []struct {
+		hour, minute     int
+		calls            int
+		claimed, wantErr bool
+	}{
+		{18, 1, 1, false, true},  // fails: released, next try at 18:06
+		{18, 2, 1, false, false}, // waiting
+		{18, 6, 2, false, true},  // fails again: next try at 18:16
+		{18, 10, 2, false, false},
+		{18, 16, 3, true, true},  // the last try: stays claimed, and the user is told
+		{18, 20, 3, true, false}, // nothing more for this slot
+		{18, 40, 3, true, false},
+	}
+	for _, st := range steps {
+		_, err := s.SendDue(t.Context(), at(2026, 11, 6, st.hour, st.minute))
+		if (err != nil) != st.wantErr || *calls != st.calls || claimed(t, s) != st.claimed {
+			t.Errorf("%d:%02d: err %v, %d calls, claimed %v; want error %v, %d calls, claimed %v",
+				st.hour, st.minute, err, *calls, claimed(t, s), st.wantErr, st.calls, st.claimed)
+		}
+	}
+	if *failed != 1 {
+		t.Errorf("user told %d times, want once", *failed)
+	}
+}
+
+func TestSendDueRetrySucceeds(t *testing.T) {
+	s, calls, failed := failingSender(t, at(2026, 11, 6, 18, 1), 1)
+	if _, err := s.SendDue(t.Context(), at(2026, 11, 6, 18, 1)); err == nil {
+		t.Error("the first send fails")
+	}
+	if n, err := s.SendDue(t.Context(), at(2026, 11, 6, 18, 6)); err != nil || n != 1 {
+		t.Errorf("retry: sent %d, %v; want 1", n, err)
+	}
+	if n, _ := s.SendDue(t.Context(), at(2026, 11, 6, 18, 30)); n != 0 || *calls != 2 || *failed != 0 {
+		t.Errorf("after the retry sent it: sent %d more, %d calls, told %d times", n, *calls, *failed)
+	}
+}
+
+func TestSendDueGivesUpWhenNoRetryFits(t *testing.T) {
+	s, calls, failed := failingSender(t, at(2026, 11, 6, 18, 58), -1)
+	_, _ = s.SendDue(t.Context(), at(2026, 11, 6, 18, 58)) // a retry at 19:03 is past the window
+	if *calls != 1 || *failed != 1 || !claimed(t, s) {
+		t.Errorf("%d calls, told %d times, claimed %v; want 1, once, claimed", *calls, *failed, claimed(t, s))
+	}
+}
+
+func TestSendDueReleasesASendCutOffByShutdown(t *testing.T) {
+	s, _, failed := failingSender(t, at(2026, 11, 6, 18, 1), 0)
+	ctx, cancel := context.WithCancel(t.Context())
+	s.Deliver = func(ctx context.Context, _ int64, _ time.Time, _ []link.Character) error {
+		cancel()
+		return ctx.Err()
+	}
+	if _, err := s.SendDue(ctx, at(2026, 11, 6, 18, 1)); !errors.Is(err, context.Canceled) {
+		t.Errorf("SendDue = %v, want context.Canceled", err)
+	}
+	if claimed(t, s) || *failed != 0 {
+		t.Errorf("claimed %v, told %d times: a send cut off by shutdown is released, for the next start",
+			claimed(t, s), *failed)
 	}
 }
 
