@@ -5,6 +5,7 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
+	"log/slog"
 	"slices"
 	"time"
 
@@ -96,11 +97,17 @@ func (a *Analyzer) Report(ctx context.Context, discordUserID int64, chars []link
 	r.Crafts = p.topCrafts()
 	r.Learnable = p.topLearnable(unknown)
 	r.Materials = topMaterials(gathered, items, series)
-	timings, err := loadTimings(ctx, q, a.Region, r.Market.AuctionHouse, now)
-	if err != nil {
-		return r, err
+	// The tip is one optional line: failing to work it out drops it, not the digest.
+	mine := userItems(recipes, gathered)
+	mineIDs := make([]int64, len(mine))
+	for i, it := range mine {
+		mineIDs[i] = it.id
 	}
-	r.Tip = tipFor(userItems(recipes, gathered), timings, items, now)
+	if timings, err := loadTimings(ctx, q, a.Region, r.Market.AuctionHouse, now, mineIDs); err != nil {
+		slog.WarnContext(ctx, "work out the digest's timing tip", slog.Any("err", err))
+	} else {
+		r.Tip = tipFor(mine, timings, items, now)
+	}
 	return r, nil
 }
 

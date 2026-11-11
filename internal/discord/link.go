@@ -5,12 +5,14 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"net/http"
 
 	"github.com/disgoorg/disgo/discord"
 	"github.com/disgoorg/disgo/handler"
 	"github.com/disgoorg/disgo/rest"
 	"github.com/disgoorg/snowflake/v2"
 
+	"azeroth-digest/internal/digest"
 	"azeroth-digest/internal/link"
 )
 
@@ -197,7 +199,12 @@ func (b *Bot) SendDM(ctx context.Context, discordUserID int64, msg discord.Messa
 		return fmt.Errorf("open DM: %w", err)
 	}
 	if _, err := b.client.Rest.CreateMessage(channel.ID(), msg, rest.WithCtx(ctx)); err != nil {
-		return fmt.Errorf("send DM: %w", err)
+		// Discord answering 4xx means it refused the message. No answer, or a 5xx, and it may have been posted.
+		if rerr := (*rest.Error)(nil); errors.As(err, &rerr) && rerr.Response != nil &&
+			rerr.Response.StatusCode < http.StatusInternalServerError {
+			return fmt.Errorf("send DM: %w", err)
+		}
+		return fmt.Errorf("send DM: %w: %w", digest.ErrMaybeSent, err)
 	}
 	return nil
 }

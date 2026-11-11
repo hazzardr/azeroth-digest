@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"fmt"
 	"path/filepath"
 	"testing"
 	"time"
@@ -297,5 +298,60 @@ func TestScheduleNeedsALinkAndGoesWithIt(t *testing.T) {
 	}
 	if _, ok, err := digest.Get(t.Context(), sqlDB, 1001); err != nil || ok {
 		t.Errorf("after unlink, schedule found = %v, %v; want gone", ok, err)
+	}
+}
+
+// TestSendDueDoesNotRetryWhatMayHaveBeenSent: a send that may have reached the user (ErrMaybeSent) stays claimed
+// and isn't tried again or followed by the failure DM, so nobody gets a digest twice, at shutdown either.
+func TestSendDueDoesNotRetryWhatMayHaveBeenSent(t *testing.T) {
+	s, calls, failed := failingSender(t, at(2026, 11, 6, 18, 1), 0)
+	s.Deliver = func(context.Context, int64, time.Time, []link.Character) error {
+		*calls++
+		return fmt.Errorf("send DM: %w: context deadline exceeded", digest.ErrMaybeSent)
+	}
+	if _, err := s.SendDue(t.Context(), at(2026, 11, 6, 18, 1)); !errors.Is(err, digest.ErrMaybeSent) {
+		t.Errorf("SendDue = %v, want the error reported", err)
+	}
+	for _, m := range []int{6, 16, 30} {
+		if _, err := s.SendDue(t.Context(), at(2026, 11, 6, 18, m)); err != nil {
+			t.Error(err)
+		}
+	}
+	if *calls != 1 || *failed != 0 || !claimed(t, s) {
+		t.Errorf("%d calls, told %d times, claimed %v; want 1, none, claimed", *calls, *failed, claimed(t, s))
+	}
+
+	s, _, _ = failingSender(t, at(2026, 11, 6, 18, 1), 0)
+	ctx, cancel := context.WithCancel(t.Context())
+	s.Deliver = func(context.Context, int64, time.Time, []link.Character) error {
+		cancel()
+		return fmt.Errorf("send DM: %w: %w", digest.ErrMaybeSent, context.Canceled)
+	}
+	if _, err := s.SendDue(ctx, at(2026, 11, 6, 18, 1)); !errors.Is(err, context.Canceled) {
+		t.Errorf("SendDue = %v, want context.Canceled", err)
+	}
+	if !claimed(t, s) {
+		t.Error("cut off by shutdown after it may have gone out: should stay claimed")
+	}
+}
+
+// TestSendDueForgetsRetriesPastTheirWindow: a failed digest whose user leaves the slot (mutes, say) before its
+// retry is dropped once the slot's window is over, not kept for the life of the process.
+func TestSendDueForgetsRetriesPastTheirWindow(t *testing.T) {
+	s, calls, _ := failingSender(t, at(2026, 11, 6, 18, 1), 1)
+	if _, err := s.SendDue(t.Context(), at(2026, 11, 6, 18, 1)); err == nil {
+		t.Fatal("the first send fails")
+	}
+	if ok, err := digest.SetMuted(t.Context(), s.DB, 1001, true, at(2026, 11, 6, 18, 2)); err != nil || !ok {
+		t.Fatalf("SetMuted = %v, %v", ok, err)
+	}
+	if n := digest.PendingRetries(s); n != 1 {
+		t.Fatalf("%d pending retries after the failure, want 1", n)
+	}
+	if _, err := s.SendDue(t.Context(), at(2026, 11, 6, 19, 1)); err != nil {
+		t.Error(err)
+	}
+	if n := digest.PendingRetries(s); n != 0 || *calls != 1 {
+		t.Errorf("%d pending retries and %d calls after the window, want none and 1", n, *calls)
 	}
 }

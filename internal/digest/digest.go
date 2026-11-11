@@ -187,8 +187,14 @@ func boolInt(b bool) int64 {
 	return 0
 }
 
-// Deliver renders and sends one digest. The slot is when it was due.
+// Deliver renders and sends one digest. The slot is when it was due. An error wrapping ErrMaybeSent means the
+// digest may have reached the user anyway.
 type Deliver func(ctx context.Context, discordUserID int64, slot time.Time, chars []link.Character) error
+
+// ErrMaybeSent marks a send that failed after the message may have gone out: the request reached Discord, but
+// no answer came back (a timeout, a dropped connection, shutdown) or Discord failed on its side. Such a digest
+// stays claimed and isn't tried again, so it's never sent twice.
+var ErrMaybeSent = errors.New("the digest may have been sent")
 
 // retryAfter is how long a failed digest waits before each try again: 5 then 10 minutes, all inside Window.
 var retryAfter = []time.Duration{5 * time.Minute, 10 * time.Minute}
@@ -220,8 +226,14 @@ type Sender struct {
 // weekday who hasn't had it yet. Each delivery is claimed in the database before it's sent, so it goes out at
 // most once even across restarts. A failed one is released and tried again after each of retryAfter, inside
 // the slot's window; after the last try it stays claimed and Failed tells the user. A send cut off by shutdown
-// is released, for the next start to pick up. It returns how many were sent.
+// is released, for the next start to pick up, unless it may have gone out (ErrMaybeSent): that one stays claimed.
+// It returns how many were sent.
 func (s *Sender) SendDue(ctx context.Context, now time.Time) (int, error) {
+	for k := range s.retries { // retries whose slot's window is over, say after the user muted
+		if !now.Before(k.slot.Add(Window)) {
+			delete(s.retries, k)
+		}
+	}
 	sent := 0
 	var errs []error
 	for _, slot := range []Slot{Morning, Evening} {
@@ -256,6 +268,14 @@ func (s *Sender) sendSlot(ctx context.Context, slot Slot, at, now time.Time) (in
 		}
 		ok, err := s.sendOne(ctx, userID, at, now)
 		switch {
+		case errors.Is(err, ErrMaybeSent):
+			delete(s.retries, key)
+			slog.WarnContext(ctx, "send digest, may have been sent, so not trying again",
+				slog.Int64("discord_user", userID), slog.Any("err", err))
+			if ctx.Err() != nil {
+				return sent, ctx.Err()
+			}
+			errs = append(errs, err)
 		case err != nil && ctx.Err() != nil:
 			s.release(ctx, userID, at)
 			return sent, ctx.Err()

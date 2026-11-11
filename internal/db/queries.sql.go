@@ -1234,6 +1234,81 @@ func (q *Queries) ListHourlyPrices(ctx context.Context, arg ListHourlyPricesPara
 	return items, nil
 }
 
+const listItemPartPrices = `-- name: ListItemPartPrices :many
+SELECT item_id, day, part, min_unit_buyout, p25_unit_buyout, quantity, snapshots, part_snapshots
+FROM item_prices_parts
+WHERE region = ?1 AND auction_house_id = ?2
+  AND day >= ?3 AND day < ?4
+  AND item_id IN (/*SLICE:item_ids*/?)
+ORDER BY item_id, day, part
+`
+
+type ListItemPartPricesParams struct {
+	Region         string
+	AuctionHouseID int64
+	FromDay        string
+	ToDay          string
+	ItemIds        []int64
+}
+
+type ListItemPartPricesRow struct {
+	ItemID        int64
+	Day           string
+	Part          int64
+	MinUnitBuyout sql.NullInt64
+	P25UnitBuyout sql.NullInt64
+	Quantity      float64
+	Snapshots     int64
+	PartSnapshots int64
+}
+
+// ListPartPrices for some items only.
+func (q *Queries) ListItemPartPrices(ctx context.Context, arg ListItemPartPricesParams) ([]ListItemPartPricesRow, error) {
+	query := listItemPartPrices
+	var queryParams []interface{}
+	queryParams = append(queryParams, arg.Region)
+	queryParams = append(queryParams, arg.AuctionHouseID)
+	queryParams = append(queryParams, arg.FromDay)
+	queryParams = append(queryParams, arg.ToDay)
+	if len(arg.ItemIds) > 0 {
+		for _, v := range arg.ItemIds {
+			queryParams = append(queryParams, v)
+		}
+		query = strings.Replace(query, "/*SLICE:item_ids*/?", strings.Repeat(",?", len(arg.ItemIds))[1:], 1)
+	} else {
+		query = strings.Replace(query, "/*SLICE:item_ids*/?", "NULL", 1)
+	}
+	rows, err := q.db.QueryContext(ctx, query, queryParams...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListItemPartPricesRow
+	for rows.Next() {
+		var i ListItemPartPricesRow
+		if err := rows.Scan(
+			&i.ItemID,
+			&i.Day,
+			&i.Part,
+			&i.MinUnitBuyout,
+			&i.P25UnitBuyout,
+			&i.Quantity,
+			&i.Snapshots,
+			&i.PartSnapshots,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listItems = `-- name: ListItems :many
 SELECT item_id, name, binding, purchase_price, item_class_id
 FROM items

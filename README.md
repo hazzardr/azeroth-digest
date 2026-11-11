@@ -177,7 +177,9 @@ and run `azeroth-digest serve`. They can rely on the following.
   is tried again 5 and then 10 minutes later; after the third failure the
   user gets a short DM saying their digest couldn't be put together (which
   also fails if they blocked DMs from apps). A send cut off by a restart is
-  picked up again after it. The zone database is built into the binary.
+  picked up again after it, unless the DM may already have gone out (it
+  reached Discord but no answer came back), which is never tried again. The
+  zone database is built into the binary.
 - **Data:** one SQLite file at `AZDG_DB`. SQLite writes a rollback journal
   beside it, so the service user needs write access to the directory. Back it
   up with `sqlite3 -readonly <db> ".backup <file>"`, which is safe while the

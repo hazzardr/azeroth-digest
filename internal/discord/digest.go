@@ -87,7 +87,7 @@ func (b *Bot) SendDigestFailed(ctx context.Context, discordUserID int64, slot ti
 		"be put together this time. Run /digest to try again, or wait for your next one.", when)})
 }
 
-// reportItems is every item a digest lists, for their icons.
+// reportItems is every item a digest names, for their icons.
 func reportItems(r trends.Report) []int64 {
 	var ids []int64
 	for _, cs := range [][]trends.Craft{r.Crafts, r.Learnable} {
@@ -97,6 +97,9 @@ func reportItems(r trends.Report) []int64 {
 	}
 	for _, m := range r.Materials {
 		ids = append(ids, m.ItemID)
+	}
+	if r.Tip != nil {
+		ids = append(ids, r.Tip.ItemID)
 	}
 	return ids
 }

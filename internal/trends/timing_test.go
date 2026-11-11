@@ -150,6 +150,12 @@ func TestTipFor(t *testing.T) {
 	if tip := tipFor(mine[1:], timings, items, ny(13)); tip != nil {
 		t.Errorf("1 PM tip = %+v, want none", tip)
 	}
+	// A material vendors sell isn't tipped, however cheap it gets: the vendor's price beats it.
+	vendored := buildTimings(partRows(3, 10, [4]int64{100, 100, 100, 40}, 30))
+	if tip := tipFor([]userItem{{3, "for Tailoring", false}}, vendored,
+		map[int64]item{3: {name: "Coarse Thread", vendor: 10}}, ny(9)); tip != nil {
+		t.Errorf("tip for a vendor's thread = %+v, want none", tip)
+	}
 	// Something the user sells is tipped for its dear part, not its cheap one: Wildvine gathered to sell gets
 	// its +25% mornings, though its -40% evenings are stronger.
 	if tip := tipFor([]userItem{{1, "Herbalism", true}}, timings, items, ny(9)); tip == nil ||

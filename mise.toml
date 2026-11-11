@@ -68,7 +68,8 @@ usage = 'arg "[sql]" help="A statement to run and print, instead of opening the 
 # SQL goes to sqlite3 on stdin, not as an argument, so it needs no quoting and
 # can start with a -- comment (as an argument, sqlite3 reads that as an
 # option): `mise run db:prod -- "$(cat query.sql)"`. AZDG_SSH replaces the ssh
-# command (default `ssh azdg`, from ~/.ssh/config; -t is added for the shell).
+# command (default `ssh azdg`, from ~/.ssh/config, and `ssh -t azdg` for the
+# interactive shell; a custom AZDG_SSH needs its own -t for that).
 run = '''
 db=/var/lib/azeroth-digest/azdg.db
 remote="sqlite3 -readonly -cmd '.timeout 5000'"

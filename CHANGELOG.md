@@ -28,6 +28,13 @@ Notable changes to azeroth-digest. The format follows
   history already stored (up to two weeks), so patterns can show within days.
   The database grows by about 2 MB more a day.
 
+### Fixed
+
+- A scheduled digest whose DM may have reached Discord without an answer
+  coming back (a timeout, or a restart mid-send) was tried again, which could
+  send it twice. It's now left as sent; only a send Discord refused is tried
+  again.
+
 ### Changed
 
 - Hourly prices of materials and consumables are kept for six weeks instead

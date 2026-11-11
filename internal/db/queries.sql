@@ -538,3 +538,12 @@ WHERE i.name LIKE '%' || sqlc.arg(query) || '%'
   )
 ORDER BY starts DESC, i.name
 LIMIT 25;
+
+-- name: ListItemPartPrices :many
+-- ListPartPrices for some items only.
+SELECT item_id, day, part, min_unit_buyout, p25_unit_buyout, quantity, snapshots, part_snapshots
+FROM item_prices_parts
+WHERE region = sqlc.arg(region) AND auction_house_id = sqlc.arg(auction_house_id)
+  AND day >= sqlc.arg(from_day) AND day < sqlc.arg(to_day)
+  AND item_id IN (sqlc.slice(item_ids))
+ORDER BY item_id, day, part;

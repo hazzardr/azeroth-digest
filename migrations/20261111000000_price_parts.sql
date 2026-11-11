@@ -23,9 +23,10 @@ ALTER TABLE item_prices_daily ADD COLUMN p25_unit_buyout INTEGER;
 --                   snapshots it was absent from as 0
 --   snapshots       how many of the part's snapshots listed it
 --   part_snapshots  how many snapshots the part had for that auction house
--- Hourly snapshots are pruned after two weeks, so this is the only history
--- of the time of day. Days are summarized once over; the first summarized day
--- can be partial (part_snapshots says so).
+-- Hourly snapshots are pruned (commodities after six weeks, gear after two),
+-- so past that this is the only history of the time of day. Days are
+-- summarized once over; the first summarized day can be partial
+-- (part_snapshots says so).
 CREATE TABLE item_prices_parts (
     region             TEXT    NOT NULL,
     auction_house_id   INTEGER NOT NULL,

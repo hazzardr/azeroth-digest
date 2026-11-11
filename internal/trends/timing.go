@@ -5,6 +5,7 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
+	"math"
 	"slices"
 	"time"
 
@@ -65,12 +66,22 @@ func (s PartStat) Signal(minDays int) int {
 	switch {
 	case s.Days < minDays:
 		return 0
-	case -s.Change >= minPattern && float64(s.Below) >= heldShare*float64(s.Days):
+	case s.cheap(minPattern, heldShare):
 		return -1
-	case s.Change >= minPattern && float64(s.Above) >= heldShare*float64(s.Days):
+	case s.dear(minPattern, heldShare):
 		return 1
 	}
 	return 0
+}
+
+// cheap reports whether the part is at least minChange below the day's usual price on at least share of its
+// days; dear, above. The one rule behind Signal, Low and High.
+func (s PartStat) cheap(minChange, share float64) bool {
+	return -s.Change >= minChange && float64(s.Below) >= share*float64(s.Days)
+}
+
+func (s PartStat) dear(minChange, share float64) bool {
+	return s.Change >= minChange && float64(s.Above) >= share*float64(s.Days)
 }
 
 // Timing is how one item's price moves through the day on one auction house.
@@ -99,14 +110,14 @@ type Side struct {
 func (t Timing) Low(minChange, share float64) Side {
 	p := t.extreme(-1)
 	s := t.Parts[p]
-	return Side{p, s, s.Days >= MinTimingDays && -s.Change >= minChange && float64(s.Below) >= share*float64(s.Days)}
+	return Side{p, s, s.Days >= MinTimingDays && s.cheap(minChange, share)}
 }
 
 // High is the dearest part of the day, like Low.
 func (t Timing) High(minChange, share float64) Side {
 	p := t.extreme(1)
 	s := t.Parts[p]
-	return Side{p, s, s.Days >= MinTimingDays && s.Change >= minChange && float64(s.Above) >= share*float64(s.Days)}
+	return Side{p, s, s.Days >= MinTimingDays && s.dear(minChange, share)}
 }
 
 // Pattern is the item's cheapest and dearest parts at the standard thresholds.
@@ -277,20 +288,36 @@ func medianFloat(values []float64) float64 {
 	return (values[n/2-1] + values[n/2]) / 2
 }
 
-// loadTimings reads every commodity's timing on the auction house over the TimingDays New York days before
-// now's.
-func loadTimings(ctx context.Context, q *db.Queries, region string, ah int64, now time.Time) (
+// loadTimings reads the items' timings on the auction house over the TimingDays New York days before now's; nil
+// items reads every commodity's.
+func loadTimings(ctx context.Context, q *db.Queries, region string, ah int64, now time.Time, items []int64) (
 	map[int64]*Timing, error,
 ) {
 	today, _ := pricing.PartOf(now)
-	rows, err := q.ListPartPrices(ctx, db.ListPartPricesParams{
-		Region: region, AuctionHouseID: ah,
-		FromDay: today.AddDate(0, 0, -TimingDays).Format(time.DateOnly), ToDay: today.Format(time.DateOnly),
+	from, to := today.AddDate(0, 0, -TimingDays).Format(time.DateOnly), today.Format(time.DateOnly)
+	if items == nil { // the whole market, for /flips
+		rows, err := q.ListPartPrices(ctx, db.ListPartPricesParams{
+			Region: region, AuctionHouseID: ah, FromDay: from, ToDay: to,
+		})
+		if err != nil {
+			return nil, fmt.Errorf("list prices by part of day: %w", err)
+		}
+		return buildTimings(rows), nil
+	}
+	if len(items) == 0 {
+		return map[int64]*Timing{}, nil
+	}
+	rows, err := q.ListItemPartPrices(ctx, db.ListItemPartPricesParams{
+		Region: region, AuctionHouseID: ah, FromDay: from, ToDay: to, ItemIds: items,
 	})
 	if err != nil {
 		return nil, fmt.Errorf("list prices by part of day: %w", err)
 	}
-	return buildTimings(rows), nil
+	converted := make([]db.ListPartPricesRow, len(rows))
+	for i, r := range rows {
+		converted[i] = db.ListPartPricesRow(r)
+	}
+	return buildTimings(converted), nil
 }
 
 // TimedItem is one of the user's items with a time-of-day pattern.
@@ -369,13 +396,13 @@ func (a *Analyzer) Timings(ctx context.Context, discordUserID int64, chars []lin
 		return r, err
 	}
 	mine := userItems(recipes, gatherable(chars, onMarket))
-	timings, err := loadTimings(ctx, q, a.Region, r.Market.AuctionHouse, now)
-	if err != nil {
-		return r, err
-	}
 	ids := make([]int64, len(mine))
 	for i, it := range mine {
 		ids[i] = it.id
+	}
+	timings, err := loadTimings(ctx, q, a.Region, r.Market.AuctionHouse, now, ids)
+	if err != nil {
+		return r, err
 	}
 	items, err := listItems(ctx, q, ids)
 	if err != nil {
@@ -383,7 +410,7 @@ func (a *Analyzer) Timings(ctx context.Context, discordUserID int64, chars []lin
 	}
 	for _, it := range mine {
 		t, ok := timings[it.id]
-		if !ok {
+		if !ok || items[it.id].vendor > 0 { // a vendor's fixed price beats any time of day
 			continue
 		}
 		r.Days = max(r.Days, t.Days)
@@ -435,7 +462,7 @@ func (a *Analyzer) ItemTiming(ctx context.Context, chars []link.Character, itemI
 		return r, err
 	}
 	r.Name = items[itemID].Name(itemID)
-	timings, err := loadTimings(ctx, q, a.Region, r.Market.AuctionHouse, now)
+	timings, err := loadTimings(ctx, q, a.Region, r.Market.AuctionHouse, now, []int64{itemID})
 	if err != nil {
 		return r, err
 	}
@@ -506,7 +533,7 @@ func (a *Analyzer) Flips(ctx context.Context, chars []link.Character, now time.T
 	var r FlipReport
 	r.Market, r.Followed = MarketOf(chars)
 	q := db.New(a.DB)
-	timings, err := loadTimings(ctx, q, a.Region, r.Market.AuctionHouse, now)
+	timings, err := loadTimings(ctx, q, a.Region, r.Market.AuctionHouse, now, nil)
 	if err != nil {
 		return r, err
 	}
@@ -582,7 +609,7 @@ func tipFor(mine []userItem, timings map[int64]*Timing, items map[int64]item, no
 	var best *Tip
 	for _, it := range mine {
 		t, ok := timings[it.id]
-		if !ok {
+		if !ok || items[it.id].vendor > 0 { // a vendor's fixed price beats any time of day
 			continue
 		}
 		side := t.Low(tipPattern, tipHeld)
@@ -592,7 +619,7 @@ func tipFor(mine []userItem, timings map[int64]*Timing, items map[int64]item, no
 		if !side.OK || !upcoming[side.Part] {
 			continue
 		}
-		if best == nil || abs(side.Change) > abs(best.Change) {
+		if best == nil || math.Abs(side.Change) > math.Abs(best.Change) {
 			best = &Tip{
 				ItemID: it.id, Item: items[it.id].Name(it.id), Part: side.Part, Tomorrow: side.Part < cur,
 				Change: side.Change,
@@ -600,11 +627,4 @@ func tipFor(mine []userItem, timings map[int64]*Timing, items map[int64]item, no
 		}
 	}
 	return best
-}
-
-func abs(f float64) float64 {
-	if f < 0 {
-		return -f
-	}
-	return f
 }
