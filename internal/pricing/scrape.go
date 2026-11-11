@@ -7,10 +7,14 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
+	"slices"
+	"sync"
 	"time"
 
 	"azeroth-digest/internal/blizzard"
 	"azeroth-digest/internal/db"
+	"azeroth-digest/internal/metrics"
 )
 
 const (
@@ -28,6 +32,10 @@ type Scraper struct {
 	DB     *sql.DB
 	// Now is the clock for fetched_at; nil means time.Now.
 	Now func() time.Time
+
+	mu sync.Mutex
+	// listed is each auction house's latest commodity listings, to estimate sales from the next snapshot.
+	listed map[houseKey]*commodityListings
 }
 
 // Result describes what happened to one auction house. Each AH has two kinds of snapshot, auctions and
@@ -73,6 +81,9 @@ type fetched struct {
 	lastModified time.Time
 	listings     int
 	stats        []ItemStats
+	// sales is units sold per item since the previous snapshot, for commodities with an estimate (salesOK).
+	sales   map[int64]int64
+	salesOK bool
 }
 
 func (s *Scraper) scrapeOne(ctx context.Context, rulesetID, ahID int) (Result, error) {
@@ -85,11 +96,18 @@ func (s *Scraper) scrapeOne(ctx context.Context, rulesetID, ahID int) (Result, e
 	}{
 		{kindAuctions, func(since time.Time) (fetched, error) {
 			snap, err := s.Client.Auctions(ctx, rulesetID, ahID, since)
-			return fetched{snap.LastModified, len(snap.Auctions), AggregateAuctions(snap.Auctions)}, err
+			return fetched{lastModified: snap.LastModified, listings: len(snap.Auctions),
+				stats: AggregateAuctions(snap.Auctions)}, err
 		}},
 		{kindCommodities, func(since time.Time) (fetched, error) {
 			snap, err := s.Client.Commodities(ctx, rulesetID, ahID, since)
-			return fetched{snap.LastModified, len(snap.Commodities), AggregateCommodities(snap.Commodities)}, err
+			f := fetched{lastModified: snap.LastModified, listings: len(snap.Commodities),
+				stats: AggregateCommodities(snap.Commodities)}
+			if err == nil {
+				f.sales, f.salesOK = s.compareCommodities(rulesetID, ahID,
+					s.publishedAt(snap.LastModified, kindCommodities), snap.Commodities)
+			}
+			return f, err
 		}},
 	}
 	for _, kind := range kinds {
@@ -125,21 +143,25 @@ func (s *Scraper) scrapeOne(ctx context.Context, rulesetID, ahID int) (Result, e
 			LastModified:   s.publishedAt(f.lastModified, kind.name),
 			FetchedAt:      s.now(),
 			Listings:       int64(f.listings),
-		}, f.stats)
+			SalesEstimated: boolInt(f.salesOK),
+		}, f.stats, f.sales)
 		if err != nil {
 			return res, fmt.Errorf("store %s: %w", kind.name, err)
 		}
 		if stored {
 			res.Stored++
+			countSales(kind.name, f)
 		}
 	}
 	res.Items = len(items)
 	return res, nil
 }
 
-// store writes one snapshot and its item prices in a transaction. It returns false, writing nothing, when the
-// publication is already stored. Empty snapshots are stored too, as a record that the AH was empty.
-func (s *Scraper) store(ctx context.Context, snap db.InsertSnapshotParams, stats []ItemStats) (bool, error) {
+// store writes one snapshot, its item prices and its estimated sales in a transaction. It returns false, writing
+// nothing, when the publication is already stored. Empty snapshots are stored too, as a record that the AH was
+// empty.
+func (s *Scraper) store(ctx context.Context, snap db.InsertSnapshotParams, stats []ItemStats, sales map[int64]int64,
+) (bool, error) {
 	tx, err := s.DB.BeginTx(ctx, nil)
 	if err != nil {
 		return false, fmt.Errorf("begin: %w", err)
@@ -169,6 +191,13 @@ func (s *Scraper) store(ctx context.Context, snap db.InsertSnapshotParams, stats
 			return false, fmt.Errorf("insert item %d [%s]: %w", st.ItemID, st.BonusLists, err)
 		}
 	}
+	for _, item := range slices.Sorted(maps.Keys(sales)) {
+		if err := q.InsertItemSale(ctx, db.InsertItemSaleParams{
+			SnapshotID: snapshotID, ItemID: item, UnitsSold: sales[item],
+		}); err != nil {
+			return false, fmt.Errorf("insert sales of item %d: %w", item, err)
+		}
+	}
 	if err := tx.Commit(); err != nil {
 		return false, fmt.Errorf("commit: %w", err)
 	}
@@ -190,4 +219,28 @@ func (s *Scraper) publishedAt(lastModified time.Time, kind string) time.Time {
 		return s.now()
 	}
 	return lastModified.UTC()
+}
+
+// countSales updates the sales metrics for a stored snapshot.
+func countSales(kind string, f fetched) {
+	if kind != kindCommodities {
+		return
+	}
+	if !f.salesOK {
+		metrics.CommoditySnapshots.WithLabelValues(metrics.SalesNone).Inc()
+		return
+	}
+	metrics.CommoditySnapshots.WithLabelValues(metrics.SalesEstimated).Inc()
+	var units int64
+	for _, n := range f.sales {
+		units += n
+	}
+	metrics.UnitsSold.Add(float64(units))
+}
+
+func boolInt(b bool) int64 {
+	if b {
+		return 1
+	}
+	return 0
 }

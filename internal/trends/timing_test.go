@@ -180,3 +180,73 @@ func TestUserItems(t *testing.T) {
 		}
 	}
 }
+
+// withSales gives rows units sold, estimated from sales of their part's snapshots (6 each in partRows).
+func withSales(rows []db.ListPartPricesRow, sold, sales int64) []db.ListPartPricesRow {
+	for i := range rows {
+		rows[i].UnitsSold, rows[i].SalesSnapshots = sold, sales
+	}
+	return rows
+}
+
+func TestBuildTimingsEstimatesUnitsSold(t *testing.T) {
+	// 10 sold a part from 5 of its 6 snapshots: 12 a part, 48 a day.
+	rows := withSales(partRows(1, 3, [4]int64{100, 125, 100, 60}, 30), 10, 5)
+	tm := buildTimings(rows)[1]
+	if perDay, ok := tm.Sales(); !ok || !near(perDay, 48) || tm.SoldDays != 3 ||
+		!near(tm.Parts[pricing.Evening].Sold, 12) {
+		t.Errorf("Sales = %v, %v over %d days, evening %v; want 48 a day over 3, 12 in the evening", perDay, ok,
+			tm.SoldDays, tm.Parts[pricing.Evening].Sold)
+	}
+
+	// Day 1 has no estimates (before sales were recorded), so it's left out, though its prices count; on day
+	// 2 the item had no evening row: none listed, none sold then.
+	rows = withSales(partRows(1, 3, [4]int64{100, 125, 100, 60}, 30), 10, 5)
+	for i := range 4 {
+		rows[i].SalesSnapshots = 0
+	}
+	rows = append(rows[:7], rows[8:]...)
+	tm = buildTimings(rows)[1]
+	if tm.Days != 3 || tm.SoldDays != 2 || !near(tm.SoldPerDay, (48+36)/2.0) {
+		t.Errorf("%d price days, %d sales days, %v a day; want 3, 2 and the median of 48 and 36", tm.Days,
+			tm.SoldDays, tm.SoldPerDay)
+	}
+	// Half a part's snapshots estimated is enough; fewer and the day doesn't count.
+	rows = withSales(partRows(1, 2, [4]int64{100, 125, 100, 60}, 30), 10, 3)
+	rows[0].SalesSnapshots = 2
+	if tm := buildTimings(rows)[1]; tm.SoldDays != 1 {
+		t.Errorf("%d sales days, want 1: day 1's night had 2 of 6 snapshots estimated", tm.SoldDays)
+	}
+	// One day of estimates isn't enough to show.
+	if _, ok := buildTimings(withSales(partRows(1, 1, [4]int64{100, 125, 100, 60}, 30), 10, 6))[1].Sales(); ok {
+		t.Errorf("one day of sales estimates shouldn't show; MinSoldDays is %d", MinSoldDays)
+	}
+}
+
+func TestFlipOfUsesSales(t *testing.T) {
+	// 10 a part (3 in the dear morning): the flip resells at most the 3 a morning sells, not 20.
+	rows := withSales(partRows(1, 10, [4]int64{100, 125, 100, 60}, 30), 10, 6)
+	for i := range rows {
+		if pricing.Part(rows[i].Part) == pricing.Morning {
+			rows[i].UnitsSold = 3
+		}
+	}
+	f, ok := flipOf(buildTimings(rows)[1])
+	if !ok || !f.SalesOK || !near(f.SoldPerDay, 33) || !near(f.SoldWhenDear, 3) || !near(f.resellable(), 3) {
+		t.Errorf("flipOf = %+v, %v; want 33 sold a day, 3 in the morning, so 3 resellable", f, ok)
+	}
+	// Nothing sells when it's dear: no flip.
+	for i := range rows {
+		if pricing.Part(rows[i].Part) == pricing.Morning {
+			rows[i].UnitsSold = 0
+		}
+	}
+	if f, ok := flipOf(buildTimings(rows)[1]); ok {
+		t.Errorf("flipOf = %+v; nothing sells in the morning, so there's nobody to resell to", f)
+	}
+	// Without estimates yet, a flip goes by what's listed, as before.
+	f, ok = flipOf(buildTimings(partRows(1, 10, [4]int64{100, 125, 100, 60}, 30))[1])
+	if !ok || f.SalesOK || !near(f.resellable(), 20) {
+		t.Errorf("flipOf without sales = %+v, %v; want 20 resellable from 30 listed", f, ok)
+	}
+}

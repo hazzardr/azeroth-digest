@@ -76,6 +76,25 @@ var Digests = factory.NewCounterVec(prometheus.CounterOpts{
 	Help: "Digest DM sends, by result.",
 }, []string{resultLabel})
 
+// Sales estimate outcomes, for CommoditySnapshots' sales label.
+const (
+	SalesEstimated = "estimated"
+	SalesNone      = "none" // the first since starting, or too long after the one before
+)
+
+// CommoditySnapshots counts stored commodity snapshots by whether their sales were estimated from the one
+// before. All "none" after the first hour means the comparison isn't happening.
+var CommoditySnapshots = factory.NewCounterVec(prometheus.CounterOpts{
+	Name: "azdg_commodity_snapshots_total",
+	Help: "Commodity snapshots stored, by whether their sales were estimated from the one before.",
+}, []string{"sales"})
+
+// UnitsSold counts estimated commodity units sold, over every auction house.
+var UnitsSold = factory.NewCounter(prometheus.CounterOpts{
+	Name: "azdg_estimated_units_sold_total",
+	Help: "Estimated commodity units sold, over every auction house: a lower bound.",
+})
+
 // Start every bounded series at 0, so the first link or digest after a restart shows up in increase().
 func init() {
 	for _, r := range []string{LinkLinked, LinkCancelled, LinkIncomplete, LinkExpired, LinkNoCharacters, LinkFailed} {
@@ -83,6 +102,9 @@ func init() {
 	}
 	for _, r := range []string{DigestSent, DigestRetrying, DigestFailed, DigestMaybeSent} {
 		Digests.WithLabelValues(r)
+	}
+	for _, s := range []string{SalesEstimated, SalesNone} {
+		CommoditySnapshots.WithLabelValues(s)
 	}
 }
 

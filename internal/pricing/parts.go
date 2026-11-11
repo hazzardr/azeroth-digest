@@ -101,23 +101,35 @@ func (s *Scraper) rollUpPartDay(ctx context.Context, region string, day time.Tim
 	if err != nil {
 		return fmt.Errorf("list snapshots: %w", err)
 	}
-	perPart := map[housePart]int64{}
+	perPart, salesPart := map[housePart]int64{}, map[housePart]int64{}
 	stats := map[partVariant]*dayStats{}
+	get := func(v partVariant) *dayStats {
+		st, ok := stats[v]
+		if !ok {
+			st = &dayStats{}
+			stats[v] = st
+		}
+		return st
+	}
 	for _, snap := range snaps {
 		_, part := PartOf(snap.LastModified)
-		perPart[housePart{snap.AuctionHouseID, part}]++
+		hp := housePart{snap.AuctionHouseID, part}
+		perPart[hp]++
 		prices, err := q.ListSnapshotPrices(ctx, snap.ID)
 		if err != nil {
 			return fmt.Errorf("snapshot %d prices: %w", snap.ID, err)
 		}
 		for _, p := range prices {
-			v := partVariant{snap.AuctionHouseID, p.ItemID, part}
-			st, ok := stats[v]
-			if !ok {
-				st = &dayStats{}
-				stats[v] = st
-			}
-			st.add(p)
+			get(partVariant{snap.AuctionHouseID, p.ItemID, part}).add(p)
+		}
+		if snap.SalesEstimated == 0 {
+			continue
+		}
+		salesPart[hp]++
+		if err := addSales(ctx, q, snap.ID, func(item int64) *dayStats {
+			return get(partVariant{snap.AuctionHouseID, item, part})
+		}); err != nil {
+			return err
 		}
 	}
 
@@ -130,13 +142,15 @@ func (s *Scraper) rollUpPartDay(ctx context.Context, region string, day time.Tim
 	dayText := day.Format(dayLayout)
 	for _, v := range sortedPartVariants(stats) {
 		st := stats[v]
-		total := perPart[housePart{v.ah, v.part}]
+		hp := housePart{v.ah, v.part}
+		total := perPart[hp]
 		if err := qtx.UpsertPartPrice(ctx, db.UpsertPartPriceParams{
 			Region: region, AuctionHouseID: v.ah, ItemID: v.item, Day: dayText, Part: int64(v.part),
 			MinUnitBuyout: median(st.mins), P10UnitBuyout: median(st.p10s), P25UnitBuyout: median(st.p25s),
 			MedianUnitBuyout: median(st.medians),
 			Quantity:         float64(st.quantity) / float64(total), // absent snapshots count as nothing listed
 			Snapshots:        st.snapshots, PartSnapshots: total,
+			UnitsSold: st.sold, SalesSnapshots: salesPart[hp],
 		}); err != nil {
 			return fmt.Errorf("store item %d: %w", v.item, err)
 		}

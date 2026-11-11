@@ -98,15 +98,34 @@ func (a *Analyzer) Report(ctx context.Context, discordUserID int64, chars []link
 	r.Learnable = p.topLearnable(unknown)
 	r.Materials = topMaterials(gathered, items, series)
 	// The tip is one optional line: failing to work it out drops it, not the digest.
+	// The tip and units sold are extras: failing to work them out drops them, not the digest.
 	mine := userItems(recipes, gathered)
-	mineIDs := make([]int64, len(mine))
-	for i, it := range mine {
-		mineIDs[i] = it.id
+	timedIDs := make([]int64, 0, len(mine)+len(unknown))
+	for _, it := range mine {
+		timedIDs = append(timedIDs, it.id)
 	}
-	if timings, err := loadTimings(ctx, q, a.Region, r.Market.AuctionHouse, now, mineIDs); err != nil {
-		slog.WarnContext(ctx, "work out the digest's timing tip", slog.Any("err", err))
-	} else {
-		r.Tip = tipFor(mine, timings, items, now)
+	for _, rc := range unknown {
+		timedIDs = append(timedIDs, rc.product)
+	}
+	timings, err := loadTimings(ctx, q, a.Region, r.Market.AuctionHouse, now, timedIDs)
+	if err != nil {
+		slog.WarnContext(ctx, "work out the digest's timing tip and units sold", slog.Any("err", err))
+		return r, nil
+	}
+	r.Tip = tipFor(mine, timings, items, now)
+	sales := func(item int64) (float64, bool) {
+		if t, ok := timings[item]; ok {
+			return t.Sales()
+		}
+		return 0, false
+	}
+	for _, crafts := range [][]Craft{r.Crafts, r.Learnable} {
+		for i := range crafts {
+			crafts[i].SoldPerDay, crafts[i].SoldOK = sales(crafts[i].ItemID)
+		}
+	}
+	for i := range r.Materials {
+		r.Materials[i].SoldPerDay, r.Materials[i].SoldOK = sales(r.Materials[i].ItemID)
 	}
 	return r, nil
 }

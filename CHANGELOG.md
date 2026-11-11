@@ -16,6 +16,17 @@ Notable changes to azeroth-digest. The format follows
   schedule), when the newest auction data was fetched, and counts of Discord
   commands and other interactions, Battle.net link results and digest sends.
   Keep it off the public port: the counts say how many people use the bot.
+- Estimated sales: crafts, materials, `/timing` and `/flips` say about how
+  many of an item sell a day (and `/timing item:` how many in each part of
+  the day), once there are two days of estimates. The API doesn't report
+  sales, so they're worked out each hour from which of the cheapest listings
+  disappeared, a lower bound. `/flips` now counts only what usually sells
+  when it's dear, and drops items that don't.
+- Metrics for the estimates: `azdg_commodity_snapshots_total{sales}` and
+  `azdg_estimated_units_sold_total`.
+- The database grows by about 1 MB more a day (kept with the hourly
+  snapshots), and `serve` holds each auction house's latest commodity listings
+  in memory, tens of MB.
 
 ## [0.5.0] - 2026-11-11
 

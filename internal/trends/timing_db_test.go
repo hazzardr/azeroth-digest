@@ -34,13 +34,15 @@ func partsFixture(t *testing.T) *trends.Analyzer {
 		for d := 1; d <= 10; d++ {
 			day := time.Date(2026, 11, 20-d, 0, 0, 0, 0, time.UTC).Format(time.DateOnly)
 			for p, price := range prices {
+				// 10 sold each part, estimated from 5 of its 6 snapshots: 12 a part, 48 a day.
 				exec(t, sqlDB, fmt.Sprintf(`INSERT INTO item_prices_parts VALUES ('us', 113, %d, '%s', %d, %d, NULL,
-					NULL, %d, 30, 6, 6)`, item, day, p, price, price))
+					NULL, %d, 30, 6, 6, 10, 5)`, item, day, p, price, price))
 			}
 		}
 	}
 	// Today's rows aren't summarized yet; one here would be ignored.
-	exec(t, sqlDB, `INSERT INTO item_prices_parts VALUES ('us', 113, 2589, '2026-11-20', 0, 1, NULL, NULL, 1, 30, 6, 6)`)
+	exec(t, sqlDB, `INSERT INTO item_prices_parts VALUES ('us', 113, 2589, '2026-11-20', 0, 1, NULL, NULL, 1, 30, 6, 6,
+		0, 6)`)
 	return &trends.Analyzer{DB: sqlDB, Region: "us"}
 }
 
@@ -75,6 +77,10 @@ func TestFlipsFromTheDatabase(t *testing.T) {
 	if !slices.Equal(got, []int64{2512, 2589, 17056}) || fr.Days != 10 || fr.Market.AuctionHouse != 113 {
 		t.Errorf("Flips = %v (%+v), want Rough Arrow, Linen Cloth and Light Feather", got, fr)
 	}
+	if f := fr.Flips[0]; !f.SalesOK || f.SoldPerDay != 48 || f.SoldWhenDear != 12 {
+		t.Errorf("first flip's sales = %v a day, %v when dear (%v); want 48 and 12", f.SoldPerDay, f.SoldWhenDear,
+			f.SalesOK)
+	}
 }
 
 func TestReportTipFromTheDatabase(t *testing.T) {
@@ -84,6 +90,18 @@ func TestReportTipFromTheDatabase(t *testing.T) {
 	}
 	if r.Tip == nil || r.Tip.ItemID != 2589 || r.Tip.Part != pricing.Evening || r.Tip.Tomorrow {
 		t.Errorf("digest tip = %+v, want Linen Cloth this evening", r.Tip)
+	}
+	// The bolt has prices by part, with sales: its craft shows them. The vest has none.
+	bolt := false
+	for _, c := range r.Crafts {
+		want := c.ItemID == 2996
+		bolt = bolt || want
+		if c.SoldOK != want || (want && c.SoldPerDay != 48) {
+			t.Errorf("craft %s: sold %v a day (%v), want 48 only for the bolt", c.Item, c.SoldPerDay, c.SoldOK)
+		}
+	}
+	if !bolt {
+		t.Errorf("crafts = %+v, want the bolt among them", r.Crafts)
 	}
 }
 

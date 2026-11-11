@@ -11,6 +11,9 @@ type Material struct {
 	Item       string
 	Profession string
 	Series     Series
+	// SoldPerDay is about how many sell a day on the market, when SoldOK, like Craft's.
+	SoldPerDay float64
+	SoldOK     bool
 	score      float64
 }
 

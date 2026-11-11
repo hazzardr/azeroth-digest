@@ -29,6 +29,9 @@ type Craft struct {
 	ProfitOK [Month + 1]bool
 	// Made names the materials it's cheaper to craft yourself than to buy.
 	Made []string
+	// SoldPerDay is about how many of the item sell a day on the market, when SoldOK (MinSoldDays of estimates).
+	SoldPerDay float64
+	SoldOK     bool
 }
 
 // ProfitChange is the change in profit per craft from window w to now, in copper.

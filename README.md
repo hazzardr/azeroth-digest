@@ -55,8 +55,9 @@ Commands, all in the bot's DM:
   its week once there are 3 of each weekday. Patterns need 5 days of history.
 - `/flips` lists materials, consumables and ammunition that are usually
   cheap in one part of the day and dear enough in another to clear the 5%
-  auction house cut by 10% or more, with enough listed to buy. It flags early
-  data under 21 days.
+  auction house cut by 10% or more, with enough listed to buy and, once
+  there are sales estimates, enough selling when it's dear to resell. It
+  flags early data under 21 days.
 
 The digest follows the auction house your characters trade on. Only PvP
 Horde for now; `trends.Markets` maps a ruleset and faction to an auction
@@ -81,6 +82,15 @@ When one of your items is usually much cheaper (a material you buy) or
 dearer (something you make or gather) in the next part of the day or two,
 the digest ends with one ⏰ line saying so, at most one a digest, and none on
 most days.
+
+Crafts, materials, `/timing` and `/flips` say about how many of an item sell
+a day, once there are two days of estimates. The API lists only what's for
+sale, so sales are estimated hourly: buyers take the cheapest units first,
+so the run of an item's cheapest listings that disappeared since the last
+snapshot, plus the units taken off the listing that ends the run, is what
+sold. Listings pulled by undercut sellers sit above the run and don't count.
+Units posted and bought within the same hour aren't seen, so it's a lower
+bound.
 
 Each item in the lists links to its page on Wowhead's Forever database. A
 digest that would go past Discord's 4,000-character limit drops the links,
@@ -172,6 +182,13 @@ and run `azeroth-digest serve`. They can rely on the following.
   expect roughly 1.1 GB of them, plus the daily and part-of-day tables
   growing by about 8 MB a day together. The nightly backup doubles all of it.
   `azeroth-digest pricing rollup` runs this step on its own.
+- **Sales estimates:** each commodity snapshot is compared with the one
+  before it from the same auction house, which `serve` keeps in memory (tens
+  of MB for every auction house in a region). So the first snapshot after a
+  start has no estimate, nor does one more than 2.5 hours after the last. The
+  estimates (`item_sales`, about 1 MB a day) go with their hourly snapshot,
+  and are summed into the daily and part-of-day tables, kept for good. The
+  `pricing scrape` command, a process of its own, makes none.
 - **Digests:** `serve` checks every minute for digest DMs due at 9 AM or
   6 PM New York time, and sends one up to an hour late after a restart. Each
   is recorded before it's sent, so it goes out at most once. A failed send
@@ -203,6 +220,8 @@ and run `azeroth-digest serve`. They can rely on the following.
   | `azdg_discord_interactions_total{kind,command,result}` | counter | `kind` is `command`, `autocomplete`, `component` or `modal`; `command` is empty for the last two; `result` is `ok` or `error` |
   | `azdg_battlenet_links_total{result}` | counter | Link callbacks: `linked`, `cancelled`, `expired`, `no_characters`, `incomplete`, `failed` |
   | `azdg_digests_total{result}` | counter | Digest sends: `sent`, `retrying`, `failed` (gave up), `maybe_sent` |
+  | `azdg_commodity_snapshots_total{sales}` | counter | Commodity snapshots stored: `estimated` (sales worked out from the one before) or `none`. Only `none` past the first hour means estimates have stopped |
+  | `azdg_estimated_units_sold_total` | counter | Estimated commodity units sold, over every auction house |
 
   The database gauges are read at each scrape. Counters start at 0 on every
   start. Go runtime and process metrics are included too.

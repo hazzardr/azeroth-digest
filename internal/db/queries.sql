@@ -1,7 +1,8 @@
 -- name: InsertSnapshot :one
 -- Returns sql.ErrNoRows when this publication is already stored.
-INSERT INTO snapshots (region, ruleset_id, auction_house_id, kind, last_modified, fetched_at, listings)
-VALUES (?, ?, ?, ?, ?, ?, ?)
+INSERT INTO snapshots (region, ruleset_id, auction_house_id, kind, last_modified, fetched_at, listings,
+                       sales_estimated)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?)
 ON CONFLICT DO NOTHING
 RETURNING id;
 
@@ -329,7 +330,7 @@ ORDER BY day;
 
 -- name: ListDaySnapshots :many
 -- The snapshots published in [from, to), for one day's rollup.
-SELECT id, auction_house_id, kind
+SELECT id, auction_house_id, kind, sales_estimated
 FROM snapshots
 WHERE region = sqlc.arg(region) AND last_modified >= sqlc.arg(from_time) AND last_modified < sqlc.arg(to_time)
 ORDER BY auction_house_id, kind, last_modified;
@@ -342,9 +343,11 @@ WHERE snapshot_id = ?;
 -- name: UpsertDailyPrice :exec
 INSERT INTO item_prices_daily (region, auction_house_id, kind, item_id, bonus_lists, day, min_unit_buyout,
                                p10_unit_buyout, p25_unit_buyout, median_unit_buyout, quantity, snapshots,
-                               day_snapshots)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                               day_snapshots, units_sold, sales_snapshots)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 ON CONFLICT (region, auction_house_id, item_id, bonus_lists, day, kind) DO UPDATE SET
+    units_sold = excluded.units_sold,
+    sales_snapshots = excluded.sales_snapshots,
     min_unit_buyout = excluded.min_unit_buyout,
     p10_unit_buyout = excluded.p10_unit_buyout,
     p25_unit_buyout = excluded.p25_unit_buyout,
@@ -451,6 +454,7 @@ FROM item_prices_daily
 WHERE region = sqlc.arg(region) AND auction_house_id = sqlc.arg(auction_house_id)
   AND day >= sqlc.arg(since_day)
   AND bonus_lists = ''
+  AND snapshots > 0 -- not items that only sold out
   AND item_id IN (sqlc.slice(item_ids));
 
 -- name: ListUnknownProfessionRecipes :many
@@ -493,7 +497,7 @@ LIMIT 1;
 
 -- name: ListCommoditySnapshots :many
 -- The commodity snapshots published in [from, to), for one New York day's parts.
-SELECT id, auction_house_id, last_modified
+SELECT id, auction_house_id, last_modified, sales_estimated
 FROM snapshots
 WHERE region = sqlc.arg(region) AND kind = 'commodities'
   AND last_modified >= sqlc.arg(from_time) AND last_modified < sqlc.arg(to_time)
@@ -501,9 +505,12 @@ ORDER BY auction_house_id, last_modified;
 
 -- name: UpsertPartPrice :exec
 INSERT INTO item_prices_parts (region, auction_house_id, item_id, day, part, min_unit_buyout, p10_unit_buyout,
-                               p25_unit_buyout, median_unit_buyout, quantity, snapshots, part_snapshots)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                               p25_unit_buyout, median_unit_buyout, quantity, snapshots, part_snapshots,
+                               units_sold, sales_snapshots)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 ON CONFLICT (region, auction_house_id, item_id, day, part) DO UPDATE SET
+    units_sold = excluded.units_sold,
+    sales_snapshots = excluded.sales_snapshots,
     min_unit_buyout = excluded.min_unit_buyout,
     p10_unit_buyout = excluded.p10_unit_buyout,
     p25_unit_buyout = excluded.p25_unit_buyout,
@@ -519,7 +526,8 @@ ON CONFLICT DO NOTHING;
 
 -- name: ListPartPrices :many
 -- Every commodity's prices by part of day on one auction house, for New York days in [from_day, to_day).
-SELECT item_id, day, part, min_unit_buyout, p25_unit_buyout, quantity, snapshots, part_snapshots
+SELECT item_id, day, part, min_unit_buyout, p25_unit_buyout, quantity, snapshots, part_snapshots,
+       units_sold, sales_snapshots
 FROM item_prices_parts
 WHERE region = sqlc.arg(region) AND auction_house_id = sqlc.arg(auction_house_id)
   AND day >= sqlc.arg(from_day) AND day < sqlc.arg(to_day)
@@ -541,7 +549,8 @@ LIMIT 25;
 
 -- name: ListItemPartPrices :many
 -- ListPartPrices for some items only.
-SELECT item_id, day, part, min_unit_buyout, p25_unit_buyout, quantity, snapshots, part_snapshots
+SELECT item_id, day, part, min_unit_buyout, p25_unit_buyout, quantity, snapshots, part_snapshots,
+       units_sold, sales_snapshots
 FROM item_prices_parts
 WHERE region = sqlc.arg(region) AND auction_house_id = sqlc.arg(auction_house_id)
   AND day >= sqlc.arg(from_day) AND day < sqlc.arg(to_day)
@@ -565,3 +574,12 @@ SELECT
      WHERE s.muted = 1
        AND EXISTS (SELECT 1 FROM digest_professions d WHERE d.discord_user_id = s.discord_user_id)) AS muted_digests,
     (SELECT CAST(COALESCE(STRFTIME('%s', MAX(fetched_at)), 0) AS INTEGER) FROM snapshots) AS last_snapshot;
+
+-- name: InsertItemSale :exec
+INSERT INTO item_sales (snapshot_id, item_id, units_sold)
+VALUES (?, ?, ?);
+
+-- name: ListSnapshotSales :many
+SELECT item_id, units_sold
+FROM item_sales
+WHERE snapshot_id = ?;

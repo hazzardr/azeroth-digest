@@ -186,3 +186,77 @@ func TestDigestTip(t *testing.T) {
 		t.Errorf("upcomingPart(night) = %q", got)
 	}
 }
+
+func TestUnitsSoldShow(t *testing.T) {
+	if got := soldText(0.3); got != "rarely sells" {
+		t.Errorf("soldText(0.3) = %q", got)
+	}
+	if got := soldText(1240.4); got != "about 1,240 sold a day" {
+		t.Errorf("soldText(1240.4) = %q", got)
+	}
+
+	slot := time.Date(2026, 11, 6, 9, 0, 0, 0, digest.Location)
+	r := fullReport()
+	r.Crafts, r.Learnable, r.Materials = r.Crafts[:1], nil, r.Materials[:1]
+	r.Crafts[0].SoldPerDay, r.Crafts[0].SoldOK = 40, true
+	r.Materials[0].SoldPerDay, r.Materials[0].SoldOK = 300, true
+	text := DigestText(slot, testCharacters(1, 1), r)
+	for _, want := range []string{"making your own Bolt of Woolen Cloth and Bolt of Linen Cloth · about 40 sold a day",
+		"1,234 listed · → 0% vs 30 days · about 300 sold a day"} {
+		if !strings.Contains(text, want) {
+			t.Errorf("digest missing %q:\n%s", want, text)
+		}
+	}
+
+	w := wildvine(2449)
+	w.SoldPerDay, w.SoldDays = 310, 3
+	w.Parts[pricing.Evening].Sold = 120
+	text = cardText(t, itemTimingCard(trends.ItemTiming{Market: trends.Markets[0], Followed: true, Timing: w,
+		Name: "Wildvine"}, nil))
+	for _, want := range []string{"below on 9 of 10 days · 1,700 listed, 120 sold",
+		"Usually 6s 60c · 1,216 listed · about 310 sold a day."} {
+		if !strings.Contains(text, want) {
+			t.Errorf("/timing item missing %q:\n%s", want, text)
+		}
+	}
+	tr := trends.TimingReport{Market: trends.Markets[0], Followed: true, Days: 10,
+		Items: []trends.TimedItem{{Timing: w, Label: "Herbalism"}}}
+	if text := cardText(t, timingCard(tr, nil)); !strings.Contains(text, "1,216 listed · about 310 sold a day") {
+		t.Errorf("/timing missing units sold:\n%s", text)
+	}
+	f := trends.Flip{ItemID: 2449, Item: "Strong Anti-Venom", Buy: pricing.Evening, Sell: pricing.Night,
+		BuyPrice: 510, SellPrice: 745, Profit: 197, Margin: 0.386, Listed: 787, Held: 9, Days: 10,
+		SoldPerDay: 120, SoldWhenDear: 40, SalesOK: true}
+	text = cardText(t, flipsCard(trends.FlipReport{Market: trends.Markets[0], Followed: true, Days: 30,
+		Flips: []trends.Flip{f}}, nil))
+	if !strings.Contains(text, "about 787 listed when it's cheap · about 120 sold a day, 40 of them at night") {
+		t.Errorf("/flips missing units sold:\n%s", text)
+	}
+}
+
+// TestDigestWithUnitsSoldFits: the longest digest, with units sold on every item, still fits Discord's limit
+// once it drops what it must.
+func TestDigestWithUnitsSoldFits(t *testing.T) {
+	slot := time.Date(2026, 11, 6, 9, 0, 0, 0, digest.Location)
+	r := fullReport()
+	for _, cs := range [][]trends.Craft{r.Crafts, r.Learnable} {
+		for i := range cs {
+			cs[i].SoldPerDay, cs[i].SoldOK = 12345, true
+		}
+	}
+	for i := range r.Materials {
+		r.Materials[i].SoldPerDay, r.Materials[i].SoldOK = 12345, true
+	}
+	r.Tip = &trends.Tip{ItemID: 100000, Item: "Heavy Woolen Gloves of the Longest Name", Part: pricing.Evening,
+		Change: -0.37}
+	icons := map[int64]string{}
+	for _, id := range reportItems(r) {
+		icons[id] = fmt.Sprintf("<:item_%d:1234567890123456789>", id)
+	}
+	card := digestCard(slot, testCharacters(8, 7), r, icons)
+	if n := cardTextLen(card); n > maxCardText {
+		t.Errorf("%d characters, over Discord's %d", n, maxCardText)
+	}
+	t.Logf("longest digest with units sold: %d characters, %s", cardTextLen(card),
+		map[bool]string{true: "kept its icons", false: "dropped its icons"}[strings.Contains(cardTexts(card)[1], "<:item_")])
+}

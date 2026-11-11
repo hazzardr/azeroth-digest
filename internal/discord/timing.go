@@ -243,6 +243,9 @@ func writeTimedItem(b *strings.Builder, n int, it trends.TimedItem, style itemSt
 	}
 	b.WriteString(strings.Join(sides, " · "))
 	fmt.Fprintf(b, "\n-# Usually %s · %s listed", trends.Money(it.Price), units(it.Listed))
+	if perDay, ok := it.Sales(); ok {
+		b.WriteString(" · " + soldText(perDay))
+	}
 }
 
 func timingFooter(r trends.TimingReport) string {
@@ -286,11 +289,18 @@ func itemTimingCard(it trends.ItemTiming, icons map[int64]string) []discord.Layo
 				fmt.Fprintf(&b, "%s %s · ⬜ no data\n", partEmoji[p], partNames[p])
 				continue
 			}
-			fmt.Fprintf(&b, "%s %s · %s **%s** · %s · %s listed\n", partEmoji[p], partNames[p],
+			fmt.Fprintf(&b, "%s %s · %s **%s** · %s · %s listed", partEmoji[p], partNames[p],
 				signalSquare(s.Signal(trends.MinTimingDays)), signedPercent(s.Change), heldText(s), units(s.Listed))
+			if _, ok := t.Sales(); ok {
+				fmt.Fprintf(&b, ", %s sold", units(s.Sold))
+			}
+			b.WriteString("\n")
 		}
-		fmt.Fprintf(&b, "-# Usually %s · %s listed. 🟩 a cheap part, 🟥 a dear one: 10%% or more off, on most days.",
-			trends.Money(t.Price), units(t.Listed))
+		fmt.Fprintf(&b, "-# Usually %s · %s listed", trends.Money(t.Price), units(t.Listed))
+		if perDay, ok := t.Sales(); ok {
+			b.WriteString(" · " + soldText(perDay))
+		}
+		b.WriteString(". 🟩 a cheap part, 🟥 a dear one: 10% or more off, on most days.")
 		parts = append(parts, discord.NewTextDisplay(b.String()), discord.NewSmallSeparator(),
 			discord.NewTextDisplay(weekText(t)))
 		return []discord.LayoutComponent{discord.NewContainer(parts...).WithAccentColor(colorSuccess)}
@@ -369,6 +379,10 @@ func flipsCard(r trends.FlipReport, icons map[int64]string) []discord.LayoutComp
 				"-# Held on %d of %d days · about %s listed when it's cheap",
 				i+1, style.name(f.ItemID, f.Item), partWhen(f.Buy), trends.Money(f.BuyPrice), partWhen(f.Sell),
 				trends.Money(f.SellPrice), trends.Money(f.Profit), percent(f.Margin), f.Held, f.Days, units(f.Listed))
+			if f.SalesOK {
+				fmt.Fprintf(&b, " · %s, %s of them %s", soldText(f.SoldPerDay), units(f.SoldWhenDear),
+					strings.Trim(partWhen(f.Sell), "*"))
+			}
 		}
 		parts = append(parts, discord.NewTextDisplay(b.String()))
 		return []discord.LayoutComponent{discord.NewContainer(parts...).WithAccentColor(colorSuccess)}

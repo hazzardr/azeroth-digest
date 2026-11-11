@@ -109,6 +109,8 @@ type ItemPricesDaily struct {
 	DaySnapshots     int64
 	P10UnitBuyout    sql.NullInt64
 	P25UnitBuyout    sql.NullInt64
+	UnitsSold        int64
+	SalesSnapshots   int64
 }
 
 type ItemPricesPart struct {
@@ -124,6 +126,14 @@ type ItemPricesPart struct {
 	Quantity         float64
 	Snapshots        int64
 	PartSnapshots    int64
+	UnitsSold        int64
+	SalesSnapshots   int64
+}
+
+type ItemSale struct {
+	SnapshotID int64
+	ItemID     int64
+	UnitsSold  int64
 }
 
 type LinkState struct {
@@ -184,4 +194,5 @@ type Snapshot struct {
 	LastModified   time.Time
 	FetchedAt      time.Time
 	Listings       int64
+	SalesEstimated int64
 }

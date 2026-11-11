@@ -456,6 +456,22 @@ func (q *Queries) InsertItemPrice(ctx context.Context, arg InsertItemPriceParams
 	return err
 }
 
+const insertItemSale = `-- name: InsertItemSale :exec
+INSERT INTO item_sales (snapshot_id, item_id, units_sold)
+VALUES (?, ?, ?)
+`
+
+type InsertItemSaleParams struct {
+	SnapshotID int64
+	ItemID     int64
+	UnitsSold  int64
+}
+
+func (q *Queries) InsertItemSale(ctx context.Context, arg InsertItemSaleParams) error {
+	_, err := q.db.ExecContext(ctx, insertItemSale, arg.SnapshotID, arg.ItemID, arg.UnitsSold)
+	return err
+}
+
 const insertLinkState = `-- name: InsertLinkState :exec
 INSERT INTO link_states (state_hash, discord_user_id, expires_at)
 VALUES (?, ?, ?)
@@ -570,8 +586,9 @@ func (q *Queries) InsertRollup(ctx context.Context, arg InsertRollupParams) erro
 }
 
 const insertSnapshot = `-- name: InsertSnapshot :one
-INSERT INTO snapshots (region, ruleset_id, auction_house_id, kind, last_modified, fetched_at, listings)
-VALUES (?, ?, ?, ?, ?, ?, ?)
+INSERT INTO snapshots (region, ruleset_id, auction_house_id, kind, last_modified, fetched_at, listings,
+                       sales_estimated)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?)
 ON CONFLICT DO NOTHING
 RETURNING id
 `
@@ -584,6 +601,7 @@ type InsertSnapshotParams struct {
 	LastModified   time.Time
 	FetchedAt      time.Time
 	Listings       int64
+	SalesEstimated int64
 }
 
 // Returns sql.ErrNoRows when this publication is already stored.
@@ -596,6 +614,7 @@ func (q *Queries) InsertSnapshot(ctx context.Context, arg InsertSnapshotParams) 
 		arg.LastModified,
 		arg.FetchedAt,
 		arg.Listings,
+		arg.SalesEstimated,
 	)
 	var id int64
 	err := row.Scan(&id)
@@ -897,7 +916,7 @@ func (q *Queries) ListCharactersWithoutRuleset(ctx context.Context, region strin
 }
 
 const listCommoditySnapshots = `-- name: ListCommoditySnapshots :many
-SELECT id, auction_house_id, last_modified
+SELECT id, auction_house_id, last_modified, sales_estimated
 FROM snapshots
 WHERE region = ?1 AND kind = 'commodities'
   AND last_modified >= ?2 AND last_modified < ?3
@@ -914,6 +933,7 @@ type ListCommoditySnapshotsRow struct {
 	ID             int64
 	AuctionHouseID int64
 	LastModified   time.Time
+	SalesEstimated int64
 }
 
 // The commodity snapshots published in [from, to), for one New York day's parts.
@@ -926,7 +946,12 @@ func (q *Queries) ListCommoditySnapshots(ctx context.Context, arg ListCommodityS
 	var items []ListCommoditySnapshotsRow
 	for rows.Next() {
 		var i ListCommoditySnapshotsRow
-		if err := rows.Scan(&i.ID, &i.AuctionHouseID, &i.LastModified); err != nil {
+		if err := rows.Scan(
+			&i.ID,
+			&i.AuctionHouseID,
+			&i.LastModified,
+			&i.SalesEstimated,
+		); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -946,6 +971,7 @@ FROM item_prices_daily
 WHERE region = ?1 AND auction_house_id = ?2
   AND day >= ?3
   AND bonus_lists = ''
+  AND snapshots > 0 -- not items that only sold out
   AND item_id IN (/*SLICE:item_ids*/?)
 `
 
@@ -1006,7 +1032,7 @@ func (q *Queries) ListDailyPrices(ctx context.Context, arg ListDailyPricesParams
 }
 
 const listDaySnapshots = `-- name: ListDaySnapshots :many
-SELECT id, auction_house_id, kind
+SELECT id, auction_house_id, kind, sales_estimated
 FROM snapshots
 WHERE region = ?1 AND last_modified >= ?2 AND last_modified < ?3
 ORDER BY auction_house_id, kind, last_modified
@@ -1022,6 +1048,7 @@ type ListDaySnapshotsRow struct {
 	ID             int64
 	AuctionHouseID int64
 	Kind           string
+	SalesEstimated int64
 }
 
 // The snapshots published in [from, to), for one day's rollup.
@@ -1034,7 +1061,12 @@ func (q *Queries) ListDaySnapshots(ctx context.Context, arg ListDaySnapshotsPara
 	var items []ListDaySnapshotsRow
 	for rows.Next() {
 		var i ListDaySnapshotsRow
-		if err := rows.Scan(&i.ID, &i.AuctionHouseID, &i.Kind); err != nil {
+		if err := rows.Scan(
+			&i.ID,
+			&i.AuctionHouseID,
+			&i.Kind,
+			&i.SalesEstimated,
+		); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -1235,7 +1267,8 @@ func (q *Queries) ListHourlyPrices(ctx context.Context, arg ListHourlyPricesPara
 }
 
 const listItemPartPrices = `-- name: ListItemPartPrices :many
-SELECT item_id, day, part, min_unit_buyout, p25_unit_buyout, quantity, snapshots, part_snapshots
+SELECT item_id, day, part, min_unit_buyout, p25_unit_buyout, quantity, snapshots, part_snapshots,
+       units_sold, sales_snapshots
 FROM item_prices_parts
 WHERE region = ?1 AND auction_house_id = ?2
   AND day >= ?3 AND day < ?4
@@ -1252,14 +1285,16 @@ type ListItemPartPricesParams struct {
 }
 
 type ListItemPartPricesRow struct {
-	ItemID        int64
-	Day           string
-	Part          int64
-	MinUnitBuyout sql.NullInt64
-	P25UnitBuyout sql.NullInt64
-	Quantity      float64
-	Snapshots     int64
-	PartSnapshots int64
+	ItemID         int64
+	Day            string
+	Part           int64
+	MinUnitBuyout  sql.NullInt64
+	P25UnitBuyout  sql.NullInt64
+	Quantity       float64
+	Snapshots      int64
+	PartSnapshots  int64
+	UnitsSold      int64
+	SalesSnapshots int64
 }
 
 // ListPartPrices for some items only.
@@ -1295,6 +1330,8 @@ func (q *Queries) ListItemPartPrices(ctx context.Context, arg ListItemPartPrices
 			&i.Quantity,
 			&i.Snapshots,
 			&i.PartSnapshots,
+			&i.UnitsSold,
+			&i.SalesSnapshots,
 		); err != nil {
 			return nil, err
 		}
@@ -1406,7 +1443,8 @@ func (q *Queries) ListMarketSnapshots(ctx context.Context, arg ListMarketSnapsho
 }
 
 const listPartPrices = `-- name: ListPartPrices :many
-SELECT item_id, day, part, min_unit_buyout, p25_unit_buyout, quantity, snapshots, part_snapshots
+SELECT item_id, day, part, min_unit_buyout, p25_unit_buyout, quantity, snapshots, part_snapshots,
+       units_sold, sales_snapshots
 FROM item_prices_parts
 WHERE region = ?1 AND auction_house_id = ?2
   AND day >= ?3 AND day < ?4
@@ -1421,14 +1459,16 @@ type ListPartPricesParams struct {
 }
 
 type ListPartPricesRow struct {
-	ItemID        int64
-	Day           string
-	Part          int64
-	MinUnitBuyout sql.NullInt64
-	P25UnitBuyout sql.NullInt64
-	Quantity      float64
-	Snapshots     int64
-	PartSnapshots int64
+	ItemID         int64
+	Day            string
+	Part           int64
+	MinUnitBuyout  sql.NullInt64
+	P25UnitBuyout  sql.NullInt64
+	Quantity       float64
+	Snapshots      int64
+	PartSnapshots  int64
+	UnitsSold      int64
+	SalesSnapshots int64
 }
 
 // Every commodity's prices by part of day on one auction house, for New York days in [from_day, to_day).
@@ -1455,6 +1495,8 @@ func (q *Queries) ListPartPrices(ctx context.Context, arg ListPartPricesParams) 
 			&i.Quantity,
 			&i.Snapshots,
 			&i.PartSnapshots,
+			&i.UnitsSold,
+			&i.SalesSnapshots,
 		); err != nil {
 			return nil, err
 		}
@@ -1650,6 +1692,40 @@ func (q *Queries) ListSnapshotPrices(ctx context.Context, snapshotID int64) ([]L
 			&i.MedianUnitBuyout,
 			&i.Quantity,
 		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listSnapshotSales = `-- name: ListSnapshotSales :many
+SELECT item_id, units_sold
+FROM item_sales
+WHERE snapshot_id = ?
+`
+
+type ListSnapshotSalesRow struct {
+	ItemID    int64
+	UnitsSold int64
+}
+
+func (q *Queries) ListSnapshotSales(ctx context.Context, snapshotID int64) ([]ListSnapshotSalesRow, error) {
+	rows, err := q.db.QueryContext(ctx, listSnapshotSales, snapshotID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListSnapshotSalesRow
+	for rows.Next() {
+		var i ListSnapshotSalesRow
+		if err := rows.Scan(&i.ItemID, &i.UnitsSold); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -2126,9 +2202,11 @@ func (q *Queries) UpdateCharacterRuleset(ctx context.Context, arg UpdateCharacte
 const upsertDailyPrice = `-- name: UpsertDailyPrice :exec
 INSERT INTO item_prices_daily (region, auction_house_id, kind, item_id, bonus_lists, day, min_unit_buyout,
                                p10_unit_buyout, p25_unit_buyout, median_unit_buyout, quantity, snapshots,
-                               day_snapshots)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                               day_snapshots, units_sold, sales_snapshots)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 ON CONFLICT (region, auction_house_id, item_id, bonus_lists, day, kind) DO UPDATE SET
+    units_sold = excluded.units_sold,
+    sales_snapshots = excluded.sales_snapshots,
     min_unit_buyout = excluded.min_unit_buyout,
     p10_unit_buyout = excluded.p10_unit_buyout,
     p25_unit_buyout = excluded.p25_unit_buyout,
@@ -2152,6 +2230,8 @@ type UpsertDailyPriceParams struct {
 	Quantity         float64
 	Snapshots        int64
 	DaySnapshots     int64
+	UnitsSold        int64
+	SalesSnapshots   int64
 }
 
 func (q *Queries) UpsertDailyPrice(ctx context.Context, arg UpsertDailyPriceParams) error {
@@ -2169,6 +2249,8 @@ func (q *Queries) UpsertDailyPrice(ctx context.Context, arg UpsertDailyPricePara
 		arg.Quantity,
 		arg.Snapshots,
 		arg.DaySnapshots,
+		arg.UnitsSold,
+		arg.SalesSnapshots,
 	)
 	return err
 }
@@ -2232,9 +2314,12 @@ func (q *Queries) UpsertLinkedAccount(ctx context.Context, arg UpsertLinkedAccou
 
 const upsertPartPrice = `-- name: UpsertPartPrice :exec
 INSERT INTO item_prices_parts (region, auction_house_id, item_id, day, part, min_unit_buyout, p10_unit_buyout,
-                               p25_unit_buyout, median_unit_buyout, quantity, snapshots, part_snapshots)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                               p25_unit_buyout, median_unit_buyout, quantity, snapshots, part_snapshots,
+                               units_sold, sales_snapshots)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 ON CONFLICT (region, auction_house_id, item_id, day, part) DO UPDATE SET
+    units_sold = excluded.units_sold,
+    sales_snapshots = excluded.sales_snapshots,
     min_unit_buyout = excluded.min_unit_buyout,
     p10_unit_buyout = excluded.p10_unit_buyout,
     p25_unit_buyout = excluded.p25_unit_buyout,
@@ -2257,6 +2342,8 @@ type UpsertPartPriceParams struct {
 	Quantity         float64
 	Snapshots        int64
 	PartSnapshots    int64
+	UnitsSold        int64
+	SalesSnapshots   int64
 }
 
 func (q *Queries) UpsertPartPrice(ctx context.Context, arg UpsertPartPriceParams) error {
@@ -2273,6 +2360,8 @@ func (q *Queries) UpsertPartPrice(ctx context.Context, arg UpsertPartPriceParams
 		arg.Quantity,
 		arg.Snapshots,
 		arg.PartSnapshots,
+		arg.UnitsSold,
+		arg.SalesSnapshots,
 	)
 	return err
 }

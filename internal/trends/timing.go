@@ -27,6 +27,8 @@ const (
 	MinWeekdayDays = 3
 	// FlipEarlyDays is how much history flips want before they're more than early data.
 	FlipEarlyDays = 21
+	// MinSoldDays is how many days with sales estimates an item needs before its units sold a day show.
+	MinSoldDays = 2
 
 	// A pattern is a part at least minPattern away from the day's usual price, on at least heldShare of days.
 	minPattern = 0.10
@@ -58,6 +60,8 @@ type PartStat struct {
 	Listed float64
 	// Below and Above count the days the part was below or above the day's usual price, out of Days.
 	Below, Above, Days int
+	// Sold is the median of units sold in the part, over the item's days with sales estimates (Timing.SoldDays).
+	Sold float64
 }
 
 // Signal is -1 when the part is a cheap pattern (minPattern below usual on heldShare of its days), 1 when it's
@@ -96,6 +100,14 @@ type Timing struct {
 	Listed float64
 	Parts  [4]PartStat    // by pricing.Part
 	Week   [7][4]PartStat // by time.Weekday, then pricing.Part
+	// SoldPerDay is the median of the item's estimated units sold a day, over SoldDays days with estimates.
+	SoldPerDay float64
+	SoldDays   int
+}
+
+// Sales is the item's usual units sold a day, once it has MinSoldDays days of sales estimates.
+func (t Timing) Sales() (float64, bool) {
+	return t.SoldPerDay, t.SoldDays >= MinSoldDays
 }
 
 // Side is one side of an item's day: its cheapest or dearest part, and whether that's a pattern.
@@ -163,6 +175,31 @@ type timingBuilder struct {
 	parts            [4][]partSample
 	week             [7][4][]partSample
 	dayPrice, dayQty []float64
+	// soldParts and soldDays are units sold per part and per day, on days with sales estimates.
+	soldParts [4][]float64
+	soldDays  []float64
+}
+
+// addSales adds a day's estimated sales: each part's units sold scaled up to all its snapshots, a part the item
+// has no row in counting as none sold (nothing listed, nothing sold). The day counts only when every part with a
+// row had an estimate for at least half its snapshots: not days before sales were estimated.
+func (b *timingBuilder) addSales(day []db.ListPartPricesRow) {
+	var parts [4]float64
+	for _, r := range day {
+		if r.Part < 0 || r.Part > 3 {
+			continue
+		}
+		if r.SalesSnapshots == 0 || r.SalesSnapshots*2 < r.PartSnapshots {
+			return
+		}
+		parts[r.Part] = float64(r.UnitsSold) * float64(r.PartSnapshots) / float64(r.SalesSnapshots)
+	}
+	total := 0.0
+	for p, n := range parts {
+		b.soldParts[p] = append(b.soldParts[p], n)
+		total += n
+	}
+	b.soldDays = append(b.soldDays, total)
 }
 
 // buildTimings works out every item's timing from its part rows, which must be ordered by item, day and part.
@@ -193,6 +230,7 @@ func buildTimings(rows []db.ListPartPricesRow) map[int64]*Timing {
 }
 
 func (b *timingBuilder) addDay(day []db.ListPartPricesRow) {
+	b.addSales(day)
 	var usable []db.ListPartPricesRow
 	allP25 := true
 	for _, r := range day {
@@ -250,6 +288,11 @@ func (b *timingBuilder) finish(id int64) *Timing {
 		for p := range b.week[d] {
 			t.Week[d][p] = summarizePart(b.week[d][p])
 		}
+	}
+	t.SoldDays = len(b.soldDays)
+	t.SoldPerDay = medianFloat(b.soldDays)
+	for p := range b.soldParts {
+		t.Parts[p].Sold = medianFloat(b.soldParts[p])
 	}
 	return t
 }
@@ -509,6 +552,19 @@ type Flip struct {
 	Listed float64
 	// Held is the fewer of the days the cheap and the dear part held, out of Days.
 	Held, Days int
+	// With SalesOK, SoldPerDay is about how many sell a day, and SoldWhenDear how many in the Sell part.
+	SoldPerDay, SoldWhenDear float64
+	SalesOK                  bool
+}
+
+// resellable is how many units a flip can be counted on for: no more than are listed when it's cheap, nor than
+// usually sell when it's dear (once there are sales estimates), and at most 20.
+func (f Flip) resellable() float64 {
+	n := min(f.Listed, 20)
+	if f.SalesOK {
+		n = min(n, f.SoldWhenDear)
+	}
+	return n
 }
 
 // FlipReport is /flips.
@@ -556,7 +612,7 @@ func (a *Analyzer) Flips(ctx context.Context, chars []link.Character, now time.T
 	for i := range r.Flips {
 		r.Flips[i].Item = items[r.Flips[i].ItemID].Name(r.Flips[i].ItemID)
 	}
-	worth := func(f Flip) float64 { return float64(f.Profit) * min(f.Listed, 20) }
+	worth := func(f Flip) float64 { return float64(f.Profit) * f.resellable() }
 	slices.SortFunc(r.Flips, func(x, y Flip) int {
 		return cmp.Or(cmp.Compare(worth(y), worth(x)), cmp.Compare(x.ItemID, y.ItemID))
 	})
@@ -575,6 +631,11 @@ func flipOf(t *Timing) (Flip, bool) {
 		BuyPrice:  int64(float64(t.Price) * (1 + lo.Change)),
 		SellPrice: int64(float64(t.Price) * (1 + hi.Change)),
 		Listed:    lo.Listed, Held: min(lo.Below, hi.Above), Days: min(lo.Days, hi.Days),
+	}
+	f.SoldPerDay, f.SalesOK = t.Sales()
+	f.SoldWhenDear = hi.Sold
+	if f.SalesOK && f.SoldWhenDear < 1 { // hardly anything sells when it's dear: nobody to resell to
+		return Flip{}, false
 	}
 	f.Profit = int64(float64(f.SellPrice)*(1-ahCut)) - f.BuyPrice
 	if f.BuyPrice <= 0 {

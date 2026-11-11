@@ -129,6 +129,8 @@ func TestHandlerServesCounters(t *testing.T) {
 		`azdg_battlenet_links_total{result="linked"}`,
 		`azdg_battlenet_links_total{result="failed"} 0`, // pre-initialized
 		`azdg_digests_total{result="sent"} 0`,
+		`azdg_commodity_snapshots_total{sales="none"} 0`,
+		`azdg_estimated_units_sold_total 0`,
 	} {
 		if !strings.Contains(string(body), line) {
 			t.Errorf("/metrics is missing %s", line)

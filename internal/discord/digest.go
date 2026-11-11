@@ -335,8 +335,20 @@ func writeCrafts(b *strings.Builder, crafts []trends.Craft, style itemStyle) {
 		if len(c.Made) > 0 {
 			fmt.Fprintf(b, ", making your own %s", strings.Join(c.Made, " and "))
 		}
+		if c.SoldOK {
+			b.WriteString(" · " + soldText(c.SoldPerDay))
+		}
 		b.WriteString("\n")
 	}
+}
+
+// soldText is an estimate of units sold a day: "about 40 sold a day", or "rarely sells" under one every two
+// days. It's a lower bound (what's posted and bought within an hour isn't seen), so "about" rounds down.
+func soldText(perDay float64) string {
+	if perDay < 0.5 {
+		return "rarely sells"
+	}
+	return "about " + units(perDay) + " sold a day"
 }
 
 func materialsText(materials []trends.Material, style itemStyle) string {
@@ -362,6 +374,9 @@ func materialsText(materials []trends.Material, style itemStyle) string {
 				fmt.Fprintf(&b, " · %s vs %s", percentChange(d), w.Label())
 				break
 			}
+		}
+		if m.SoldOK {
+			b.WriteString(" · " + soldText(m.SoldPerDay))
 		}
 		b.WriteString("\n")
 	}
