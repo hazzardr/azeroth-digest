@@ -43,6 +43,9 @@ type Report struct {
 	// Learnable are the most profitable recipes in the user's digest crafting professions that none of their
 	// characters know yet, within reach of their skill.
 	Learnable []Craft
+	// Tip is one of the user's items with a strong time-of-day pattern coming up, for the digest's ⏰ line; nil
+	// most days.
+	Tip *Tip
 }
 
 // Analyzer builds reports from the database.
@@ -93,6 +96,11 @@ func (a *Analyzer) Report(ctx context.Context, discordUserID int64, chars []link
 	r.Crafts = p.topCrafts()
 	r.Learnable = p.topLearnable(unknown)
 	r.Materials = topMaterials(gathered, items, series)
+	timings, err := loadTimings(ctx, q, a.Region, r.Market.AuctionHouse, now)
+	if err != nil {
+		return r, err
+	}
+	r.Tip = tipFor(userItems(recipes, gathered), timings, items, now)
 	return r, nil
 }
 
@@ -319,6 +327,7 @@ type item struct {
 	name    string
 	binding string
 	vendor  int64 // what a vendor charges, for VendorItems; 0 if no vendor sells it
+	class   int64 // the item class: 0 Consumable, 5 Reagent, 7 Trade Goods, 12 Quest, ...; -1 unknown
 }
 
 func listItems(ctx context.Context, q *db.Queries, ids []int64) (map[int64]item, error) {
@@ -331,7 +340,7 @@ func listItems(ctx context.Context, q *db.Queries, ids []int64) (map[int64]item,
 		return nil, fmt.Errorf("list items: %w", err)
 	}
 	for _, r := range rows {
-		it := item{name: r.Name, binding: r.Binding}
+		it := item{name: r.Name, binding: r.Binding, class: r.ItemClassID}
 		if _, ok := gamedata.VendorItems[r.ItemID]; ok {
 			it.vendor = r.PurchasePrice
 		}

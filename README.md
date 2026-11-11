@@ -48,6 +48,14 @@ Commands, all in the bot's DM:
 - `/digest` replies with your digest right away, with the latest trends. It
   works without a schedule, even when muted, and the next scheduled digest
   still arrives.
+- `/timing` shows when your crafts and materials are usually cheapest and
+  dearest: the part of the day (night, morning, afternoon, evening, Eastern
+  time) at least 10% off that day's usual price on most of the last 28 days.
+  `/timing item:<name>` (with autocomplete) shows one item's whole day, and
+  its week once there are 3 of each weekday. Patterns need 5 days of history.
+- `/flips` lists materials and consumables that are usually cheap in one part
+  of the day and dear enough in another to clear the 5% auction house cut by
+  10% or more, with enough listed to buy. It flags early data under 21 days.
 
 The digest follows the auction house your characters trade on. Only PvP
 Horde for now; `trends.Markets` maps a ruleset and faction to an auction
@@ -67,6 +75,11 @@ the last 24 hours with the day before, the past 7 days and the past 30 days
 - **Worth farming:** materials your digest gathering professions collect
   (Skinning, Mining, Herbalism), up to a little above your skill, ranked by
   price and weighted toward rising prices and falling supply.
+
+When one of your items is usually much cheaper (a material you buy) or
+dearer (something you make or gather) in the next part of the day or two,
+the digest ends with one ⏰ line saying so, at most one a digest, and none on
+most days.
 
 Each item in the lists links to its page on Wowhead's Forever database. A
 digest that would go past Discord's 4,000-character limit drops the links,
@@ -153,7 +166,8 @@ and run `azeroth-digest serve`. They can rely on the following.
   morning, afternoon, evening) into another, both kept for good. Then it
   deletes hourly snapshots older than 14 days. Hourly rows for every auction
   house come to about 36 MB a day, so expect roughly 500 MB of them, plus
-  daily and part-of-day tables growing by a few MB a day together.
+  daily and part-of-day tables growing by a few MB a day together (the
+  part-of-day one is about 2 MB a day).
   `azeroth-digest pricing rollup` runs this step on its own.
 - **Digests:** `serve` checks every minute for digest DMs due at 9 AM or
   6 PM New York time, and sends one up to an hour late after a restart. Each

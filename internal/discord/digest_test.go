@@ -128,7 +128,7 @@ func TestDigestCardFitsDiscordsLimit(t *testing.T) {
 				t.Errorf("want %q and no %q in:\n%s", tt.want, tt.avoid, text)
 			}
 			// The note is under the header, before the first list.
-			note := strings.Index(text, "⚠️ This digest is too long for Discord")
+			note := strings.Index(text, "⚠️ This is too long for Discord")
 			if (notes[i] == "") != (note < 0) || !strings.Contains(text, notes[i]) ||
 				note > strings.Index(text, "###") {
 				t.Errorf("want the note %q under the header:\n%s", notes[i], text)

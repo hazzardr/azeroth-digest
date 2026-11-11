@@ -1,0 +1,96 @@
+package trends_test
+
+import (
+	"fmt"
+	"testing"
+	"time"
+
+	"azeroth-digest/internal/pricing"
+	"azeroth-digest/internal/trends"
+)
+
+// partsFixture is fixture plus 10 days of prices by part of day before now's (09:30 Eastern on 20 November).
+func partsFixture(t *testing.T) *trends.Analyzer {
+	t.Helper()
+	sqlDB := fixture(t)
+	exec(t, sqlDB,
+		`INSERT INTO items (item_id, name, quality, item_class_id, item_subclass_id, purchase_price, sell_price,
+			binding, fetched_at) VALUES
+			(2728, 'Green Hills of Stranglethorn - Page 4', 'COMMON', 12, 0, 0, 0, '', '2026-11-07 00:00:00+00:00'),
+			(2320, 'Coarse Thread', 'COMMON', 7, 5, 10, 2, '', '2026-11-07 00:00:00+00:00')`)
+	parts := map[int64][4]int64{
+		2589: {100, 125, 100, 60}, // Linen Cloth, which the bolt recipe uses: cheap evenings
+		2996: {100, 130, 100, 95}, // Bolt of Linen Cloth, which Tailoring makes: dear mornings
+		2728: {100, 125, 100, 60}, // a quest item: no flip
+		2320: {100, 125, 100, 60}, // sold by vendors: no flip
+		777:  {100, 125, 100, 60}, // unknown to the static API: no flip
+	}
+	for item, prices := range parts {
+		for d := 1; d <= 10; d++ {
+			day := time.Date(2026, 11, 20-d, 0, 0, 0, 0, time.UTC).Format(time.DateOnly)
+			for p, price := range prices {
+				exec(t, sqlDB, fmt.Sprintf(`INSERT INTO item_prices_parts VALUES ('us', 113, %d, '%s', %d, %d, NULL,
+					NULL, %d, 30, 6, 6)`, item, day, p, price, price))
+			}
+		}
+	}
+	// Today's rows aren't summarized yet; one here would be ignored.
+	exec(t, sqlDB, `INSERT INTO item_prices_parts VALUES ('us', 113, 2589, '2026-11-20', 0, 1, NULL, NULL, 1, 30, 6, 6)`)
+	return &trends.Analyzer{DB: sqlDB, Region: "us"}
+}
+
+func TestTimingsFromTheDatabase(t *testing.T) {
+	a := partsFixture(t)
+	tr, err := a.Timings(t.Context(), 1001, characters(), now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(tr.Items) != 2 || tr.Days != 10 {
+		t.Fatalf("Timings = %+v, want the cloth and the bolt over 10 days", tr)
+	}
+	if it := tr.Items[0]; it.ItemID != 2589 || it.Label != "for Tailoring" || it.Sell || it.Item != "Linen Cloth" {
+		t.Errorf("first item = %+v, want Linen Cloth, bought for Tailoring (the widest spread)", it)
+	}
+	if it := tr.Items[1]; it.ItemID != 2996 || it.Label != "Tailoring" || !it.Sell {
+		t.Errorf("second item = %+v, want the bolt, made by Tailoring", it)
+	}
+}
+
+func TestFlipsFromTheDatabase(t *testing.T) {
+	fr, err := partsFixture(t).Flips(t.Context(), characters(), now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(fr.Flips) != 1 || fr.Flips[0].ItemID != 2589 || fr.Days != 10 || fr.Market.AuctionHouse != 113 {
+		t.Errorf("Flips = %+v, want only Linen Cloth", fr)
+	}
+}
+
+func TestReportTipFromTheDatabase(t *testing.T) {
+	r, err := partsFixture(t).Report(t.Context(), 1001, characters(), now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if r.Tip == nil || r.Tip.ItemID != 2589 || r.Tip.Part != pricing.Evening || r.Tip.Tomorrow {
+		t.Errorf("digest tip = %+v, want Linen Cloth this evening", r.Tip)
+	}
+}
+
+func TestItemTimingAndSearchFromTheDatabase(t *testing.T) {
+	a := partsFixture(t)
+	it, err := a.ItemTiming(t.Context(), nil, 2996, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if it.Followed || it.Name != "Bolt of Linen Cloth" || it.Timing.Days != 10 {
+		t.Errorf("ItemTiming without characters = %+v, want the bolt on the first market, 10 days", it)
+	}
+	// Items with prices by part only, names starting with the query (in any case) first.
+	found, err := a.SearchItems(t.Context(), nil, "linen")
+	if err != nil || len(found) != 2 || found[0].Name != "Linen Cloth" || found[1].Name != "Bolt of Linen Cloth" {
+		t.Errorf("SearchItems(linen) = %+v, %v; want the cloth, then the bolt", found, err)
+	}
+	if found, _ := a.SearchItems(t.Context(), nil, "vest"); len(found) != 0 {
+		t.Errorf("SearchItems(vest) = %+v: the vest has no prices by part", found)
+	}
+}

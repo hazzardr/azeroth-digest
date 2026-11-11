@@ -132,18 +132,35 @@ func (s itemStyle) name(itemID int64, name string) string {
 // message past Discord's text limit: then it goes without the links, and if need be the icons, and says so.
 func digestCard(slot time.Time, chars []link.Character, r trends.Report, icons map[int64]string,
 ) []discord.LayoutComponent {
+	return fitCard(icons, func(style itemStyle) []discord.LayoutComponent {
+		return buildCard(slot, chars, r, style)
+	})
+}
+
+// fitCard builds a card listing items, with their icons and Wowhead links, unless that would take it past
+// Discord's text limit: then it builds it again without the links, and if need be the icons. build shows
+// style.note() under its heading, saying what was left out.
+func fitCard(icons map[int64]string, build func(itemStyle) []discord.LayoutComponent) []discord.LayoutComponent {
 	styles := []itemStyle{{icons: icons, links: true}, {icons: icons, left: "item links"}}
 	if len(icons) > 0 {
 		styles = append(styles, itemStyle{left: "item links and icons"})
 	}
 	var card []discord.LayoutComponent
 	for _, style := range styles {
-		card = buildCard(slot, chars, r, style)
+		card = build(style)
 		if card == nil || cardTextLen(card) <= maxCardText {
 			break
 		}
 	}
 	return card
+}
+
+// note is a line saying what the style left out to fit Discord's limit, starting with a newline; "" for nothing.
+func (s itemStyle) note() string {
+	if s.left == "" {
+		return ""
+	}
+	return "\n-# ⚠️ This is too long for Discord with " + s.left + ", so they're left out this time."
 }
 
 func buildCard(slot time.Time, chars []link.Character, r trends.Report, style itemStyle,
@@ -161,10 +178,7 @@ func buildCard(slot time.Time, chars []link.Character, r trends.Report, style it
 	if r.Followed {
 		header += " · " + r.Market.Name + " auction house"
 	}
-	header += "\n" + following
-	if style.left != "" {
-		header += "\n-# ⚠️ This digest is too long for Discord with " + style.left + ", so they're left out this time."
-	}
+	header += "\n" + following + style.note()
 	parts := []discord.ContainerSubComponent{
 		discord.NewTextDisplay(header),
 		discord.NewLargeSeparator(),
@@ -197,8 +211,21 @@ func buildCard(slot time.Time, chars []link.Character, r trends.Report, style it
 			parts = append(parts, discord.NewTextDisplay("None of your chosen professions crafts or gathers "+
 				"anything sold on the auction house. Choose others with /link."))
 		}
+		if r.Tip != nil {
+			parts = append(parts, discord.NewSmallSeparator(), discord.NewTextDisplay(tipText(*r.Tip, style)))
+		}
 	}
 	return []discord.LayoutComponent{discord.NewContainer(parts...).WithAccentColor(colorSuccess)}
+}
+
+// tipText is the digest's ⏰ line: one of the user's items that's usually much cheaper or dearer soon.
+func tipText(t trends.Tip, style itemStyle) string {
+	when := upcomingPart(t.Part, t.Tomorrow)
+	name := "**" + style.name(t.ItemID, t.Item) + "**"
+	if t.Change < 0 {
+		return fmt.Sprintf("-# ⏰ %s is usually %.0f%% cheaper %s · /timing", name, -t.Change*100, when)
+	}
+	return fmt.Sprintf("-# ⏰ %s usually sells for %.0f%% more %s · /timing", name, t.Change*100, when)
 }
 
 // DigestText is the digest's text as it would be sent, for previewing; "" if nothing would be sent.

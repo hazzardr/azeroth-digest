@@ -1228,7 +1228,7 @@ func (q *Queries) ListHourlyPrices(ctx context.Context, arg ListHourlyPricesPara
 }
 
 const listItems = `-- name: ListItems :many
-SELECT item_id, name, binding, purchase_price
+SELECT item_id, name, binding, purchase_price, item_class_id
 FROM items
 WHERE item_id IN (/*SLICE:item_ids*/?)
 `
@@ -1238,6 +1238,7 @@ type ListItemsRow struct {
 	Name          string
 	Binding       string
 	PurchasePrice int64
+	ItemClassID   int64
 }
 
 func (q *Queries) ListItems(ctx context.Context, itemIds []int64) ([]ListItemsRow, error) {
@@ -1264,6 +1265,7 @@ func (q *Queries) ListItems(ctx context.Context, itemIds []int64) ([]ListItemsRo
 			&i.Name,
 			&i.Binding,
 			&i.PurchasePrice,
+			&i.ItemClassID,
 		); err != nil {
 			return nil, err
 		}
@@ -1308,6 +1310,70 @@ func (q *Queries) ListMarketSnapshots(ctx context.Context, arg ListMarketSnapsho
 	for rows.Next() {
 		var i ListMarketSnapshotsRow
 		if err := rows.Scan(&i.Kind, &i.LastModified); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listPartPrices = `-- name: ListPartPrices :many
+SELECT item_id, day, part, min_unit_buyout, p25_unit_buyout, quantity, snapshots, part_snapshots
+FROM item_prices_parts
+WHERE region = ?1 AND auction_house_id = ?2
+  AND day >= ?3 AND day < ?4
+ORDER BY item_id, day, part
+`
+
+type ListPartPricesParams struct {
+	Region         string
+	AuctionHouseID int64
+	FromDay        string
+	ToDay          string
+}
+
+type ListPartPricesRow struct {
+	ItemID        int64
+	Day           string
+	Part          int64
+	MinUnitBuyout sql.NullInt64
+	P25UnitBuyout sql.NullInt64
+	Quantity      float64
+	Snapshots     int64
+	PartSnapshots int64
+}
+
+// Every commodity's prices by part of day on one auction house, for New York days in [from_day, to_day).
+func (q *Queries) ListPartPrices(ctx context.Context, arg ListPartPricesParams) ([]ListPartPricesRow, error) {
+	rows, err := q.db.QueryContext(ctx, listPartPrices,
+		arg.Region,
+		arg.AuctionHouseID,
+		arg.FromDay,
+		arg.ToDay,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListPartPricesRow
+	for rows.Next() {
+		var i ListPartPricesRow
+		if err := rows.Scan(
+			&i.ItemID,
+			&i.Day,
+			&i.Part,
+			&i.MinUnitBuyout,
+			&i.P25UnitBuyout,
+			&i.Quantity,
+			&i.Snapshots,
+			&i.PartSnapshots,
+		); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -1832,6 +1898,56 @@ type ReleaseDigestDeliveryParams struct {
 func (q *Queries) ReleaseDigestDelivery(ctx context.Context, arg ReleaseDigestDeliveryParams) error {
 	_, err := q.db.ExecContext(ctx, releaseDigestDelivery, arg.DiscordUserID, arg.SlotAt)
 	return err
+}
+
+const searchPartItems = `-- name: SearchPartItems :many
+SELECT i.item_id, i.name, CAST(i.name LIKE ?1 || '%' AS INTEGER) AS starts
+FROM items i
+WHERE i.name LIKE '%' || ?1 || '%'
+  AND EXISTS (
+      SELECT 1 FROM item_prices_parts p
+      WHERE p.region = ?2 AND p.auction_house_id = ?3
+        AND p.item_id = i.item_id
+  )
+ORDER BY starts DESC, i.name
+LIMIT 25
+`
+
+type SearchPartItemsParams struct {
+	Query          sql.NullString
+	Region         string
+	AuctionHouseID int64
+}
+
+type SearchPartItemsRow struct {
+	ItemID int64
+	Name   string
+	Starts int64
+}
+
+// Items with prices by part of day on an auction house whose name contains the query, names starting with it
+// first, for /timing's autocomplete.
+func (q *Queries) SearchPartItems(ctx context.Context, arg SearchPartItemsParams) ([]SearchPartItemsRow, error) {
+	rows, err := q.db.QueryContext(ctx, searchPartItems, arg.Query, arg.Region, arg.AuctionHouseID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []SearchPartItemsRow
+	for rows.Next() {
+		var i SearchPartItemsRow
+		if err := rows.Scan(&i.ItemID, &i.Name, &i.Starts); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const setDigestMuted = `-- name: SetDigestMuted :execrows

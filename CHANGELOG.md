@@ -10,13 +10,23 @@ Notable changes to azeroth-digest. The format follows
 
 ### Added
 
+- `/timing` shows when your crafts and materials are usually cheapest and
+  dearest on the auction house, by part of the day in Eastern time, from the
+  last four weeks. `/timing item:<name>` shows any item's whole day, and its
+  week once there are three of each weekday. Run `mise run sync` (or
+  `azeroth-digest bot sync`) after deploying so Discord shows the new
+  commands.
+- `/flips` lists materials and consumables that are usually cheap at one
+  time of day and dear enough at another to clear the auction house cut,
+  flagged as early data until there are three weeks of history.
+- The digest can end with one ⏰ line when one of your items is usually much
+  cheaper or dearer later that day.
 - The hourly scrape also records each item's 10th and 25th percentile
-  prices, which are closer to what buying a normal amount costs than the
-  cheapest listing. Materials' and consumables' prices are also summarized by
-  part of the day (Eastern time) and kept for good, building the history for
-  advice on when to buy and sell, which comes in a later release. The
-  database grows by about 1 MB more a day. On the first start, this release
-  summarizes the hourly history already stored (up to two weeks).
+  prices, closer to what buying a normal amount costs than the cheapest
+  listing, and materials' and consumables' prices are kept by part of the
+  day for good. On its first start, this release summarizes the hourly
+  history already stored (up to two weeks), so patterns can show within days.
+  The database grows by about 2 MB more a day.
 
 ## [0.4.0] - 2026-11-11
 

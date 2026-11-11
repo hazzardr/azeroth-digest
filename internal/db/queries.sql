@@ -415,7 +415,7 @@ WHERE recipe_id IN (sqlc.slice(recipe_ids))
 ORDER BY recipe_id, item_id;
 
 -- name: ListItems :many
-SELECT item_id, name, binding, purchase_price
+SELECT item_id, name, binding, purchase_price, item_class_id
 FROM items
 WHERE item_id IN (sqlc.slice(item_ids));
 
@@ -515,3 +515,25 @@ ON CONFLICT (region, auction_house_id, item_id, day, part) DO UPDATE SET
 INSERT INTO price_part_rollups (region, day, rolled_up_at)
 VALUES (?, ?, ?)
 ON CONFLICT DO NOTHING;
+
+-- name: ListPartPrices :many
+-- Every commodity's prices by part of day on one auction house, for New York days in [from_day, to_day).
+SELECT item_id, day, part, min_unit_buyout, p25_unit_buyout, quantity, snapshots, part_snapshots
+FROM item_prices_parts
+WHERE region = sqlc.arg(region) AND auction_house_id = sqlc.arg(auction_house_id)
+  AND day >= sqlc.arg(from_day) AND day < sqlc.arg(to_day)
+ORDER BY item_id, day, part;
+
+-- name: SearchPartItems :many
+-- Items with prices by part of day on an auction house whose name contains the query, names starting with it
+-- first, for /timing's autocomplete.
+SELECT i.item_id, i.name, CAST(i.name LIKE sqlc.arg(query) || '%' AS INTEGER) AS starts
+FROM items i
+WHERE i.name LIKE '%' || sqlc.arg(query) || '%'
+  AND EXISTS (
+      SELECT 1 FROM item_prices_parts p
+      WHERE p.region = sqlc.arg(region) AND p.auction_house_id = sqlc.arg(auction_house_id)
+        AND p.item_id = i.item_id
+  )
+ORDER BY starts DESC, i.name
+LIMIT 25;
