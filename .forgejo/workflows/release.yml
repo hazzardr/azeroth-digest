@@ -161,10 +161,12 @@ jobs:
             # The bump PR in brian/hosted, opened from claude's fork the way a
             # hand-made one is: HOSTED_BUMP_TOKEN is the claude user's, which can
             # push only to its own forks (no deploy runners or hosted secrets
-            # there) and open PRs. A release that changes README's Deploying
-            # section or adds a migration says so in the PR. Without the secret,
-            # or on any failure, this only warns: the release is out, and
-            # Renovate opens the bump on its next run.
+            # there) and open PRs, and close its own. A release that changes
+            # README's Deploying section or adds a migration says so in the PR.
+            # Older bump PRs from the fork still open are closed as superseded
+            # (they'd conflict, or roll the version back), and their branches
+            # deleted. Without the secret, or on any failure, this only warns:
+            # the release is out, and Renovate opens the bump on its next run.
             - name: Open the bump PR in brian/hosted
               if: steps.version.outputs.release == 'true'
               env:
@@ -211,22 +213,54 @@ jobs:
                     echo
                     cat /tmp/release-notes.md
                   } > /tmp/pr-body.md
+                  # Opens the PR (409: already open, its branch just updated), then closes
+                  # any older azeroth-digest bump PR from claude's fork that's still open:
+                  # merged after this one it would conflict, or roll the version back.
                   node -e '
                     const fs = require("fs");
+                    const api = process.env.HOSTED_API || "https://code.brihome.me/api/v1";
+                    const call = (method, path, body) => fetch(`${api}${path}`, {
+                      method,
+                      headers: { Authorization: `token ${process.env.TOKEN}`, "Content-Type": "application/json" },
+                      body: body && JSON.stringify(body),
+                    });
+                    const prefix = "bump/azeroth-digest-";
+                    const version = (ref) => ref.slice(prefix.length).split(".").map(Number);
+                    const older = (a, b) => {
+                      for (let i = 0; i < 3; i++) if (a[i] !== b[i]) return a[i] < b[i];
+                      return false;
+                    };
                     (async () => {
-                      const res = await fetch("https://code.brihome.me/api/v1/repos/brian/hosted/pulls", {
-                        method: "POST",
-                        headers: { Authorization: `token ${process.env.TOKEN}`, "Content-Type": "application/json" },
-                        body: JSON.stringify({
-                          head: `claude:bump/azeroth-digest-${process.env.VERSION}`,
-                          base: "main",
-                          title: `feat(azeroth-digest): bump to v${process.env.VERSION}`,
-                          body: fs.readFileSync("/tmp/pr-body.md", "utf8"),
-                        }),
+                      const branch = `${prefix}${process.env.VERSION}`;
+                      const res = await call("POST", "/repos/brian/hosted/pulls", {
+                        head: `claude:${branch}`,
+                        base: "main",
+                        title: `feat(azeroth-digest): bump to v${process.env.VERSION}`,
+                        body: fs.readFileSync("/tmp/pr-body.md", "utf8"),
                       });
                       const text = await res.text();
-                      if (res.status === 409) return console.log("The bump PR is already open; its branch is updated.");
-                      if (!res.ok) return console.log(`::warning::Opening the hosted bump PR failed (HTTP ${res.status}): ${text.slice(0, 300)}`);
-                      console.log(`Opened ${JSON.parse(text).html_url}`);
-                    })().catch((e) => console.log(`::warning::Opening the hosted bump PR failed: ${e.message}`));
+                      if (res.status === 409) console.log("The bump PR is already open; its branch is updated.");
+                      else if (!res.ok) return console.log(`::warning::Opening the hosted bump PR failed (HTTP ${res.status}): ${text.slice(0, 300)}`);
+                      else console.log(`Opened ${JSON.parse(text).html_url}`);
+
+                      const list = await call("GET", "/repos/brian/hosted/pulls?state=open&limit=50");
+                      if (!list.ok) return console.log(`::warning::Listing hosted PRs failed (HTTP ${list.status}), so older bump PRs weren'"'"'t closed.`);
+                      const ours = (await list.json()).filter((pr) =>
+                        pr.head?.repo?.owner?.login === "claude" && /^bump\/azeroth-digest-\d+\.\d+\.\d+$/.test(pr.head.ref));
+                      const current = ours.find((pr) => pr.head.ref === branch);
+                      for (const pr of ours) {
+                        if (pr === current || !older(version(pr.head.ref), version(branch))) continue;
+                        const note = current ? `[#${current.number}](${current.html_url})` : `v${process.env.VERSION}`;
+                        const closed = await call("PATCH", `/repos/brian/hosted/pulls/${pr.number}`, {
+                          state: "closed",
+                          body: `**Superseded by ${note}**, which bumps to a newer release and includes this one. Closed by the release workflow.\n\n${pr.body || ""}`,
+                        });
+                        if (!closed.ok) {
+                          console.log(`::warning::Closing superseded ${pr.html_url} failed (HTTP ${closed.status}); close it by hand.`);
+                          continue;
+                        }
+                        console.log(`Closed ${pr.html_url}, superseded`);
+                        await call("DELETE", `/repos/claude/hosted/branches/${pr.head.ref}`); // its branch in the fork, now stale
+                      }
+                    })().catch((e) => console.log(`::warning::Opening or tidying the hosted bump PRs failed: ${e.message}`));
                   '
