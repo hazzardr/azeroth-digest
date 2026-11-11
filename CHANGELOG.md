@@ -6,6 +6,18 @@ Notable changes to azeroth-digest. The format follows
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-11-11
+
+### Added
+
+- The hourly scrape also records each item's 10th and 25th percentile
+  prices, which are closer to what buying a normal amount costs than the
+  cheapest listing. Materials' and consumables' prices are also summarized by
+  part of the day (Eastern time) and kept for good, building the history for
+  advice on when to buy and sell, which comes in a later release. The
+  database grows by about 1 MB more a day. On the first start, this release
+  summarizes the hourly history already stored (up to two weeks).
+
 ## [0.4.0] - 2026-11-11
 
 ### Added
@@ -140,7 +152,8 @@ prices and links each user's characters and professions.
 - **Releases** publish `azeroth-digest_Linux_x86_64.tar.gz` and a checksums
   file to Forgejo.
 
-[Unreleased]: https://code.brihome.me/brian/azeroth-digest/compare/v0.4.0...HEAD
+[Unreleased]: https://code.brihome.me/brian/azeroth-digest/compare/v0.5.0...HEAD
+[0.5.0]: https://code.brihome.me/brian/azeroth-digest/compare/v0.4.0...v0.5.0
 [0.4.0]: https://code.brihome.me/brian/azeroth-digest/compare/v0.3.0...v0.4.0
 [0.3.0]: https://code.brihome.me/brian/azeroth-digest/compare/v0.2.1...v0.3.0
 [0.2.1]: https://code.brihome.me/brian/azeroth-digest/compare/v0.2.0...v0.2.1

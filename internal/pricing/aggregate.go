@@ -18,6 +18,9 @@ type ItemStats struct {
 	BonusLists string
 	// Lowest unit buyout. Invalid when every listing of the item is bid-only.
 	MinUnitBuyout sql.NullInt64
+	// Unit buyouts of the 10th and 25th percentile units listed (weighted by quantity): about what buying a
+	// normal amount costs, unlike the cheapest unit, which one stray listing or a sell-out moves. Invalid as above.
+	P10UnitBuyout, P25UnitBuyout sql.NullInt64
 	// Unit buyout of the median unit listed (weighted by quantity, lower median). Invalid as above.
 	MedianUnitBuyout sql.NullInt64
 	// Units listed, including bid-only listings.
@@ -102,7 +105,9 @@ func finish(acc map[variant]*accumulator) []ItemStats {
 		if len(a.priced) > 0 {
 			slices.SortFunc(a.priced, func(x, y pricedUnits) int { return cmp.Compare(x.unitPrice, y.unitPrice) })
 			s.MinUnitBuyout = sql.NullInt64{Int64: a.priced[0].unitPrice, Valid: true}
-			s.MedianUnitBuyout = sql.NullInt64{Int64: weightedMedian(a.priced), Valid: true}
+			s.P10UnitBuyout = sql.NullInt64{Int64: weightedPercentile(a.priced, 10), Valid: true}
+			s.P25UnitBuyout = sql.NullInt64{Int64: weightedPercentile(a.priced, 25), Valid: true}
+			s.MedianUnitBuyout = sql.NullInt64{Int64: weightedPercentile(a.priced, 50), Valid: true}
 		}
 		out = append(out, s)
 	}
@@ -112,14 +117,15 @@ func finish(acc map[variant]*accumulator) []ItemStats {
 	return out
 }
 
-// weightedMedian returns the unit price of the lower-median unit. sorted must be ordered by unitPrice and
-// non-empty.
-func weightedMedian(sorted []pricedUnits) int64 {
+// weightedPercentile returns the unit price of the unit at the pct-th percentile by quantity: the unit at
+// 1-based rank ceil(total × pct / 100), at least 1. At 50 that's the lower median. sorted must be ordered by
+// unitPrice and non-empty.
+func weightedPercentile(sorted []pricedUnits, pct int64) int64 {
 	var total int64
 	for _, p := range sorted {
 		total += p.quantity
 	}
-	target := (total + 1) / 2 // 1-based rank of the lower median unit
+	target := max((total*pct+99)/100, 1)
 	var seen int64
 	for _, p := range sorted {
 		seen += p.quantity

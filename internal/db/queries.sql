@@ -15,8 +15,9 @@ ORDER BY last_modified DESC
 LIMIT 1;
 
 -- name: InsertItemPrice :exec
-INSERT INTO item_prices (snapshot_id, item_id, bonus_lists, min_unit_buyout, median_unit_buyout, quantity, auctions)
-VALUES (?, ?, ?, ?, ?, ?, ?);
+INSERT INTO item_prices (snapshot_id, item_id, bonus_lists, min_unit_buyout, p10_unit_buyout, p25_unit_buyout,
+                         median_unit_buyout, quantity, auctions)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?);
 
 -- name: LatestItemPrices :many
 -- An item's prices, per variant, in the newest snapshot of each auction house and kind it appears in.
@@ -334,16 +335,19 @@ WHERE region = sqlc.arg(region) AND last_modified >= sqlc.arg(from_time) AND las
 ORDER BY auction_house_id, kind, last_modified;
 
 -- name: ListSnapshotPrices :many
-SELECT item_id, bonus_lists, min_unit_buyout, median_unit_buyout, quantity
+SELECT item_id, bonus_lists, min_unit_buyout, p10_unit_buyout, p25_unit_buyout, median_unit_buyout, quantity
 FROM item_prices
 WHERE snapshot_id = ?;
 
 -- name: UpsertDailyPrice :exec
 INSERT INTO item_prices_daily (region, auction_house_id, kind, item_id, bonus_lists, day, min_unit_buyout,
-                               median_unit_buyout, quantity, snapshots, day_snapshots)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                               p10_unit_buyout, p25_unit_buyout, median_unit_buyout, quantity, snapshots,
+                               day_snapshots)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 ON CONFLICT (region, auction_house_id, item_id, bonus_lists, day, kind) DO UPDATE SET
     min_unit_buyout = excluded.min_unit_buyout,
+    p10_unit_buyout = excluded.p10_unit_buyout,
+    p25_unit_buyout = excluded.p25_unit_buyout,
     median_unit_buyout = excluded.median_unit_buyout,
     quantity = excluded.quantity,
     snapshots = excluded.snapshots,
@@ -471,3 +475,43 @@ SELECT url FROM item_icons WHERE item_id = ?;
 -- name: InsertItemIcon :exec
 INSERT INTO item_icons (item_id, url, fetched_at) VALUES (?, ?, ?)
 ON CONFLICT (item_id) DO UPDATE SET url = excluded.url, fetched_at = excluded.fetched_at;
+
+-- name: LatestPartRollup :one
+-- The last New York day summarized into item_prices_parts; '' for none yet.
+SELECT CAST(COALESCE(MAX(day), '') AS TEXT) AS day
+FROM price_part_rollups
+WHERE region = ?;
+
+-- name: FirstCommoditySnapshot :one
+-- When the oldest commodity snapshot still stored was published.
+SELECT last_modified
+FROM snapshots
+WHERE region = ? AND kind = 'commodities'
+ORDER BY last_modified
+LIMIT 1;
+
+-- name: ListCommoditySnapshots :many
+-- The commodity snapshots published in [from, to), for one New York day's parts.
+SELECT id, auction_house_id, last_modified
+FROM snapshots
+WHERE region = sqlc.arg(region) AND kind = 'commodities'
+  AND last_modified >= sqlc.arg(from_time) AND last_modified < sqlc.arg(to_time)
+ORDER BY auction_house_id, last_modified;
+
+-- name: UpsertPartPrice :exec
+INSERT INTO item_prices_parts (region, auction_house_id, item_id, day, part, min_unit_buyout, p10_unit_buyout,
+                               p25_unit_buyout, median_unit_buyout, quantity, snapshots, part_snapshots)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+ON CONFLICT (region, auction_house_id, item_id, day, part) DO UPDATE SET
+    min_unit_buyout = excluded.min_unit_buyout,
+    p10_unit_buyout = excluded.p10_unit_buyout,
+    p25_unit_buyout = excluded.p25_unit_buyout,
+    median_unit_buyout = excluded.median_unit_buyout,
+    quantity = excluded.quantity,
+    snapshots = excluded.snapshots,
+    part_snapshots = excluded.part_snapshots;
+
+-- name: InsertPartRollup :exec
+INSERT INTO price_part_rollups (region, day, rolled_up_at)
+VALUES (?, ?, ?)
+ON CONFLICT DO NOTHING;

@@ -160,6 +160,8 @@ func (s *Scraper) store(ctx context.Context, snap db.InsertSnapshotParams, stats
 			ItemID:           st.ItemID,
 			BonusLists:       st.BonusLists,
 			MinUnitBuyout:    st.MinUnitBuyout,
+			P10UnitBuyout:    st.P10UnitBuyout,
+			P25UnitBuyout:    st.P25UnitBuyout,
 			MedianUnitBuyout: st.MedianUnitBuyout,
 			Quantity:         st.Quantity,
 			Auctions:         st.Auctions,

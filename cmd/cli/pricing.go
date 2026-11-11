@@ -68,6 +68,7 @@ func (r *RollupCommand) Run() error {
 	if err != nil {
 		return err
 	}
-	slog.InfoContext(ctx, "rollup done", slog.Int("days", res.Days), slog.Int64("pruned_snapshots", res.Pruned))
+	slog.InfoContext(ctx, "rollup done", slog.Int("days", res.Days), slog.Int("part_days", res.PartDays),
+		slog.Int64("pruned_snapshots", res.Pruned))
 	return nil
 }

@@ -91,8 +91,9 @@ func fixture(t *testing.T) *sql.DB {
 		day := now.AddDate(0, 0, -d).Format(time.DateOnly)
 		exec(t, sqlDB, fmt.Sprintf(`INSERT INTO price_rollups VALUES ('us', '%s', '%s')`, day, day))
 		for item, p := range today {
-			exec(t, sqlDB, fmt.Sprintf(`INSERT INTO item_prices_daily VALUES ('us', 113, 'auctions', %d, '', '%s',
-				%d, %d, 40, 24, 24)`, item, day, p, p))
+			exec(t, sqlDB, fmt.Sprintf(`INSERT INTO item_prices_daily (region, auction_house_id, kind, item_id,
+				bonus_lists, day, min_unit_buyout, median_unit_buyout, quantity, snapshots, day_snapshots)
+				VALUES ('us', 113, 'auctions', %d, '', '%s', %d, %d, 40, 24, 24)`, item, day, p, p))
 		}
 	}
 	return sqlDB

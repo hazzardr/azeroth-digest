@@ -24,12 +24,14 @@ const (
 
 // RollupResult says what RollUp did.
 type RollupResult struct {
-	Days   int   // UTC days summarized
-	Pruned int64 // hourly snapshots deleted
+	Days     int   // UTC days summarized
+	PartDays int   // New York days summarized by part of day
+	Pruned   int64 // hourly snapshots deleted
 }
 
-// RollUp summarizes every finished UTC day that hasn't been summarized yet into item_prices_daily, then prunes
-// hourly snapshots older than HourlyRetention. It's cheap when there's nothing to do, so it can run after every
+// RollUp summarizes every finished UTC day that hasn't been summarized yet into item_prices_daily, and every
+// finished New York day into item_prices_parts (commodities by part of day), then prunes hourly snapshots older
+// than HourlyRetention. It's cheap when there's nothing to do, so it can run after every
 // scrape; a day is only summarized once it's over, since the scrape can't fetch past publications.
 func (s *Scraper) RollUp(ctx context.Context) (RollupResult, error) {
 	var res RollupResult
@@ -50,6 +52,10 @@ func (s *Scraper) RollUp(ctx context.Context) (RollupResult, error) {
 			return res, fmt.Errorf("roll up %s: %w", d, err)
 		}
 		res.Days++
+	}
+	// Before pruning, so every day's hourly rows are summarized by part first.
+	if res.PartDays, err = s.rollUpParts(ctx, region, now); err != nil {
+		return res, err
 	}
 
 	for {
@@ -75,10 +81,25 @@ type dayVariant struct {
 	bonuses string
 }
 
+// dayStats gathers one variant's hourly rows over a stretch of time: a UTC day, or part of a New York day.
 type dayStats struct {
-	mins, medians []int64
-	quantity      int64
-	snapshots     int64
+	mins, p10s, p25s, medians []int64
+	quantity                  int64
+	snapshots                 int64
+}
+
+func (st *dayStats) add(p db.ListSnapshotPricesRow) {
+	st.snapshots++
+	st.quantity += p.Quantity
+	for _, v := range []struct {
+		price sql.NullInt64
+		into  *[]int64
+	}{{p.MinUnitBuyout, &st.mins}, {p.P10UnitBuyout, &st.p10s}, {p.P25UnitBuyout, &st.p25s},
+		{p.MedianUnitBuyout, &st.medians}} {
+		if v.price.Valid {
+			*v.into = append(*v.into, v.price.Int64)
+		}
+	}
 }
 
 type house struct {
@@ -112,9 +133,10 @@ func (s *Scraper) rollUpDay(ctx context.Context, region string, day time.Time) e
 		total := perHouse[house{v.ah, v.kind}]
 		if err := qtx.UpsertDailyPrice(ctx, db.UpsertDailyPriceParams{
 			Region: region, AuctionHouseID: v.ah, Kind: v.kind, ItemID: v.item, BonusLists: v.bonuses, Day: dayText,
-			MinUnitBuyout: median(st.mins), MedianUnitBuyout: median(st.medians),
-			Quantity:  float64(st.quantity) / float64(total), // absent snapshots count as nothing listed
-			Snapshots: st.snapshots, DaySnapshots: total,
+			MinUnitBuyout: median(st.mins), P10UnitBuyout: median(st.p10s), P25UnitBuyout: median(st.p25s),
+			MedianUnitBuyout: median(st.medians),
+			Quantity:         float64(st.quantity) / float64(total), // absent snapshots count as nothing listed
+			Snapshots:        st.snapshots, DaySnapshots: total,
 		}); err != nil {
 			return fmt.Errorf("store item %d: %w", v.item, err)
 		}
@@ -149,14 +171,7 @@ func readDay(ctx context.Context, q *db.Queries, snaps []db.ListDaySnapshotsRow)
 				st = &dayStats{}
 				stats[v] = st
 			}
-			st.snapshots++
-			st.quantity += p.Quantity
-			if p.MinUnitBuyout.Valid {
-				st.mins = append(st.mins, p.MinUnitBuyout.Int64)
-			}
-			if p.MedianUnitBuyout.Valid {
-				st.medians = append(st.medians, p.MedianUnitBuyout.Int64)
-			}
+			st.add(p)
 		}
 	}
 	return perHouse, stats, nil

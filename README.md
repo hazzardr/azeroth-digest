@@ -148,10 +148,13 @@ and run `azeroth-digest serve`. They can rely on the following.
   [wago.tools](https://wago.tools) (`internal/gamedata/skills.csv`); refresh
   them with `mise run gamedata:skills` after a Forever patch.
 - **Price history:** after each scrape, `serve` also summarizes every
-  finished UTC day into a daily table, kept for good, and deletes hourly
-  snapshots older than 14 days. Hourly rows for every auction house come to
-  about 36 MB a day, so expect roughly 500 MB of them plus a slowly growing
-  daily table. `azeroth-digest pricing rollup` runs this step on its own.
+  finished UTC day into a daily table, and every finished New York day's
+  commodity prices (materials and consumables) by part of the day (night,
+  morning, afternoon, evening) into another, both kept for good. Then it
+  deletes hourly snapshots older than 14 days. Hourly rows for every auction
+  house come to about 36 MB a day, so expect roughly 500 MB of them, plus
+  daily and part-of-day tables growing by a few MB a day together.
+  `azeroth-digest pricing rollup` runs this step on its own.
 - **Digests:** `serve` checks every minute for digest DMs due at 9 AM or
   6 PM New York time, and sends one up to an hour late after a restart. Each
   is recorded before it's sent, so it goes out at most once. A failed send

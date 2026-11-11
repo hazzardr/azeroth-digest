@@ -1,0 +1,167 @@
+package pricing
+
+import (
+	"cmp"
+	"context"
+	"database/sql"
+	"errors"
+	"fmt"
+	"log/slog"
+	"slices"
+	"time"
+	_ "time/tzdata" // embed the zone database: parts follow New York's daylight saving
+
+	"azeroth-digest/internal/db"
+)
+
+// Part is a quarter of a New York day, the unit item_prices_parts summarizes commodity prices by.
+type Part int
+
+const (
+	Night     Part = iota // 00:00-06:00 New York
+	Morning               // 06:00-12:00
+	Afternoon             // 12:00-18:00
+	Evening               // 18:00-24:00
+)
+
+// PartLocation is where parts' wall-clock hours hold, through daylight saving: the digest's time zone, and
+// prime time for the auction houses it follows.
+var PartLocation = mustLoad("America/New_York")
+
+func mustLoad(name string) *time.Location {
+	loc, err := time.LoadLocation(name)
+	if err != nil {
+		panic(fmt.Sprintf("load %s: %v", name, err)) // embedded by time/tzdata, so this can't fail at runtime
+	}
+	return loc
+}
+
+// PartOf is the New York day (its midnight) and the part of it a time falls in.
+func PartOf(t time.Time) (time.Time, Part) {
+	l := t.In(PartLocation)
+	return time.Date(l.Year(), l.Month(), l.Day(), 0, 0, 0, 0, PartLocation), Part(l.Hour() / 6)
+}
+
+// rollUpParts summarizes every finished New York day after the last one summarized into item_prices_parts,
+// starting from the oldest commodity snapshot still stored. RollUp runs it before pruning, so no day's hourly
+// rows go before its parts are summarized. It returns how many days it summarized.
+func (s *Scraper) rollUpParts(ctx context.Context, region string, now time.Time) (int, error) {
+	q := db.New(s.DB)
+	last, err := q.LatestPartRollup(ctx, region)
+	if err != nil {
+		return 0, fmt.Errorf("last part rollup: %w", err)
+	}
+	var day time.Time
+	if last != "" {
+		d, err := time.ParseInLocation(dayLayout, last, PartLocation)
+		if err != nil {
+			return 0, fmt.Errorf("stored part day %q: %w", last, err)
+		}
+		day = d.AddDate(0, 0, 1)
+	} else {
+		first, err := q.FirstCommoditySnapshot(ctx, region)
+		if errors.Is(err, sql.ErrNoRows) {
+			return 0, nil
+		}
+		if err != nil {
+			return 0, fmt.Errorf("first commodity snapshot: %w", err)
+		}
+		day, _ = PartOf(first)
+	}
+	n := 0
+	// AddDate on New York midnight keeps whole days through daylight saving (23- and 25-hour days).
+	for ; !day.AddDate(0, 0, 1).After(now); day = day.AddDate(0, 0, 1) {
+		if err := s.rollUpPartDay(ctx, region, day); err != nil {
+			return n, fmt.Errorf("roll up parts of %s: %w", day.Format(dayLayout), err)
+		}
+		n++
+	}
+	return n, nil
+}
+
+// partVariant is one commodity on one auction house through one part of a day.
+type partVariant struct {
+	ah   int64
+	item int64
+	part Part
+}
+
+type housePart struct {
+	ah   int64
+	part Part
+}
+
+// rollUpPartDay summarizes one New York day's commodity snapshots by part, in a single transaction, and marks
+// the day done. A day with no snapshots (an outage) is marked done with no rows.
+func (s *Scraper) rollUpPartDay(ctx context.Context, region string, day time.Time) error {
+	q := db.New(s.DB)
+	snaps, err := q.ListCommoditySnapshots(ctx, db.ListCommoditySnapshotsParams{
+		Region: region, FromTime: day.UTC(), ToTime: day.AddDate(0, 0, 1).UTC(),
+	})
+	if err != nil {
+		return fmt.Errorf("list snapshots: %w", err)
+	}
+	perPart := map[housePart]int64{}
+	stats := map[partVariant]*dayStats{}
+	for _, snap := range snaps {
+		_, part := PartOf(snap.LastModified)
+		perPart[housePart{snap.AuctionHouseID, part}]++
+		prices, err := q.ListSnapshotPrices(ctx, snap.ID)
+		if err != nil {
+			return fmt.Errorf("snapshot %d prices: %w", snap.ID, err)
+		}
+		for _, p := range prices {
+			v := partVariant{snap.AuctionHouseID, p.ItemID, part}
+			st, ok := stats[v]
+			if !ok {
+				st = &dayStats{}
+				stats[v] = st
+			}
+			st.add(p)
+		}
+	}
+
+	tx, err := s.DB.BeginTx(ctx, nil)
+	if err != nil {
+		return fmt.Errorf("begin: %w", err)
+	}
+	defer tx.Rollback() //nolint:errcheck // no-op after Commit
+	qtx := db.New(tx)
+	dayText := day.Format(dayLayout)
+	for _, v := range sortedPartVariants(stats) {
+		st := stats[v]
+		total := perPart[housePart{v.ah, v.part}]
+		if err := qtx.UpsertPartPrice(ctx, db.UpsertPartPriceParams{
+			Region: region, AuctionHouseID: v.ah, ItemID: v.item, Day: dayText, Part: int64(v.part),
+			MinUnitBuyout: median(st.mins), P10UnitBuyout: median(st.p10s), P25UnitBuyout: median(st.p25s),
+			MedianUnitBuyout: median(st.medians),
+			Quantity:         float64(st.quantity) / float64(total), // absent snapshots count as nothing listed
+			Snapshots:        st.snapshots, PartSnapshots: total,
+		}); err != nil {
+			return fmt.Errorf("store item %d: %w", v.item, err)
+		}
+	}
+	if err := qtx.InsertPartRollup(ctx, db.InsertPartRollupParams{
+		Region: region, Day: dayText, RolledUpAt: s.now(),
+	}); err != nil {
+		return fmt.Errorf("mark day rolled up: %w", err)
+	}
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("commit: %w", err)
+	}
+	slog.InfoContext(ctx, "prices rolled up by part of day", slog.String("region", region),
+		slog.String("day", dayText), slog.Int("snapshots", len(snaps)), slog.Int("rows", len(stats)))
+	return nil
+}
+
+// sortedPartVariants orders the rows so writes go in primary key order.
+func sortedPartVariants(stats map[partVariant]*dayStats) []partVariant {
+	out := make([]partVariant, 0, len(stats))
+	for v := range stats {
+		out = append(out, v)
+	}
+	slices.SortFunc(out, func(a, b partVariant) int {
+		return cmp.Or(cmp.Compare(a.ah, b.ah), cmp.Compare(a.item, b.item), cmp.Compare(a.part, b.part))
+	})
+	return out
+}

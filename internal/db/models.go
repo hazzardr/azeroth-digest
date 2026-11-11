@@ -91,6 +91,8 @@ type ItemPrice struct {
 	MedianUnitBuyout sql.NullInt64
 	Quantity         int64
 	Auctions         int64
+	P10UnitBuyout    sql.NullInt64
+	P25UnitBuyout    sql.NullInt64
 }
 
 type ItemPricesDaily struct {
@@ -105,6 +107,23 @@ type ItemPricesDaily struct {
 	Quantity         float64
 	Snapshots        int64
 	DaySnapshots     int64
+	P10UnitBuyout    sql.NullInt64
+	P25UnitBuyout    sql.NullInt64
+}
+
+type ItemPricesPart struct {
+	Region           string
+	AuctionHouseID   int64
+	ItemID           int64
+	Day              string
+	Part             int64
+	MinUnitBuyout    sql.NullInt64
+	P10UnitBuyout    sql.NullInt64
+	P25UnitBuyout    sql.NullInt64
+	MedianUnitBuyout sql.NullInt64
+	Quantity         float64
+	Snapshots        int64
+	PartSnapshots    int64
 }
 
 type LinkState struct {
@@ -118,6 +137,12 @@ type LinkedAccount struct {
 	Region             string
 	BattlenetAccountID int64
 	LinkedAt           time.Time
+}
+
+type PricePartRollup struct {
+	Region     string
+	Day        string
+	RolledUpAt time.Time
 }
 
 type PriceRollup struct {

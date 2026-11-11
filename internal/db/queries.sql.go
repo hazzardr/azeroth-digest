@@ -180,6 +180,22 @@ func (q *Queries) DeleteStaleDigestProfessions(ctx context.Context, discordUserI
 	return err
 }
 
+const firstCommoditySnapshot = `-- name: FirstCommoditySnapshot :one
+SELECT last_modified
+FROM snapshots
+WHERE region = ? AND kind = 'commodities'
+ORDER BY last_modified
+LIMIT 1
+`
+
+// When the oldest commodity snapshot still stored was published.
+func (q *Queries) FirstCommoditySnapshot(ctx context.Context, region string) (time.Time, error) {
+	row := q.db.QueryRowContext(ctx, firstCommoditySnapshot, region)
+	var last_modified time.Time
+	err := row.Scan(&last_modified)
+	return last_modified, err
+}
+
 const getDigestSchedule = `-- name: GetDigestSchedule :one
 SELECT morning, evening, days, muted
 FROM digest_schedules
@@ -401,8 +417,9 @@ func (q *Queries) InsertItemIcon(ctx context.Context, arg InsertItemIconParams) 
 }
 
 const insertItemPrice = `-- name: InsertItemPrice :exec
-INSERT INTO item_prices (snapshot_id, item_id, bonus_lists, min_unit_buyout, median_unit_buyout, quantity, auctions)
-VALUES (?, ?, ?, ?, ?, ?, ?)
+INSERT INTO item_prices (snapshot_id, item_id, bonus_lists, min_unit_buyout, p10_unit_buyout, p25_unit_buyout,
+                         median_unit_buyout, quantity, auctions)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
 `
 
 type InsertItemPriceParams struct {
@@ -410,6 +427,8 @@ type InsertItemPriceParams struct {
 	ItemID           int64
 	BonusLists       string
 	MinUnitBuyout    sql.NullInt64
+	P10UnitBuyout    sql.NullInt64
+	P25UnitBuyout    sql.NullInt64
 	MedianUnitBuyout sql.NullInt64
 	Quantity         int64
 	Auctions         int64
@@ -421,6 +440,8 @@ func (q *Queries) InsertItemPrice(ctx context.Context, arg InsertItemPriceParams
 		arg.ItemID,
 		arg.BonusLists,
 		arg.MinUnitBuyout,
+		arg.P10UnitBuyout,
+		arg.P25UnitBuyout,
 		arg.MedianUnitBuyout,
 		arg.Quantity,
 		arg.Auctions,
@@ -441,6 +462,23 @@ type InsertLinkStateParams struct {
 
 func (q *Queries) InsertLinkState(ctx context.Context, arg InsertLinkStateParams) error {
 	_, err := q.db.ExecContext(ctx, insertLinkState, arg.StateHash, arg.DiscordUserID, arg.ExpiresAt)
+	return err
+}
+
+const insertPartRollup = `-- name: InsertPartRollup :exec
+INSERT INTO price_part_rollups (region, day, rolled_up_at)
+VALUES (?, ?, ?)
+ON CONFLICT DO NOTHING
+`
+
+type InsertPartRollupParams struct {
+	Region     string
+	Day        string
+	RolledUpAt time.Time
+}
+
+func (q *Queries) InsertPartRollup(ctx context.Context, arg InsertPartRollupParams) error {
+	_, err := q.db.ExecContext(ctx, insertPartRollup, arg.Region, arg.Day, arg.RolledUpAt)
 	return err
 }
 
@@ -621,6 +659,20 @@ func (q *Queries) LatestItemPrices(ctx context.Context, arg LatestItemPricesPara
 		return nil, err
 	}
 	return items, nil
+}
+
+const latestPartRollup = `-- name: LatestPartRollup :one
+SELECT CAST(COALESCE(MAX(day), '') AS TEXT) AS day
+FROM price_part_rollups
+WHERE region = ?
+`
+
+// The last New York day summarized into item_prices_parts; ” for none yet.
+func (q *Queries) LatestPartRollup(ctx context.Context, region string) (string, error) {
+	row := q.db.QueryRowContext(ctx, latestPartRollup, region)
+	var day string
+	err := row.Scan(&day)
+	return day, err
 }
 
 const latestSnapshotTime = `-- name: LatestSnapshotTime :one
@@ -824,6 +876,50 @@ func (q *Queries) ListCharactersWithoutRuleset(ctx context.Context, region strin
 	for rows.Next() {
 		var i ListCharactersWithoutRulesetRow
 		if err := rows.Scan(&i.Region, &i.CharacterID, &i.Slug); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listCommoditySnapshots = `-- name: ListCommoditySnapshots :many
+SELECT id, auction_house_id, last_modified
+FROM snapshots
+WHERE region = ?1 AND kind = 'commodities'
+  AND last_modified >= ?2 AND last_modified < ?3
+ORDER BY auction_house_id, last_modified
+`
+
+type ListCommoditySnapshotsParams struct {
+	Region   string
+	FromTime time.Time
+	ToTime   time.Time
+}
+
+type ListCommoditySnapshotsRow struct {
+	ID             int64
+	AuctionHouseID int64
+	LastModified   time.Time
+}
+
+// The commodity snapshots published in [from, to), for one New York day's parts.
+func (q *Queries) ListCommoditySnapshots(ctx context.Context, arg ListCommoditySnapshotsParams) ([]ListCommoditySnapshotsRow, error) {
+	rows, err := q.db.QueryContext(ctx, listCommoditySnapshots, arg.Region, arg.FromTime, arg.ToTime)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListCommoditySnapshotsRow
+	for rows.Next() {
+		var i ListCommoditySnapshotsRow
+		if err := rows.Scan(&i.ID, &i.AuctionHouseID, &i.LastModified); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -1373,7 +1469,7 @@ func (q *Queries) ListSelectedCharacters(ctx context.Context, region string) ([]
 }
 
 const listSnapshotPrices = `-- name: ListSnapshotPrices :many
-SELECT item_id, bonus_lists, min_unit_buyout, median_unit_buyout, quantity
+SELECT item_id, bonus_lists, min_unit_buyout, p10_unit_buyout, p25_unit_buyout, median_unit_buyout, quantity
 FROM item_prices
 WHERE snapshot_id = ?
 `
@@ -1382,6 +1478,8 @@ type ListSnapshotPricesRow struct {
 	ItemID           int64
 	BonusLists       string
 	MinUnitBuyout    sql.NullInt64
+	P10UnitBuyout    sql.NullInt64
+	P25UnitBuyout    sql.NullInt64
 	MedianUnitBuyout sql.NullInt64
 	Quantity         int64
 }
@@ -1399,6 +1497,8 @@ func (q *Queries) ListSnapshotPrices(ctx context.Context, snapshotID int64) ([]L
 			&i.ItemID,
 			&i.BonusLists,
 			&i.MinUnitBuyout,
+			&i.P10UnitBuyout,
+			&i.P25UnitBuyout,
 			&i.MedianUnitBuyout,
 			&i.Quantity,
 		); err != nil {
@@ -1827,10 +1927,13 @@ func (q *Queries) UpdateCharacterRuleset(ctx context.Context, arg UpdateCharacte
 
 const upsertDailyPrice = `-- name: UpsertDailyPrice :exec
 INSERT INTO item_prices_daily (region, auction_house_id, kind, item_id, bonus_lists, day, min_unit_buyout,
-                               median_unit_buyout, quantity, snapshots, day_snapshots)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                               p10_unit_buyout, p25_unit_buyout, median_unit_buyout, quantity, snapshots,
+                               day_snapshots)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 ON CONFLICT (region, auction_house_id, item_id, bonus_lists, day, kind) DO UPDATE SET
     min_unit_buyout = excluded.min_unit_buyout,
+    p10_unit_buyout = excluded.p10_unit_buyout,
+    p25_unit_buyout = excluded.p25_unit_buyout,
     median_unit_buyout = excluded.median_unit_buyout,
     quantity = excluded.quantity,
     snapshots = excluded.snapshots,
@@ -1845,6 +1948,8 @@ type UpsertDailyPriceParams struct {
 	BonusLists       string
 	Day              string
 	MinUnitBuyout    sql.NullInt64
+	P10UnitBuyout    sql.NullInt64
+	P25UnitBuyout    sql.NullInt64
 	MedianUnitBuyout sql.NullInt64
 	Quantity         float64
 	Snapshots        int64
@@ -1860,6 +1965,8 @@ func (q *Queries) UpsertDailyPrice(ctx context.Context, arg UpsertDailyPricePara
 		arg.BonusLists,
 		arg.Day,
 		arg.MinUnitBuyout,
+		arg.P10UnitBuyout,
+		arg.P25UnitBuyout,
 		arg.MedianUnitBuyout,
 		arg.Quantity,
 		arg.Snapshots,
@@ -1921,6 +2028,53 @@ func (q *Queries) UpsertLinkedAccount(ctx context.Context, arg UpsertLinkedAccou
 		arg.Region,
 		arg.BattlenetAccountID,
 		arg.LinkedAt,
+	)
+	return err
+}
+
+const upsertPartPrice = `-- name: UpsertPartPrice :exec
+INSERT INTO item_prices_parts (region, auction_house_id, item_id, day, part, min_unit_buyout, p10_unit_buyout,
+                               p25_unit_buyout, median_unit_buyout, quantity, snapshots, part_snapshots)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+ON CONFLICT (region, auction_house_id, item_id, day, part) DO UPDATE SET
+    min_unit_buyout = excluded.min_unit_buyout,
+    p10_unit_buyout = excluded.p10_unit_buyout,
+    p25_unit_buyout = excluded.p25_unit_buyout,
+    median_unit_buyout = excluded.median_unit_buyout,
+    quantity = excluded.quantity,
+    snapshots = excluded.snapshots,
+    part_snapshots = excluded.part_snapshots
+`
+
+type UpsertPartPriceParams struct {
+	Region           string
+	AuctionHouseID   int64
+	ItemID           int64
+	Day              string
+	Part             int64
+	MinUnitBuyout    sql.NullInt64
+	P10UnitBuyout    sql.NullInt64
+	P25UnitBuyout    sql.NullInt64
+	MedianUnitBuyout sql.NullInt64
+	Quantity         float64
+	Snapshots        int64
+	PartSnapshots    int64
+}
+
+func (q *Queries) UpsertPartPrice(ctx context.Context, arg UpsertPartPriceParams) error {
+	_, err := q.db.ExecContext(ctx, upsertPartPrice,
+		arg.Region,
+		arg.AuctionHouseID,
+		arg.ItemID,
+		arg.Day,
+		arg.Part,
+		arg.MinUnitBuyout,
+		arg.P10UnitBuyout,
+		arg.P25UnitBuyout,
+		arg.MedianUnitBuyout,
+		arg.Quantity,
+		arg.Snapshots,
+		arg.PartSnapshots,
 	)
 	return err
 }

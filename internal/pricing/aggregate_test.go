@@ -28,9 +28,11 @@ func TestAggregateAuctions(t *testing.T) {
 	})
 
 	want := []pricing.ItemStats{
-		{ItemID: 5, MinUnitBuyout: price(3), MedianUnitBuyout: price(3), Quantity: 3, Auctions: 1},
+		{ItemID: 5, MinUnitBuyout: price(3), P10UnitBuyout: price(3), P25UnitBuyout: price(3),
+			MedianUnitBuyout: price(3), Quantity: 3, Auctions: 1},
 		// priced units sorted: 50,50,50,50,100,300 -> 6 units, lower median is the 3rd -> 50
-		{ItemID: 10, MinUnitBuyout: price(50), MedianUnitBuyout: price(50), Quantity: 8, Auctions: 4},
+		{ItemID: 10, MinUnitBuyout: price(50), P10UnitBuyout: price(50), P25UnitBuyout: price(50),
+			MedianUnitBuyout: price(50), Quantity: 8, Auctions: 4},
 		{ItemID: 20, Quantity: 1, Auctions: 1},
 	}
 	if len(got) != len(want) {
@@ -54,10 +56,30 @@ func TestAggregateCommoditiesWeightsMedianByQuantity(t *testing.T) {
 		t.Fatalf("got %d items, want 1", len(got))
 	}
 	want := pricing.ItemStats{
-		ItemID: 7, MinUnitBuyout: price(10), MedianUnitBuyout: price(500), Quantity: 100, Auctions: 3,
+		ItemID: 7, MinUnitBuyout: price(10), P10UnitBuyout: price(500), P25UnitBuyout: price(500),
+		MedianUnitBuyout: price(500), Quantity: 100, Auctions: 3,
 	}
 	if got[0] != want {
 		t.Errorf("got %+v, want %+v", got[0], want)
+	}
+}
+
+// TestAggregatePercentiles: the 10th and 25th percentile units, by quantity, sit past a few stray cheap units
+// and below an overpriced tail.
+func TestAggregatePercentiles(t *testing.T) {
+	got := pricing.AggregateCommodities([]blizzard.Commodity{
+		{Item: blizzard.Item{ID: 7}, Quantity: 2, UnitPrice: 1},     // units 1-2: stray cheap ones
+		{Item: blizzard.Item{ID: 7}, Quantity: 8, UnitPrice: 100},   // units 3-10: rank ceil(100 × 10%) = 10
+		{Item: blizzard.Item{ID: 7}, Quantity: 20, UnitPrice: 120},  // units 11-30: rank 25
+		{Item: blizzard.Item{ID: 7}, Quantity: 30, UnitPrice: 150},  // units 31-60: rank 50, the median
+		{Item: blizzard.Item{ID: 7}, Quantity: 40, UnitPrice: 9000}, // units 61-100: overpriced, unsold
+	})
+	want := pricing.ItemStats{
+		ItemID: 7, MinUnitBuyout: price(1), P10UnitBuyout: price(100), P25UnitBuyout: price(120),
+		MedianUnitBuyout: price(150), Quantity: 100, Auctions: 5,
+	}
+	if len(got) != 1 || got[0] != want {
+		t.Errorf("got %+v, want %+v", got, want)
 	}
 }
 
@@ -78,7 +100,8 @@ func TestAggregateAuctionsSplitsVariants(t *testing.T) {
 	// Min and median coincide for every variant here (item 9's two units, 70 and 90, have lower median 70).
 	v := func(itemID int64, bonus string, unit, n int64) pricing.ItemStats {
 		return pricing.ItemStats{
-			ItemID: itemID, BonusLists: bonus, MinUnitBuyout: price(unit), MedianUnitBuyout: price(unit),
+			ItemID: itemID, BonusLists: bonus, MinUnitBuyout: price(unit), P10UnitBuyout: price(unit),
+			P25UnitBuyout: price(unit), MedianUnitBuyout: price(unit),
 			Quantity: n, Auctions: n,
 		}
 	}
