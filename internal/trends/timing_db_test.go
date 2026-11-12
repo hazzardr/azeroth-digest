@@ -123,3 +123,52 @@ func TestItemTimingAndSearchFromTheDatabase(t *testing.T) {
 		t.Errorf("SearchItems(vest) = %+v: the vest has no prices by part", found)
 	}
 }
+
+func TestPlansFromTheDatabase(t *testing.T) {
+	a := partsFixture(t)
+	// The bolt: 2 linen bought in the evening (60 each), sold the next morning (130 × 0.95).
+	pr, err := a.Plans(t.Context(), 1001, characters(), now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(pr.Crafts) != 1 || pr.Unplanned != 1 || pr.Days != 10 {
+		t.Fatalf("Plans = %+v, want the bolt planned and the vest (no prices by part) not", pr)
+	}
+	if c := pr.Crafts[0]; c.ItemID != 2996 || c.Plan.Buy != pricing.Evening || c.Plan.Sell != pricing.Morning ||
+		!c.Plan.NextDay || !c.Plan.SalesOK || c.Plan.SoldWhenSelling != 12 {
+		t.Errorf("planned craft = %+v, plan %+v", c, c.Plan)
+	}
+}
+
+func TestCraftDetailFromTheDatabase(t *testing.T) {
+	a := partsFixture(t)
+	d, err := a.CraftDetail(t.Context(), 1001, characters(), 2996, now)
+	if err != nil || !d.Found || !d.Priced || d.Learnable || d.Craft.Plan == nil || d.Timing == nil {
+		t.Errorf("CraftDetail(bolt) = %+v, %v", d, err)
+	}
+	if p, n, ok := d.Craft.Consistent(); !ok || p != 5 || n != 5 {
+		t.Errorf("bolt consistency = %d of %d (%v), want profitable on all 5 summarized days", p, n, ok)
+	}
+	d, err = a.CraftDetail(t.Context(), 1001, characters(), 9000, now)
+	if err != nil || !d.Found || !d.Learnable || d.Name != "Red Linen Robe" {
+		t.Errorf("CraftDetail(a learnable robe) = %+v, %v", d, err)
+	}
+	if d, _ := a.CraftDetail(t.Context(), 1001, characters(), 2589, now); d.Found {
+		t.Errorf("CraftDetail(linen) = %+v: no recipe makes it", d)
+	}
+}
+
+func TestSearchCraftsFromTheDatabase(t *testing.T) {
+	a := partsFixture(t)
+	found, err := a.SearchCrafts(t.Context(), 1001, characters(), "linen")
+	var names []string
+	for _, f := range found {
+		names = append(names, f.Name)
+	}
+	if err != nil || !slices.Equal(names, []string{"Barbaric Linen Vest", "Bolt of Linen Cloth", "Red Linen Robe"}) {
+		t.Errorf("SearchCrafts(linen) = %v, %v", names, err)
+	}
+	if found, _ := a.SearchCrafts(t.Context(), 1001, characters(), "bolt"); len(found) != 1 || found[0].ID != 2996 {
+		t.Errorf("SearchCrafts(bolt) = %+v", found)
+	}
+}

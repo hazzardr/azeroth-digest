@@ -32,6 +32,52 @@ type Craft struct {
 	// SoldPerDay is about how many of the item sell a day on the market, when SoldOK (MinSoldDays of estimates).
 	SoldPerDay float64
 	SoldOK     bool
+	// Listed is how many of the item are usually listed now (the Now window's average).
+	Listed float64
+	// ProfitableDays is how many of PricedDays (the last ConsistencyDays with prices) the craft made a profit.
+	ProfitableDays, PricedDays int
+	// Plan is a timed way to make it that beats usual prices, or nil.
+	Plan *CraftPlan
+
+	recipeID int64
+}
+
+// What a user can count on selling of a craft's product: MarketShare of what the market sells a day, at most
+// MaxSoldPerDay.
+const (
+	MarketShare   = 0.1
+	MaxSoldPerDay = 20
+	// ConsistencyDays is how far back consistency looks, and MinConsistencyDays how many priced days it needs.
+	ConsistencyDays    = 14
+	MinConsistencyDays = 5
+)
+
+// ProfitPerDay is about what the craft makes a day selling MarketShare of the market's daily sales (at most
+// MaxSoldPerDay), once there are sales estimates.
+func (c Craft) ProfitPerDay() (int64, bool) {
+	if !c.SoldOK || c.Makes <= 0 {
+		return 0, false
+	}
+	units := min(MarketShare*c.SoldPerDay, MaxSoldPerDay)
+	return int64(math.Round(float64(c.Profit[Now]) * units / c.Makes)), true
+}
+
+// DaysOfStock is how long what's listed would last at the market's sales a day; false without sales estimates
+// or when it hardly sells.
+func (c Craft) DaysOfStock() (float64, bool) {
+	return daysOfStock(c.Listed, c.SoldPerDay, c.SoldOK)
+}
+
+// Consistent reports how many of the priced days the craft was profitable, once there are MinConsistencyDays.
+func (c Craft) Consistent() (int, int, bool) {
+	return c.ProfitableDays, c.PricedDays, c.PricedDays >= MinConsistencyDays
+}
+
+func daysOfStock(listed, soldPerDay float64, soldOK bool) (float64, bool) {
+	if !soldOK || soldPerDay < 0.5 {
+		return 0, false
+	}
+	return listed / soldPerDay, true
 }
 
 // ProfitChange is the change in profit per craft from window w to now, in copper.
@@ -113,6 +159,7 @@ func (p *pricer) craft(rc *recipe) (Craft, bool) {
 	}
 	c := Craft{
 		Recipe: rc.name, Profession: rc.profession, ItemID: rc.product, Item: it.Name(rc.product), Makes: rc.makes,
+		Listed: p.series[rc.product][Now].Supply, recipeID: rc.id,
 	}
 	for w := Now; w <= Month; w++ {
 		st := p.series[rc.product][w]

@@ -1,0 +1,358 @@
+package discord
+
+import (
+	"context"
+	"fmt"
+	"log/slog"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/disgoorg/disgo/discord"
+	"github.com/disgoorg/disgo/handler"
+	"github.com/disgoorg/disgo/rest"
+
+	"azeroth-digest/internal/link"
+	"azeroth-digest/internal/pricing"
+	"azeroth-digest/internal/trends"
+)
+
+const planItemOption = "item"
+
+// planCommand is /plan: when to buy a craft's materials and sell what it makes, for the user's crafts or one.
+func planCommand(d *Deps) SlashCommand {
+	return SlashCommand{
+		Metadata: discord.SlashCommandCreate{
+			Name:             "plan",
+			Description:      "When to buy your crafts' materials and when to sell what you make",
+			IntegrationTypes: userInstall,
+			Contexts:         botDMOnly,
+			Options: []discord.ApplicationCommandOption{
+				discord.ApplicationCommandOptionString{
+					Name:         planItemOption,
+					Description:  "One of your crafts, for its full plan",
+					Autocomplete: true,
+				},
+			},
+		},
+		Path: "/plan",
+		HandleFunc: func(data discord.SlashCommandInteractionData, e *handler.CommandEvent) error {
+			return handlePlan(d, data, e)
+		},
+	}
+}
+
+// registerPlanHandlers adds /plan's autocomplete (the user's crafts by name) and the digest's Details dropdown.
+func registerPlanHandlers(r *handler.Mux, d *Deps) {
+	r.Autocomplete("/plan", func(e *handler.AutocompleteEvent) error {
+		userID := callerID(e.User())
+		chars, err := d.Linker.Characters(e.Ctx, userID)
+		if err != nil {
+			slog.WarnContext(e.Ctx, "list characters for autocomplete", slog.Any("err", err))
+		}
+		found, err := d.Analyzer.SearchCrafts(e.Ctx, userID, chars, e.Data.String(planItemOption))
+		if err != nil {
+			slog.WarnContext(e.Ctx, "search crafts for autocomplete", slog.Any("err", err))
+		}
+		choices := make([]discord.AutocompleteChoice, len(found))
+		for i, f := range found {
+			choices[i] = discord.AutocompleteChoiceString{Name: truncate(f.Name, 100), Value: strconv.FormatInt(f.ID, 10)}
+		}
+		return e.AutocompleteResult(choices)
+	})
+	r.SelectMenuComponent(detailsID, func(data discord.SelectMenuInteractionData, e *handler.ComponentEvent) error {
+		sel, ok := data.(discord.StringSelectMenuInteractionData)
+		if !ok || len(sel.Values) == 0 {
+			return nil
+		}
+		values := sel.Values
+		kind, idText, _ := strings.Cut(values[0], ":")
+		id, err := strconv.ParseInt(idText, 10, 64)
+		if err != nil {
+			return fmt.Errorf("details value %q: %w", values[0], err)
+		}
+		userID := callerID(e.User())
+		chars, err := d.Linker.Characters(e.Ctx, userID)
+		if err != nil {
+			return fmt.Errorf("list characters for details: %w", err)
+		}
+		// A new message, so the digest stays as it was.
+		if err := e.DeferCreateMessage(false, rest.WithCtx(e.Ctx)); err != nil {
+			return err
+		}
+		var msg discord.MessageUpdate
+		if kind == "plan" {
+			msg, err = d.craftPlanMessage(e.Ctx, userID, chars, id, time.Now())
+		} else {
+			msg, err = d.itemTimingMessage(e.Ctx, chars, idText, time.Now())
+		}
+		if err != nil {
+			slog.ErrorContext(e.Ctx, "work out details", slog.String("value", values[0]), slog.Any("err", err))
+			msg = discord.NewMessageUpdate().WithContent("Something went wrong working that out. Try again in a minute.")
+		}
+		_, err = e.UpdateInteractionResponse(msg, rest.WithCtx(e.Ctx))
+		return err
+	})
+}
+
+func handlePlan(d *Deps, data discord.SlashCommandInteractionData, e *handler.CommandEvent) error {
+	userID := callerID(e.User())
+	chars, err := d.Linker.Characters(e.Ctx, userID)
+	if err != nil {
+		slog.ErrorContext(e.Ctx, "list characters for plan", slog.Any("err", err))
+		return reply(e, "Something went wrong reading your account. Try again in a minute.")
+	}
+	if len(chars) == 0 {
+		return reply(e, "Link your Battle.net account with /link first; plans follow your characters' recipes.")
+	}
+	if !anySelected(chars) {
+		return reply(e, "Choose your professions with /link first; plans follow their recipes.")
+	}
+	if err := e.DeferCreateMessage(false, rest.WithCtx(e.Ctx)); err != nil {
+		return err
+	}
+	var msg discord.MessageUpdate
+	if query, one := data.OptString(planItemOption); one {
+		msg, err = d.craftPlanByName(e.Ctx, userID, chars, query, time.Now())
+	} else {
+		msg, err = d.plansMessage(e.Ctx, userID, chars, time.Now())
+	}
+	if err != nil {
+		slog.ErrorContext(e.Ctx, "work out plans", slog.Any("err", err))
+		msg = discord.NewMessageUpdate().WithContent("Something went wrong working out the plan. Try again in a minute.")
+	}
+	_, err = e.UpdateInteractionResponse(msg, rest.WithCtx(e.Ctx))
+	return err
+}
+
+// plansMessage is /plan without an item: the user's crafts with a plan.
+func (d *Deps) plansMessage(ctx context.Context, userID int64, chars []link.Character, now time.Time) (
+	discord.MessageUpdate, error,
+) {
+	r, err := d.Analyzer.Plans(ctx, userID, chars, now)
+	if err != nil {
+		return discord.MessageUpdate{}, err
+	}
+	ids := make([]int64, len(r.Crafts))
+	for i, c := range r.Crafts {
+		ids[i] = c.ItemID
+	}
+	return discord.NewMessageUpdateV2(plansCard(r, d.emoji.For(ctx, ids))...), nil
+}
+
+// craftPlanByName is /plan item:<x>, picked from autocomplete (the item's ID) or typed (its name).
+func (d *Deps) craftPlanByName(ctx context.Context, userID int64, chars []link.Character, query string,
+	now time.Time,
+) (discord.MessageUpdate, error) {
+	id, err := strconv.ParseInt(query, 10, 64)
+	if err != nil {
+		found, err := d.Analyzer.SearchCrafts(ctx, userID, chars, query)
+		if err != nil {
+			return discord.MessageUpdate{}, err
+		}
+		for _, f := range found {
+			if strings.EqualFold(f.Name, strings.TrimSpace(query)) || id == 0 {
+				id = f.ID
+			}
+		}
+	}
+	if id == 0 {
+		return discord.NewMessageUpdate().WithContent(fmt.Sprintf("None of your recipes makes anything matching %q. "+
+			"Pick one from the list as you type.", query)), nil
+	}
+	return d.craftPlanMessage(ctx, userID, chars, id, now)
+}
+
+// craftPlanMessage is one craft's full plan.
+func (d *Deps) craftPlanMessage(ctx context.Context, userID int64, chars []link.Character, itemID int64,
+	now time.Time,
+) (discord.MessageUpdate, error) {
+	detail, err := d.Analyzer.CraftDetail(ctx, userID, chars, itemID, now)
+	if err != nil {
+		return discord.MessageUpdate{}, err
+	}
+	ids := []int64{itemID}
+	if detail.Craft.Plan != nil {
+		for _, m := range detail.Craft.Plan.Materials {
+			ids = append(ids, m.ItemID)
+		}
+	}
+	return discord.NewMessageUpdateV2(craftPlanCard(detail, d.emoji.For(ctx, ids))...), nil
+}
+
+// plansCard is /plan without an item.
+func plansCard(r trends.PlanReport, icons map[int64]string) []discord.LayoutComponent {
+	return fitCard(icons, func(style itemStyle) []discord.LayoutComponent {
+		head := "## ⏰ Craft plans\n-# " + timingScope(r.Market, r.Days) + style.note()
+		parts := []discord.ContainerSubComponent{discord.NewTextDisplay(head), discord.NewLargeSeparator()}
+		var body string
+		switch {
+		case !r.Followed:
+			body = "Plans cover the " + trends.Markets[0].Name + " auction house for now, and none of your digest " +
+				"characters trades there."
+		case len(r.Crafts) == 0 && r.Days < trends.MinTimingDays:
+			body = fmt.Sprintf("📈 Not enough history yet: plans need %d days of prices by time of day, and your "+
+				"crafts have %d so far.", trends.MinTimingDays, r.Days)
+		case len(r.Crafts) == 0:
+			body = "None of your crafts has a plan yet: no time to buy materials and sell beats usual prices on most " +
+				"days, by enough to bother."
+		default:
+			var b strings.Builder
+			for i, c := range r.Crafts {
+				if i > 0 {
+					b.WriteString("\n")
+				}
+				p := *c.Plan
+				fmt.Fprintf(&b, "**%d. %s** · %s\n%s: **%s** a craft, **+%s** over usual prices (%d of %d days)",
+					i+1, style.name(c.ItemID, c.Item), c.Profession, planTiming(p), trends.Money(p.Profit),
+					trends.Money(p.Gain), p.Held, p.Days)
+				if extra := craftExtras(c); extra != "" {
+					b.WriteString("\n-# " + extra)
+				}
+			}
+			body = b.String()
+		}
+		parts = append(parts, discord.NewTextDisplay(body))
+		foot := "-# A plan buys every material in one part of the day and sells in another, tested day by day on " +
+			"the history. /plan item:<craft> shows one craft's materials and selling."
+		if r.Unplanned > 0 {
+			foot = fmt.Sprintf("-# %d more of your crafts have no plan that beats usual prices. ", r.Unplanned) +
+				strings.TrimPrefix(foot, "-# ")
+		}
+		parts = append(parts, discord.NewSmallSeparator(), discord.NewTextDisplay(foot))
+		return []discord.LayoutComponent{discord.NewContainer(parts...).WithAccentColor(colorSuccess)}
+	})
+}
+
+// craftExtras is a craft's sales, days of stock, profit a day and consistency, as one line; "" for none.
+func craftExtras(c trends.Craft) string {
+	var extras []string
+	if c.SoldOK {
+		extras = append(extras, soldText(c.SoldPerDay))
+	}
+	if days, ok := c.DaysOfStock(); ok {
+		extras = append(extras, stockText(days))
+	}
+	if perDay, ok := c.ProfitPerDay(); ok && perDay > 0 {
+		extras = append(extras, "≈ "+trends.Money(perDay)+" a day at usual prices")
+	}
+	if profitable, of, ok := c.Consistent(); ok {
+		extras = append(extras, fmt.Sprintf("profitable %d of %d days", profitable, of))
+	}
+	return strings.Join(extras, " · ")
+}
+
+// craftPlanCard is one craft's full plan: the plan, its materials and its selling.
+func craftPlanCard(d trends.CraftDetail, icons map[int64]string) []discord.LayoutComponent {
+	return fitCard(icons, func(style itemStyle) []discord.LayoutComponent {
+		c := d.Craft
+		head := "## ⏰ Plan: " + style.name(c.ItemID, d.Name)
+		if d.Priced {
+			head += " · " + c.Profession
+		}
+		days := 0
+		if d.Timing != nil {
+			days = d.Timing.Days
+		}
+		head += "\n-# " + timingScope(d.Market, days) + style.note()
+		parts := []discord.ContainerSubComponent{discord.NewTextDisplay(head), discord.NewLargeSeparator()}
+		switch {
+		case !d.Followed:
+			return planCard(append(parts, discord.NewTextDisplay("Plans cover the "+trends.Markets[0].Name+
+				" auction house for now, and none of your digest characters trades there.")))
+		case !d.Found:
+			return planCard(append(parts, discord.NewTextDisplay(fmt.Sprintf("None of your recipes in your digest "+
+				"professions makes %s.", d.Name))))
+		case !d.Priced:
+			return planCard(append(parts, discord.NewTextDisplay(fmt.Sprintf("%s or its materials have no prices "+
+				"right now, so it can't be planned.", d.Name))))
+		}
+		var b strings.Builder
+		if d.Learnable {
+			b.WriteString("📜 A recipe you don't know yet.\n")
+		}
+		each := "a craft"
+		if c.Makes != 1 {
+			each = fmt.Sprintf("a craft (makes %s)", strings.TrimSuffix(fmt.Sprintf("%.1f", c.Makes), ".0"))
+		}
+		fmt.Fprintf(&b, "At usual prices: sells for %s after the cut, materials %s, profit **%s** %s.",
+			trends.Money(c.Sell), trends.Money(c.Cost), trends.Money(c.Profit[trends.Now]), each)
+		if p := c.Plan; p != nil {
+			fmt.Fprintf(&b, "\n**Plan:** %s: profit **%s** a craft, **+%s** over usual prices, on %d of the last "+
+				"%d days.", strings.ToLower(planTiming(*p)[:1])+planTiming(*p)[1:], trends.Money(p.Profit),
+				trends.Money(p.Gain), p.Held, p.Days)
+		} else {
+			fmt.Fprintf(&b, "\nNo plan: %s.", noPlanReason(d))
+		}
+		parts = append(parts, discord.NewTextDisplay(b.String()))
+		if p := c.Plan; p != nil {
+			parts = append(parts, discord.NewSmallSeparator(), discord.NewTextDisplay(materialsPlanText(*p, style)))
+		}
+		parts = append(parts, discord.NewSmallSeparator(), discord.NewTextDisplay(sellingText(d)))
+		return planCard(parts)
+	})
+}
+
+func planCard(parts []discord.ContainerSubComponent) []discord.LayoutComponent {
+	return []discord.LayoutComponent{discord.NewContainer(parts...).WithAccentColor(colorSuccess)}
+}
+
+// noPlanReason says why a priced craft has no plan.
+func noPlanReason(d trends.CraftDetail) string {
+	switch {
+	case d.Timing == nil:
+		return "it has no prices by time of day (only materials and consumables do, for now)"
+	case d.Timing.Days < trends.MinTimingDays:
+		return fmt.Sprintf("plans need %d days of prices by time of day, and it has %d so far", trends.MinTimingDays,
+			d.Timing.Days)
+	}
+	return "no time to buy its materials and sell it beats usual prices on most days, by enough to bother"
+}
+
+// materialsPlanText lists a plan's materials: each one's price when the plan buys it, and its share of the cost.
+func materialsPlanText(p trends.CraftPlan, style itemStyle) string {
+	var b strings.Builder
+	fmt.Fprintf(&b, "### 🧺 Materials, bought %s\n", partWhen(p.Buy))
+	for _, m := range p.Materials {
+		fmt.Fprintf(&b, "%d × **%s** · ", m.Quantity, style.name(m.ItemID, m.Item))
+		if m.Vendor > 0 {
+			fmt.Fprintf(&b, "from a vendor, %s each", trends.Money(m.Vendor))
+		} else {
+			fmt.Fprintf(&b, "%s then · %s listed", signedPercent(m.Change), units(m.Listed))
+		}
+		share := percent(m.Share)
+		if m.Share < 0.005 {
+			share = "under 1%"
+		}
+		fmt.Fprintf(&b, " · %s of the cost\n", share)
+	}
+	return strings.TrimSuffix(b.String(), "\n")
+}
+
+// sellingText is how the product sells: by part of the day, its sales, stock, profit a day and consistency.
+func sellingText(d trends.CraftDetail) string {
+	var b strings.Builder
+	b.WriteString("### 🏷️ Selling\n")
+	if t := d.Timing; t != nil {
+		for p := pricing.Night; p <= pricing.Evening; p++ {
+			s := t.Parts[p]
+			if s.Days == 0 {
+				continue
+			}
+			fmt.Fprintf(&b, "%s %s %s **%s**", partEmoji[p], partNames[p],
+				signalSquare(s.Signal(trends.MinTimingDays)), signedPercent(s.Change))
+			if _, ok := t.Sales(); ok {
+				fmt.Fprintf(&b, " · %s sold", units(s.Sold))
+			}
+			b.WriteString("\n")
+		}
+	}
+	if extra := craftExtras(d.Craft); extra != "" {
+		b.WriteString("-# " + extra + "\n")
+	}
+	if _, ok := d.Craft.ProfitPerDay(); ok {
+		fmt.Fprintf(&b, "-# Profit a day assumes you sell %s of the market's daily sales, at most %d.\n",
+			percent(trends.MarketShare), trends.MaxSoldPerDay)
+	}
+	return strings.TrimSuffix(b.String(), "\n")
+}

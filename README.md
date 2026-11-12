@@ -58,6 +58,11 @@ Commands, all in the bot's DM:
   auction house cut by 10% or more, with enough listed to buy and, once
   there are sales estimates, enough selling when it's dear to resell. It
   flags early data under 21 days.
+- `/plan` lists your crafts with a plan: when to buy all of a craft's
+  materials and when to sell what it makes, from the time-of-day prices, if
+  that beats buying and selling at usual prices. `/plan item:<craft>` (with
+  autocomplete) shows one craft's plan, its materials (when the plan buys
+  them, how many are listed then, their share of the cost) and how it sells.
 
 The digest follows the auction house your characters trade on. Only PvP
 Horde for now; `trends.Markets` maps a ruleset and faction to an auction
@@ -82,6 +87,27 @@ When one of your items is usually much cheaper (a material you buy) or
 dearer (something you make or gather) in the next part of the day or two,
 the digest ends with one ⏰ line saying so, at most one a digest, and none on
 most days.
+
+Each craft in the digest also shows, once there's the history for it:
+
+- **Profit a day:** profit per craft times what you could sell, taken as a
+  tenth of the market's daily sales and at most 20 a day. It sits beside the
+  profit per craft, which still orders the list, so a slow seller with a big
+  margin shows as such.
+- **Days of stock:** what's listed now against what sells a day. 🐇 under a
+  day, 🐢 over a week.
+- **Consistency:** on how many of the last 14 days the craft made a profit,
+  priced the same way.
+- **A plan** (⏰), when there's a good one: buy every material in one part
+  of the day and sell in another. Each candidate plan is tested on every past
+  day against buying and selling at usual prices; one shows only if it won on
+  70% of days, by at least 5% of the product's value and 1s, with the
+  product selling then and enough of each material listed to buy.
+
+The digest ends with a **Details** dropdown of its items: a craft opens its
+`/plan`, anything else its `/timing item:`. A digest that would pass
+Discord's limit drops these details (after the item links and icons) before
+anything else.
 
 Crafts, materials, `/timing` and `/flips` say about how many of an item sell
 a day, once there are two days of estimates. The API lists only what's for

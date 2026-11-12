@@ -17,6 +17,11 @@ type Material struct {
 	score      float64
 }
 
+// DaysOfStock is how long what's listed would last at the market's sales a day, like Craft's.
+func (m Material) DaysOfStock() (float64, bool) {
+	return daysOfStock(m.Series[Now].Supply, m.SoldPerDay, m.SoldOK)
+}
+
 // momentum is how much a material's market is moving its way: the price change minus the supply change, against
 // the longest window with data (a rising price and a thinning market both favor farming it). 0 with no history.
 func momentum(s Series) float64 {

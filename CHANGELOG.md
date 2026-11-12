@@ -6,6 +6,23 @@ Notable changes to azeroth-digest. The format follows
 
 ## [Unreleased]
 
+## [0.7.0] - 2026-11-12
+
+### Added
+
+- `/plan`: when to buy a craft's materials and when to sell what it makes,
+  from the time-of-day prices, for each of your crafts where that beats usual
+  prices. Each plan is tested day by day on the history and shows only if it
+  won on most days. `/plan item:<craft>` shows one craft's plan, materials and
+  selling. Run `mise run sync` (or `azeroth-digest bot sync`) after deploying
+  so Discord shows it.
+- Crafts in the digest show profit a day (selling a tenth of the market's
+  daily sales, at most 20), days of stock (🐇 fast, 🐢 slow), on how many of
+  the last 14 days they made a profit, and their plan when there's a good
+  one. Materials show days of stock.
+- The digest ends with a Details dropdown: pick a craft for its plan, or
+  anything else for its prices by time of day.
+
 ## [0.6.0] - 2026-11-11
 
 ### Added
@@ -197,7 +214,8 @@ prices and links each user's characters and professions.
 - **Releases** publish `azeroth-digest_Linux_x86_64.tar.gz` and a checksums
   file to Forgejo.
 
-[Unreleased]: https://code.brihome.me/brian/azeroth-digest/compare/v0.6.0...HEAD
+[Unreleased]: https://code.brihome.me/brian/azeroth-digest/compare/v0.7.0...HEAD
+[0.7.0]: https://code.brihome.me/brian/azeroth-digest/compare/v0.6.0...v0.7.0
 [0.6.0]: https://code.brihome.me/brian/azeroth-digest/compare/v0.5.0...v0.6.0
 [0.5.0]: https://code.brihome.me/brian/azeroth-digest/compare/v0.4.0...v0.5.0
 [0.4.0]: https://code.brihome.me/brian/azeroth-digest/compare/v0.3.0...v0.4.0

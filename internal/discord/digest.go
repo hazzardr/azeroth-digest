@@ -13,9 +13,11 @@ import (
 	"github.com/disgoorg/disgo/discord"
 	"github.com/disgoorg/disgo/handler"
 	"github.com/disgoorg/disgo/rest"
+	"github.com/disgoorg/snowflake/v2"
 
 	"azeroth-digest/internal/digest"
 	"azeroth-digest/internal/link"
+	"azeroth-digest/internal/pricing"
 	"azeroth-digest/internal/trends"
 )
 
@@ -116,6 +118,9 @@ const wowheadItem = "https://www.wowhead.com/forever/item="
 type itemStyle struct {
 	icons map[int64]string
 	links bool
+	// brief leaves out the details beyond each item's price and sales: profit a day, days of stock,
+	// consistency and craft plans.
+	brief bool
 	left  string
 }
 
@@ -148,6 +153,7 @@ func fitCard(icons map[int64]string, build func(itemStyle) []discord.LayoutCompo
 	if len(icons) > 0 {
 		styles = append(styles, itemStyle{left: "item links and icons"})
 	}
+	styles = append(styles, itemStyle{brief: true, left: "item links, icons and details"})
 	var card []discord.LayoutComponent
 	for _, style := range styles {
 		card = build(style)
@@ -193,32 +199,43 @@ func buildCard(slot time.Time, chars []link.Character, r trends.Report, style it
 		parts = append(parts, discord.NewTextDisplay("📈 Not enough auction house history yet. Trends start "+
 			"once Azeroth Digest has watched the "+r.Market.Name+" auction house for a few hours."))
 	default:
-		switch {
-		case r.Crafting:
-			parts = append(parts, discord.NewTextDisplay(craftsText(r.Crafts, r.Pending, style)))
-		case r.Pending:
-			parts = append(parts, discord.NewTextDisplay("### 🧵 Your crafts\n⏳ Your recipes are still being "+
-				"looked up from Battle.net, which takes up to an hour. Run /digest again then, or wait for your "+
-				"next one."))
-		}
-		if len(r.Learnable) > 0 {
-			parts = append(parts, discord.NewSmallSeparator(), discord.NewTextDisplay(learnableText(r.Learnable, style)))
-		}
-		if (r.Crafting || r.Pending) && r.Gathering {
-			parts = append(parts, discord.NewSmallSeparator())
-		}
-		if r.Gathering {
-			parts = append(parts, discord.NewTextDisplay(materialsText(r.Materials, style)))
-		}
-		if !r.Crafting && !r.Gathering && !r.Pending {
-			parts = append(parts, discord.NewTextDisplay("None of your chosen professions crafts or gathers "+
-				"anything sold on the auction house. Choose others with /link."))
-		}
-		if r.Tip != nil {
-			parts = append(parts, discord.NewSmallSeparator(), discord.NewTextDisplay(tipText(*r.Tip, style)))
-		}
+		parts = append(parts, marketParts(r, style)...)
 	}
 	return []discord.LayoutComponent{discord.NewContainer(parts...).WithAccentColor(colorSuccess)}
+}
+
+// marketParts is the digest's lists, for a market with history: crafts, recipes worth learning, materials, the
+// tip and the Details dropdown.
+func marketParts(r trends.Report, style itemStyle) []discord.ContainerSubComponent {
+	var parts []discord.ContainerSubComponent
+	switch {
+	case r.Crafting:
+		parts = append(parts, discord.NewTextDisplay(craftsText(r.Crafts, r.Pending, style)))
+	case r.Pending:
+		parts = append(parts, discord.NewTextDisplay("### 🧵 Your crafts\n⏳ Your recipes are still being "+
+			"looked up from Battle.net, which takes up to an hour. Run /digest again then, or wait for your "+
+			"next one."))
+	}
+	if len(r.Learnable) > 0 {
+		parts = append(parts, discord.NewSmallSeparator(), discord.NewTextDisplay(learnableText(r.Learnable, style)))
+	}
+	if (r.Crafting || r.Pending) && r.Gathering {
+		parts = append(parts, discord.NewSmallSeparator())
+	}
+	if r.Gathering {
+		parts = append(parts, discord.NewTextDisplay(materialsText(r.Materials, style)))
+	}
+	if !r.Crafting && !r.Gathering && !r.Pending {
+		parts = append(parts, discord.NewTextDisplay("None of your chosen professions crafts or gathers "+
+			"anything sold on the auction house. Choose others with /link."))
+	}
+	if r.Tip != nil {
+		parts = append(parts, discord.NewSmallSeparator(), discord.NewTextDisplay(tipText(*r.Tip, style)))
+	}
+	if row, ok := detailsRow(r, style.icons); ok {
+		parts = append(parts, row)
+	}
+	return parts
 }
 
 // tipText is the digest's ⏰ line: one of the user's items that's usually much cheaper or dearer soon.
@@ -299,7 +316,7 @@ func craftsText(crafts []trends.Craft, pending bool, style itemStyle) string {
 		b.WriteString("Nothing you craft sells for more than its materials right now. Recipes need their item " +
 			"and materials listed through most of the day to be priced.\n")
 	} else {
-		writeCrafts(&b, crafts, style)
+		writeCrafts(&b, crafts, style, true)
 	}
 	if pending {
 		b.WriteString("-# Some of your recipes are still being looked up from Battle.net, so they're left out " +
@@ -312,19 +329,19 @@ func learnableText(crafts []trends.Craft, style itemStyle) string {
 	var b strings.Builder
 	b.WriteString("### 📜 Recipes worth learning\n-# Recipes none of your characters know yet, within reach of " +
 		"your skill, from a trainer or a pattern.\n")
-	writeCrafts(&b, crafts, style)
+	writeCrafts(&b, crafts, style, false)
 	return strings.TrimSuffix(b.String(), "\n")
 }
 
 // writeCrafts lists crafts with their profit, its trend, and what goes into it.
-func writeCrafts(b *strings.Builder, crafts []trends.Craft, style itemStyle) {
+func writeCrafts(b *strings.Builder, crafts []trends.Craft, style itemStyle, plans bool) {
 	for i, c := range crafts {
 		each := "each"
 		if c.Makes != 1 {
 			each = fmt.Sprintf("per craft (makes %s)", strings.TrimSuffix(fmt.Sprintf("%.1f", c.Makes), ".0"))
 		}
-		fmt.Fprintf(b, "**%d. %s** · %s\nProfit **%s** %s", i+1, style.name(c.ItemID, c.Item), c.Profession,
-			trends.Money(c.Profit[trends.Now]), each)
+		fmt.Fprintf(b, "**%d. %s** · %s\nProfit **%s** %s%s", i+1, style.name(c.ItemID, c.Item), c.Profession,
+			trends.Money(c.Profit[trends.Now]), each, perDayText(c, style))
 		for _, w := range trends.Compared {
 			if d, ok := c.ProfitChange(w); ok {
 				fmt.Fprintf(b, " · %s vs %s", moneyChange(d), w.Label())
@@ -338,8 +355,71 @@ func writeCrafts(b *strings.Builder, crafts []trends.Craft, style itemStyle) {
 		if c.SoldOK {
 			b.WriteString(" · " + soldText(c.SoldPerDay))
 		}
+		if !style.brief {
+			writeCraftDetails(b, c, plans)
+		}
 		b.WriteString("\n")
 	}
+}
+
+// writeCraftDetails adds a craft's days of stock and consistency to its line, and its plan's line with plans.
+func writeCraftDetails(b *strings.Builder, c trends.Craft, plans bool) {
+	if days, ok := c.DaysOfStock(); ok {
+		b.WriteString(" · " + stockText(days))
+	}
+	if profitable, of, ok := c.Consistent(); ok {
+		fmt.Fprintf(b, " · profitable %d of %d days", profitable, of)
+	}
+	if plans && c.Plan != nil {
+		b.WriteString("\n-# " + planLine(*c.Plan) + " · /plan")
+	}
+}
+
+// perDayText is " · ≈ **4g a day**" for a craft with a profit a day, unless the style is brief.
+func perDayText(c trends.Craft, style itemStyle) string {
+	if perDay, ok := c.ProfitPerDay(); ok && perDay > 0 && !style.brief {
+		return " · ≈ **" + trends.Money(perDay) + " a day**"
+	}
+	return ""
+}
+
+// stockText is days of stock with how fast that is: "🐇 under a day of stock", "4 days of stock", "🐢 45 days
+// of stock".
+func stockText(days float64) string {
+	switch {
+	case days < 1:
+		return "🐇 under a day of stock"
+	case days > 7:
+		return "🐢 " + units(days) + " days of stock"
+	}
+	return units(days) + plural(int(math.Round(days)), " day", " days") + " of stock"
+}
+
+// planLine is a craft plan in a line: "⏰ Buy materials at night, sell the next morning: +44s a craft (9 of 10
+// days)".
+func planLine(p trends.CraftPlan) string {
+	return fmt.Sprintf("⏰ %s: **+%s** a craft (%d of %d days)", planTiming(p), trends.Money(p.Gain), p.Held, p.Days)
+}
+
+// planTiming is when a plan buys and sells: "Buy materials **at night**, sell **the next morning**", or "Buy
+// materials and sell **in the evening**" when it's the same part.
+func planTiming(p trends.CraftPlan) string {
+	if p.Buy == p.Sell && !p.NextDay {
+		return "Buy materials and sell " + partWhen(p.Sell)
+	}
+	return "Buy materials " + partWhen(p.Buy) + ", sell " + sellWhen(p.Sell, p.NextDay)
+}
+
+// sellWhen is a plan's sell part: "**in the morning**", or "**the next morning**" when it comes after the buy
+// part's day, "**that night**" for the night after an evening.
+func sellWhen(p pricing.Part, nextDay bool) string {
+	switch {
+	case !nextDay:
+		return partWhen(p)
+	case p == pricing.Night:
+		return "**that night**"
+	}
+	return "**the next " + strings.ToLower(partNames[p]) + "**"
 }
 
 // soldText is an estimate of units sold a day: "about 40 sold a day", or "rarely sells" under one every two
@@ -377,6 +457,9 @@ func materialsText(materials []trends.Material, style itemStyle) string {
 		}
 		if m.SoldOK {
 			b.WriteString(" · " + soldText(m.SoldPerDay))
+		}
+		if days, ok := m.DaysOfStock(); ok && !style.brief {
+			b.WriteString(" · " + stockText(days))
 		}
 		b.WriteString("\n")
 	}
@@ -416,4 +499,47 @@ func units(q float64) string {
 		s = s[:i] + "," + s[i:]
 	}
 	return s
+}
+
+// detailsID is the digest's Details dropdown. Its values are "plan:<item ID>" for a craft (/plan) and
+// "item:<item ID>" for anything else (/timing item).
+const detailsID = "/digest/details"
+
+// detailsRow is the digest's 🔎 Details dropdown: one option per listed item.
+func detailsRow(r trends.Report, icons map[int64]string) (discord.ActionRowComponent, bool) {
+	var options []discord.StringSelectMenuOption
+	add := func(value, name, desc string, item int64) {
+		o := discord.NewStringSelectMenuOption(truncate(name, 100), value).WithDescription(truncate(desc, 100))
+		if e, ok := emojiOf(icons[item]); ok {
+			o = o.WithEmoji(e)
+		}
+		options = append(options, o)
+	}
+	for _, c := range r.Crafts {
+		add(fmt.Sprintf("plan:%d", c.ItemID), c.Item, "Your craft · "+c.Profession, c.ItemID)
+	}
+	for _, c := range r.Learnable {
+		add(fmt.Sprintf("plan:%d", c.ItemID), c.Item, "Recipe worth learning · "+c.Profession, c.ItemID)
+	}
+	for _, m := range r.Materials {
+		add(fmt.Sprintf("item:%d", m.ItemID), m.Item, "Worth farming · "+m.Profession, m.ItemID)
+	}
+	if len(options) == 0 {
+		return discord.ActionRowComponent{}, false
+	}
+	return discord.NewActionRow(discord.NewStringSelectMenu(detailsID, "🔎 Details on an item…",
+		options[:min(len(options), 25)]...)), true
+}
+
+// emojiOf is the component emoji for an emoji's mention ("<:item_2589:123>").
+func emojiOf(mention string) (discord.ComponentEmoji, bool) {
+	name, id, ok := strings.Cut(strings.TrimSuffix(strings.TrimPrefix(mention, "<:"), ">"), ":")
+	if !ok {
+		return discord.ComponentEmoji{}, false
+	}
+	sf, err := snowflake.Parse(id)
+	if err != nil {
+		return discord.ComponentEmoji{}, false
+	}
+	return discord.ComponentEmoji{ID: sf, Name: name}, true
 }

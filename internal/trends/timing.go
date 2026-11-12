@@ -103,6 +103,16 @@ type Timing struct {
 	// SoldPerDay is the median of the item's estimated units sold a day, over SoldDays days with estimates.
 	SoldPerDay float64
 	SoldDays   int
+	// ByDay is each counted day's prices by part, by New York date (YYYY-MM-DD), for backtesting craft plans.
+	ByDay map[string]DayPrices
+}
+
+// DayPrices is an item's prices on one day, in copper: each part's (Has says which parts listed it enough to
+// count), and Usual, the median of them.
+type DayPrices struct {
+	Usual float64
+	Price [4]float64
+	Has   [4]bool
 }
 
 // Sales is the item's usual units sold a day, once it has MinSoldDays days of sales estimates.
@@ -172,6 +182,7 @@ type partSample struct {
 
 // timingBuilder gathers an item's days.
 type timingBuilder struct {
+	byDay            map[string]DayPrices
 	parts            [4][]partSample
 	week             [7][4][]partSample
 	dayPrice, dayQty []float64
@@ -264,6 +275,14 @@ func (b *timingBuilder) addDay(day []db.ListPartPricesRow) {
 	}
 	b.dayPrice = append(b.dayPrice, ref)
 	b.dayQty = append(b.dayQty, qref)
+	dayPrices := DayPrices{Usual: ref}
+	for _, r := range usable {
+		dayPrices.Price[r.Part], dayPrices.Has[r.Part] = price(r), true
+	}
+	if b.byDay == nil {
+		b.byDay = map[string]DayPrices{}
+	}
+	b.byDay[day[0].Day] = dayPrices
 	for _, r := range usable {
 		s := partSample{change: price(r)/ref - 1, listed: r.Quantity}
 		if qref > 0 {
@@ -275,7 +294,7 @@ func (b *timingBuilder) addDay(day []db.ListPartPricesRow) {
 }
 
 func (b *timingBuilder) finish(id int64) *Timing {
-	t := &Timing{ItemID: id, Days: len(b.dayPrice)}
+	t := &Timing{ItemID: id, Days: len(b.dayPrice), ByDay: b.byDay}
 	if t.Days == 0 {
 		return t
 	}

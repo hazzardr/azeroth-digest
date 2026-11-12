@@ -59,75 +59,142 @@ type Analyzer struct {
 func (a *Analyzer) Report(ctx context.Context, discordUserID int64, chars []link.Character, now time.Time) (
 	Report, error,
 ) {
-	var r Report
-	onMarket := r.pickMarket(chars)
-	if !r.Followed {
+	md, err := a.load(ctx, discordUserID, chars, now)
+	if err != nil || !md.report.Followed {
+		return md.report, err
+	}
+	r := md.report
+	r.Crafts = md.pricer.topCrafts()
+	r.Learnable = md.pricer.topLearnable(md.unknown)
+	r.Materials = topMaterials(md.gathered, md.items, md.series)
+	if md.timings == nil { // the extras below didn't load; the digest goes without them
 		return r, nil
 	}
-	q := db.New(a.DB)
-
-	recipes, err := a.recipes(ctx, q, discordUserID, onMarket)
-	if err != nil {
-		return r, err
-	}
-	unknown, err := a.unknownRecipes(ctx, q, discordUserID, chars, onMarket)
-	if err != nil {
-		return r, err
-	}
-	if r.Pending, err = a.pending(ctx, q, discordUserID, onMarket); err != nil {
-		return r, err
-	}
-	gathered := gatherable(chars, onMarket)
-	for _, rc := range recipes {
-		r.Crafting = r.Crafting || rc.selected
-	}
-	r.Gathering = len(gathered) > 0
-
-	ids := itemIDs(slices.Concat(recipes, unknown), gathered)
-	items, err := listItems(ctx, q, ids)
-	if err != nil {
-		return r, err
-	}
-	series, history, err := loadSeries(ctx, q, a.Region, r.Market.AuctionHouse, ids, now)
-	if err != nil {
-		return r, err
-	}
-	r.History = history
-	p := newPricer(recipes, items, series)
-	r.Crafts = p.topCrafts()
-	r.Learnable = p.topLearnable(unknown)
-	r.Materials = topMaterials(gathered, items, series)
-	// The tip is one optional line: failing to work it out drops it, not the digest.
-	// The tip and units sold are extras: failing to work them out drops them, not the digest.
-	mine := userItems(recipes, gathered)
-	timedIDs := make([]int64, 0, len(mine)+len(unknown))
-	for _, it := range mine {
-		timedIDs = append(timedIDs, it.id)
-	}
-	for _, rc := range unknown {
-		timedIDs = append(timedIDs, rc.product)
-	}
-	timings, err := loadTimings(ctx, q, a.Region, r.Market.AuctionHouse, now, timedIDs)
-	if err != nil {
-		slog.WarnContext(ctx, "work out the digest's timing tip and units sold", slog.Any("err", err))
-		return r, nil
-	}
-	r.Tip = tipFor(mine, timings, items, now)
-	sales := func(item int64) (float64, bool) {
-		if t, ok := timings[item]; ok {
-			return t.Sales()
-		}
-		return 0, false
-	}
+	r.Tip = tipFor(userItems(md.recipes, md.gathered), md.timings, md.items, now)
 	for _, crafts := range [][]Craft{r.Crafts, r.Learnable} {
 		for i := range crafts {
-			crafts[i].SoldPerDay, crafts[i].SoldOK = sales(crafts[i].ItemID)
+			md.enrich(&crafts[i])
 		}
 	}
 	for i := range r.Materials {
-		r.Materials[i].SoldPerDay, r.Materials[i].SoldOK = sales(r.Materials[i].ItemID)
+		r.Materials[i].SoldPerDay, r.Materials[i].SoldOK = md.sales(r.Materials[i].ItemID)
 	}
 	return r, nil
+}
+
+// marketData is what a user's digest and craft plans are worked out from.
+type marketData struct {
+	// report has the market and what the user follows on it, before any lists.
+	report           Report
+	recipes, unknown []recipe
+	byID             map[int64]*recipe // both, by recipe ID
+	gathered         []gatheredItem
+	items            map[int64]item
+	series           map[int64]Series
+	daily            dailyPrices
+	pricer           *pricer
+	// timings are every item's prices by part of day, with sales; nil if they failed to load, which only
+	// drops what they add (the tip, units sold, plans).
+	timings    map[int64]*Timing
+	dayPricers map[string]*pricer // per day of daily, for consistency; built on first use
+}
+
+// load reads everything about the user's recipes and their market. Only the report is set when no character
+// is on a followed market.
+func (a *Analyzer) load(ctx context.Context, discordUserID int64, chars []link.Character, now time.Time) (
+	*marketData, error,
+) {
+	md := &marketData{}
+	r := &md.report
+	onMarket := r.pickMarket(chars)
+	if !r.Followed {
+		return md, nil
+	}
+	q := db.New(a.DB)
+	var err error
+	if md.recipes, err = a.recipes(ctx, q, discordUserID, onMarket); err != nil {
+		return md, err
+	}
+	if md.unknown, err = a.unknownRecipes(ctx, q, discordUserID, chars, onMarket); err != nil {
+		return md, err
+	}
+	if r.Pending, err = a.pending(ctx, q, discordUserID, onMarket); err != nil {
+		return md, err
+	}
+	md.gathered = gatherable(chars, onMarket)
+	for _, rc := range md.recipes {
+		r.Crafting = r.Crafting || rc.selected
+	}
+	r.Gathering = len(md.gathered) > 0
+	md.byID = map[int64]*recipe{}
+	for _, list := range [][]recipe{md.recipes, md.unknown} {
+		for i := range list {
+			md.byID[list[i].id] = &list[i]
+		}
+	}
+
+	ids := itemIDs(slices.Concat(md.recipes, md.unknown), md.gathered)
+	if md.items, err = listItems(ctx, q, ids); err != nil {
+		return md, err
+	}
+	if md.series, md.daily, r.History, err = loadSeries(ctx, q, a.Region, r.Market.AuctionHouse, ids, now); err != nil {
+		return md, err
+	}
+	md.pricer = newPricer(md.recipes, md.items, md.series)
+	// Timings are extras: failing to read them drops what they add, not the digest.
+	if md.timings, err = loadTimings(ctx, q, a.Region, r.Market.AuctionHouse, now, ids); err != nil {
+		slog.WarnContext(ctx, "read prices by part of day", slog.Any("err", err))
+		md.timings = nil
+	}
+	return md, nil
+}
+
+// sales is an item's units sold a day, once it has MinSoldDays of estimates.
+func (md *marketData) sales(item int64) (float64, bool) {
+	if t, ok := md.timings[item]; ok {
+		return t.Sales()
+	}
+	return 0, false
+}
+
+// enrich adds a craft's sales, consistency and plan.
+func (md *marketData) enrich(c *Craft) {
+	c.SoldPerDay, c.SoldOK = md.sales(c.ItemID)
+	rc := md.byID[c.recipeID]
+	if rc == nil {
+		return
+	}
+	c.ProfitableDays, c.PricedDays = md.consistency(rc)
+	c.Plan = planFor(rc, md.items, md.timings)
+}
+
+// consistency counts the days in daily the recipe was profitable, priced the digest's way that day, out of the
+// days it could be priced.
+func (md *marketData) consistency(rc *recipe) (int, int) {
+	if md.dayPricers == nil {
+		md.dayPricers = make(map[string]*pricer, len(md.daily))
+		for day, prices := range md.daily {
+			series := make(map[int64]Series, len(prices))
+			for id, price := range prices {
+				var s Series
+				s[Now] = Stat{Price: price, OK: true}
+				series[id] = s
+			}
+			md.dayPricers[day] = newPricer(md.recipes, md.items, series)
+		}
+	}
+	profitable, days := 0, 0
+	for _, p := range md.dayPricers {
+		c, ok := p.craft(rc)
+		if !ok {
+			continue
+		}
+		days++
+		if c.Profit[Now] > 0 {
+			profitable++
+		}
+	}
+	return profitable, days
 }
 
 // pickMarket chooses the market the report follows: the first followed market among the characters with a
