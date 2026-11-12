@@ -202,26 +202,45 @@ func plansCard(r trends.PlanReport, icons map[int64]string) []discord.LayoutComp
 				if i > 0 {
 					b.WriteString("\n")
 				}
-				p := *c.Plan
-				fmt.Fprintf(&b, "**%d. %s** · %s\n%s: **%s** a craft, **+%s** over usual prices (%d of %d days)",
-					i+1, style.name(c.ItemID, c.Item), c.Profession, planTiming(p), trends.Money(p.Profit),
-					trends.Money(p.Gain), p.Held, p.Days)
-				if extra := craftExtras(c); extra != "" {
+				fmt.Fprintf(&b, "**%d. %s** · %s", i+1, style.name(c.ItemID, c.Item), c.Profession)
+				writeListedPlans(&b, c, style)
+				if extra := craftExtras(c); extra != "" && !style.brief {
 					b.WriteString("\n-# " + extra)
 				}
 			}
 			body = b.String()
 		}
 		parts = append(parts, discord.NewTextDisplay(body))
-		foot := "-# A plan buys every material in one part of the day and sells in another, tested day by day on " +
-			"the history. /plan item:<craft> shows one craft's materials and selling."
+		foot := "-# ⏰ A plan buys every material in one part of the day and sells in another, tested day by day " +
+			"on the history; 📅 one by day of the week buys on one weekday and sells on another, tested week by " +
+			"week. /plan item:<craft> shows one craft's materials and selling."
 		if r.Unplanned > 0 {
 			foot = fmt.Sprintf("-# %d more of your crafts have no plan that beats usual prices. ", r.Unplanned) +
 				strings.TrimPrefix(foot, "-# ")
 		}
+		if r.Followed && r.Days < trends.WeekPlanDays {
+			foot += "\n-# " + weekPlanWait(r.Days, "your crafts have")
+		}
 		parts = append(parts, discord.NewSmallSeparator(), discord.NewTextDisplay(foot))
 		return []discord.LayoutComponent{discord.NewContainer(parts...).WithAccentColor(colorSuccess)}
 	})
+}
+
+// writeListedPlans adds a craft's plans to /plan's list: by part of the day and by day of the week, each with its
+// profit, or in the digest's shorter lines when the style is brief.
+func writeListedPlans(b *strings.Builder, c trends.Craft, style itemStyle) {
+	if p := c.Plan; p != nil && style.brief {
+		b.WriteString("\n" + planLine(*p))
+	} else if p != nil {
+		fmt.Fprintf(b, "\n⏰ %s: **%s** a craft, **+%s** over usual prices (%d of %d days)", planTiming(*p),
+			trends.Money(p.Profit), trends.Money(p.Gain), p.Held, p.Days)
+	}
+	if p := c.WeekPlan; p != nil && style.brief {
+		b.WriteString("\n" + weekPlanLine(*p))
+	} else if p != nil {
+		fmt.Fprintf(b, "\n📅 %s: **%s** a craft, **+%s** over the week's usual prices (%d of %d weeks)",
+			weekPlanTiming(*p), trends.Money(p.Profit), trends.Money(p.Gain), p.Held, p.Weeks)
+	}
 }
 
 // craftExtras is a craft's sales, days of stock, profit a day and consistency, as one line; "" for none.
@@ -278,11 +297,13 @@ func craftPlanCard(d trends.CraftDetail, icons map[int64]string) []discord.Layou
 		fmt.Fprintf(&b, "At usual prices: sells for %s after the cut, materials %s, profit **%s** %s.",
 			trends.Money(c.Sell), trends.Money(c.Cost), trends.Money(c.Profit[trends.Now]), each)
 		if p := c.Plan; p != nil {
-			fmt.Fprintf(&b, "\n**Plan:** %s: profit **%s** a craft, **+%s** over usual prices, on %d of the last "+
-				"%d days.", strings.ToLower(planTiming(*p)[:1])+planTiming(*p)[1:], trends.Money(p.Profit),
-				trends.Money(p.Gain), p.Held, p.Days)
+			fmt.Fprintf(&b, "\n⏰ **Plan:** %s: profit **%s** a craft, **+%s** over usual prices, on %d of the last "+
+				"%d days.", lowerFirst(planTiming(*p)), trends.Money(p.Profit), trends.Money(p.Gain), p.Held, p.Days)
 		} else {
-			fmt.Fprintf(&b, "\nNo plan: %s.", noPlanReason(d))
+			fmt.Fprintf(&b, "\n⏰ No plan: %s.", noPlanReason(d))
+		}
+		if week := weekPlanText(d); week != "" {
+			b.WriteString("\n" + week)
 		}
 		parts = append(parts, discord.NewTextDisplay(b.String()))
 		if p := c.Plan; p != nil {
@@ -297,11 +318,44 @@ func planCard(parts []discord.ContainerSubComponent) []discord.LayoutComponent {
 	return []discord.LayoutComponent{discord.NewContainer(parts...).WithAccentColor(colorSuccess)}
 }
 
+// weekPlanText is a craft's plan by day of the week, or why it has none; "" when it has no prices by time of
+// day, which the plan by part of the day already says.
+func weekPlanText(d trends.CraftDetail) string {
+	p := d.Craft.WeekPlan
+	switch {
+	case p != nil:
+		return fmt.Sprintf("📅 **By day of the week:** %s: profit **%s** a craft, **+%s** over the week's usual "+
+			"prices, in %d of the last %d weeks.", lowerFirst(weekPlanTiming(*p)), trends.Money(p.Profit),
+			trends.Money(p.Gain), p.Held, p.Weeks)
+	case d.Timing == nil:
+		return ""
+	case d.Timing.Days < trends.WeekPlanDays:
+		return "📅 " + weekPlanWait(d.Timing.Days, "it has")
+	}
+	return "📅 No plan by day of the week: no day to buy its materials and day to sell beats the week's usual " +
+		"prices most weeks, by enough to bother."
+}
+
+// weekPlanWait says plans by day of the week aren't worked out yet, as in "Plans by day of the week need 2 weeks
+// of prices by time of day; your crafts have 9 days so far (5 to go).".
+func weekPlanWait(days int, have string) string {
+	return fmt.Sprintf("Plans by day of the week need %d weeks of prices by time of day; %s %d %s so far (%d to "+
+		"go).", trends.WeekPlanDays/7, have, days, plural(days, "day", "days"), trends.WeekPlanDays-days)
+}
+
+// lowerFirst lowercases a sentence's first letter, to go after a colon.
+func lowerFirst(s string) string {
+	if s == "" {
+		return s
+	}
+	return strings.ToLower(s[:1]) + s[1:]
+}
+
 // noPlanReason says why a priced craft has no plan.
 func noPlanReason(d trends.CraftDetail) string {
 	switch {
 	case d.Timing == nil:
-		return "it has no prices by time of day (only materials and consumables do, for now)"
+		return "it isn't listed often enough to have prices by time of day"
 	case d.Timing.Days < trends.MinTimingDays:
 		return fmt.Sprintf("plans need %d days of prices by time of day, and it has %d so far", trends.MinTimingDays,
 			d.Timing.Days)

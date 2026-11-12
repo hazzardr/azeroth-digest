@@ -482,26 +482,40 @@ INSERT INTO item_icons (item_id, url, fetched_at) VALUES (?, ?, ?)
 ON CONFLICT (item_id) DO UPDATE SET url = excluded.url, fetched_at = excluded.fetched_at;
 
 -- name: LatestPartRollup :one
--- The last New York day summarized into item_prices_parts; '' for none yet.
+-- The last New York day of a kind summarized into item_prices_parts; '' for none yet.
 SELECT CAST(COALESCE(MAX(day), '') AS TEXT) AS day
-FROM price_part_rollups
-WHERE region = ?;
+FROM part_rollups
+WHERE region = ? AND kind = ?;
 
--- name: FirstCommoditySnapshot :one
--- When the oldest commodity snapshot still stored was published.
+-- name: FirstSnapshot :one
+-- When the oldest snapshot of a kind still stored was published.
 SELECT last_modified
 FROM snapshots
-WHERE region = ? AND kind = 'commodities'
+WHERE region = ? AND kind = ?
 ORDER BY last_modified
 LIMIT 1;
 
--- name: ListCommoditySnapshots :many
--- The commodity snapshots published in [from, to), for one New York day's parts.
+-- name: ListKindSnapshots :many
+-- The snapshots of a kind published in [from, to), for one New York day's parts.
 SELECT id, auction_house_id, last_modified, sales_estimated
 FROM snapshots
-WHERE region = sqlc.arg(region) AND kind = 'commodities'
+WHERE region = sqlc.arg(region) AND kind = sqlc.arg(kind)
   AND last_modified >= sqlc.arg(from_time) AND last_modified < sqlc.arg(to_time)
 ORDER BY auction_house_id, last_modified;
+
+-- name: ListSnapshotCraftedPrices :many
+-- ListSnapshotPrices for crafted gear only: the plain variant of items a recipe makes.
+SELECT item_id, bonus_lists, min_unit_buyout, p10_unit_buyout, p25_unit_buyout, median_unit_buyout, quantity
+FROM item_prices
+WHERE snapshot_id = sqlc.arg(snapshot_id)
+  AND bonus_lists = ''
+  AND item_id IN (SELECT crafted_item_id FROM recipes WHERE crafted_item_id IS NOT NULL);
+
+-- name: ListCraftedItems :many
+-- Every item a recipe makes.
+SELECT DISTINCT CAST(crafted_item_id AS INTEGER) AS item_id
+FROM recipes
+WHERE crafted_item_id IS NOT NULL;
 
 -- name: UpsertPartPrice :exec
 INSERT INTO item_prices_parts (region, auction_house_id, item_id, day, part, min_unit_buyout, p10_unit_buyout,
@@ -520,8 +534,8 @@ ON CONFLICT (region, auction_house_id, item_id, day, part) DO UPDATE SET
     part_snapshots = excluded.part_snapshots;
 
 -- name: InsertPartRollup :exec
-INSERT INTO price_part_rollups (region, day, rolled_up_at)
-VALUES (?, ?, ?)
+INSERT INTO part_rollups (region, kind, day, rolled_up_at)
+VALUES (?, ?, ?, ?)
 ON CONFLICT DO NOTHING;
 
 -- name: ListPartPrices :many

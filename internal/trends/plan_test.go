@@ -2,12 +2,14 @@ package trends
 
 import (
 	"testing"
+	"time"
 
+	"azeroth-digest/internal/db"
 	"azeroth-digest/internal/pricing"
 )
 
-// planFixture: a potion (10) from 2 herbs (20, cheap in the evening) and a vendor's thread (30, 10s), dear in the
-// morning. At usual prices it loses money: 1g × 0.95 − (2 × 50s + 10s) = −15s.
+// planFixture: a potion (10) from 2 herbs (20, cheap in the evening) and a vendor's thread (30, 10s), most expensive
+// in the morning. At usual prices it loses money: 1g × 0.95 − (2 × 50s + 10s) = −15s.
 func planFixture(herbListed float64) (*recipe, map[int64]item, map[int64]*Timing) {
 	rc := &recipe{id: 1, product: 10, makes: 1, reagents: []reagent{{20, 2}, {30, 1}}}
 	items := map[int64]item{10: {name: "Potion"}, 20: {name: "Herb"}, 30: {name: "Thread", vendor: 1000}}
@@ -100,5 +102,63 @@ func TestCraftLiquidity(t *testing.T) {
 	c.SoldOK = false
 	if _, ok := c.ProfitPerDay(); ok {
 		t.Error("profit per day without sales estimates")
+	}
+}
+
+// weekRows is an item's rows over days from Monday 2 November, the same price in every part of a day, priced by
+// the day of the week.
+func weekRows(item int64, days int, price func(time.Weekday) int64, quantity float64) []db.ListPartPricesRow {
+	rows := partRows(item, days, [4]int64{}, quantity)
+	for i := range rows {
+		d, _ := time.Parse(time.DateOnly, rows[i].Day)
+		rows[i].MinUnitBuyout.Int64 = price(d.Weekday())
+	}
+	return rows
+}
+
+// weekFixture: the potion of planFixture, usually 1g but 1g 30s on Saturdays, from herbs usually 50s but 30s on
+// Tuesdays, over the given days.
+func weekFixture(days int, herbListed float64) (*recipe, map[int64]item, map[int64]*Timing) {
+	rc, items, _ := planFixture(30)
+	potion := func(d time.Weekday) int64 {
+		if d == time.Saturday {
+			return 13000
+		}
+		return 10000
+	}
+	herb := func(d time.Weekday) int64 {
+		if d == time.Tuesday {
+			return 3000
+		}
+		return 5000
+	}
+	return rc, items, buildTimings(append(weekRows(10, days, potion, 30), weekRows(20, days, herb, herbListed)...))
+}
+
+func TestWeekPlanForTimesTheWeek(t *testing.T) {
+	rc, items, timings := weekFixture(21, 30)
+	plan := weekPlanFor(rc, items, timings)
+	if plan == nil {
+		t.Fatal("no plan by day of the week")
+	}
+	// Buy herbs on Tuesdays (2 × 30s + 10s = 70s), sell on Saturdays (1g 30s × 0.95 = 1g 23.5s): 53.5s a craft.
+	// At the week's usual prices it's 95s − 1g 10s = −15s, so +68.5s, on each of the 3 weeks.
+	if plan.Buy != time.Tuesday || plan.Sell != time.Saturday || plan.SameDay() || plan.Profit != 5350 ||
+		plan.Usual != -1500 || plan.Gain != 6850 || plan.Held != 3 || plan.Weeks != 3 {
+		t.Errorf("plan = %+v", plan)
+	}
+
+	if rc, items, timings := weekFixture(WeekPlanDays-1, 30); weekPlanFor(rc, items, timings) != nil {
+		t.Errorf("a plan by day of the week needs %d days", WeekPlanDays)
+	}
+	if rc, items, timings := weekFixture(21, 8); weekPlanFor(rc, items, timings) != nil {
+		t.Error("a plan by day of the week needs its materials usually listed")
+	}
+	// Every day alike: no day of the week beats the week.
+	rc, items, _ = planFixture(30)
+	timings = buildTimings(append(partRows(10, 21, [4]int64{10000, 10000, 10000, 10000}, 30),
+		partRows(20, 21, [4]int64{5000, 5000, 5000, 5000}, 30)...))
+	if plan := weekPlanFor(rc, items, timings); plan != nil {
+		t.Errorf("plan = %+v from flat prices", plan)
 	}
 }

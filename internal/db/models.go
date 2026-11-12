@@ -149,8 +149,9 @@ type LinkedAccount struct {
 	LinkedAt           time.Time
 }
 
-type PricePartRollup struct {
+type PartRollup struct {
 	Region     string
+	Kind       string
 	Day        string
 	RolledUpAt time.Time
 }

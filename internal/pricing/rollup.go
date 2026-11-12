@@ -28,16 +28,17 @@ const (
 
 // RollupResult says what RollUp did.
 type RollupResult struct {
-	Days     int   // UTC days summarized
-	PartDays int   // New York days summarized by part of day
-	Pruned   int64 // hourly snapshots deleted
+	Days         int   // UTC days summarized
+	PartDays     int   // New York days of commodities summarized by part of day
+	GearPartDays int   // New York days of crafted gear summarized by part of day
+	Pruned       int64 // hourly snapshots deleted
 }
 
 // RollUp summarizes every finished UTC day that hasn't been summarized yet into item_prices_daily, and every
-// finished New York day into item_prices_parts (commodities by part of day), then prunes hourly snapshots older
-// than their kind's retention (HourlyRetention, CommodityRetention). It's cheap when there's nothing to do, so it
-// can run after every scrape; a day is only summarized once it's over, since the scrape can't fetch past
-// publications.
+// finished New York day into item_prices_parts (commodities and crafted gear by part of day), then prunes hourly
+// snapshots older than their kind's retention (HourlyRetention, CommodityRetention). It's cheap when there's
+// nothing to do, so it can run after every scrape; a day is only summarized once it's over, since the scrape
+// can't fetch past publications.
 func (s *Scraper) RollUp(ctx context.Context) (RollupResult, error) {
 	var res RollupResult
 	region := string(s.Client.Region())
@@ -59,14 +60,17 @@ func (s *Scraper) RollUp(ctx context.Context) (RollupResult, error) {
 		res.Days++
 	}
 	// Before pruning, so every day's hourly rows are summarized by part first.
-	if res.PartDays, err = s.rollUpParts(ctx, region, now); err != nil {
+	if res.PartDays, err = s.rollUpParts(ctx, region, kindCommodities, now); err != nil {
+		return res, err
+	}
+	if res.GearPartDays, err = s.rollUpParts(ctx, region, kindAuctions, now); err != nil {
 		return res, err
 	}
 
 	for _, k := range []struct {
 		kind string
 		keep time.Duration
-	}{{"auctions", HourlyRetention}, {"commodities", CommodityRetention}} {
+	}{{kindAuctions, HourlyRetention}, {kindCommodities, CommodityRetention}} {
 		for {
 			n, err := db.New(s.DB).DeleteSnapshotsBefore(ctx, db.DeleteSnapshotsBeforeParams{
 				Region: region, Kind: k.kind, Before: now.Add(-k.keep), Batch: pruneBatch,

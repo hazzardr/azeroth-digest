@@ -125,16 +125,21 @@ func TestPlansCard(t *testing.T) {
 		}
 	}
 
-	// The most plans, with long names and icons, fit.
+	// The most plans, each with both kinds, with long names and icons, fit.
 	icons := map[int64]string{}
 	r.Crafts = nil
 	for i := range trends.TimingN {
 		c := strength()
+		c.WeekPlan = weekPlan()
+		// The longest amounts: thousands of gold.
+		c.Plan.Profit, c.Plan.Gain, c.WeekPlan.Profit, c.WeekPlan.Gain = 99999999, 99999999, 99999999, 99999999
 		c.ItemID, c.Item = int64(100000+i), "Waylaid Crate: Flowering Expert Herbs of the Longest Name"
 		r.Crafts = append(r.Crafts, c)
 		icons[c.ItemID] = fmt.Sprintf("<:item_%d:1234567890123456789>", c.ItemID)
 	}
-	cardText(t, plansCard(r, icons))
+	card := plansCard(r, icons)
+	cardText(t, card)
+	t.Logf("longest /plan: %d characters", cardTextLen(card))
 }
 
 func TestCraftPlanCard(t *testing.T) {
@@ -166,8 +171,9 @@ func TestCraftPlanCard(t *testing.T) {
 		t.Errorf("no plan, learnable:\n%s", text)
 	}
 	d.Timing = nil
-	if text := cardText(t, craftPlanCard(d, nil)); !strings.Contains(text, "it has no prices by time of day") {
-		t.Errorf("gear:\n%s", text)
+	if text := cardText(t, craftPlanCard(d, nil)); !strings.Contains(text,
+		"No plan: it isn't listed often enough to have prices by time of day.") || strings.Contains(text, "📅") {
+		t.Errorf("hardly listed:\n%s", text)
 	}
 	if text := cardText(t, craftPlanCard(trends.CraftDetail{Followed: true, Name: "Linen Cloth"}, nil)); !strings.
 		Contains(text, "None of your recipes in your digest professions makes Linen Cloth") {
@@ -205,5 +211,72 @@ func TestPlanWording(t *testing.T) {
 	}
 	if _, ok := emojiOf(""); ok {
 		t.Error("emojiOf(\"\") should be no emoji")
+	}
+}
+
+func weekPlan() *trends.WeekPlan {
+	return &trends.WeekPlan{Buy: time.Tuesday, Sell: time.Saturday, Profit: 5350, Usual: -1500, Gain: 6850, Held: 3,
+		Weeks: 3}
+}
+
+func TestWeekPlans(t *testing.T) {
+	slot := time.Date(2026, 11, 6, 9, 0, 0, 0, digest.Location)
+	week := "📅 Buy materials on **Tuesdays**, sell on **Saturdays**: **+" + trends.Money(6850) + "** a craft (3 of 3 " +
+		"weeks) · /plan"
+
+	// The digest's plan line is by part of the day when there's one, else by day of the week.
+	r := fullReport()
+	c := strength()
+	c.WeekPlan = weekPlan()
+	r.Crafts, r.Learnable = []trends.Craft{c}, nil
+	if text := DigestText(slot, testCharacters(1, 1), r); strings.Contains(text, "📅") {
+		t.Errorf("a plan by part of the day goes first:\n%s", text)
+	}
+	r.Crafts[0].Plan = nil
+	if text := DigestText(slot, testCharacters(1, 1), r); !strings.Contains(text, "-# "+week) {
+		t.Errorf("digest missing %q:\n%s", week, text)
+	}
+
+	// /plan lists both, and says how long plans by day of the week wait.
+	pr := trends.PlanReport{Market: trends.Markets[0], Followed: true, Days: 9, Crafts: []trends.Craft{c}}
+	text := cardText(t, plansCard(pr, nil))
+	for _, want := range []string{
+		"⏰ Buy materials **at night**, sell **in the morning**",
+		"📅 Buy materials on **Tuesdays**, sell on **Saturdays**: **" + trends.Money(5350) + "** a craft, **+" +
+			trends.Money(6850) + "** over the week's usual prices (3 of 3 weeks)",
+		"Plans by day of the week need 2 weeks of prices by time of day; your crafts have 9 days so far (5 to go).",
+	} {
+		if !strings.Contains(text, want) {
+			t.Errorf("/plan missing %q:\n%s", want, text)
+		}
+	}
+	pr.Days = 14
+	if text := cardText(t, plansCard(pr, nil)); strings.Contains(text, "to go") {
+		t.Errorf("2 weeks in, nothing to wait for:\n%s", text)
+	}
+
+	// One craft: its plan by day of the week, or why there's none.
+	tm := wildvine(9206)
+	d := trends.CraftDetail{Market: trends.Markets[0], Followed: true, Found: true, Priced: true, Craft: c,
+		Timing: &tm, Name: "Elixir of Greater Strength"}
+	tm.Days = 21
+	for _, tt := range []struct {
+		week *trends.WeekPlan
+		days int
+		want string
+	}{
+		{weekPlan(), 21, "📅 **By day of the week:** buy materials on **Tuesdays**, sell on **Saturdays**: profit **" +
+			trends.Money(5350) + "** a craft, **+" + trends.Money(6850) + "** over the week's usual prices, in 3 " +
+			"of the last 3 weeks."},
+		{&trends.WeekPlan{Buy: time.Sunday, Sell: time.Sunday, Gain: 100, Held: 2, Weeks: 2}, 21,
+			"buy materials and sell on **Sundays**"},
+		{nil, 21, "📅 No plan by day of the week: no day to buy its materials and day to sell beats the week's " +
+			"usual prices most weeks"},
+		{nil, 9, "📅 Plans by day of the week need 2 weeks of prices by time of day; it has 9 days so far (5 to go)."},
+	} {
+		d.Craft.WeekPlan, d.Timing.Days = tt.week, tt.days
+		if text := cardText(t, craftPlanCard(d, nil)); !strings.Contains(text, tt.want) {
+			t.Errorf("missing %q in:\n%s", tt.want, text)
+		}
 	}
 }

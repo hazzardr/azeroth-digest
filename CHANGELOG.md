@@ -6,9 +6,27 @@ Notable changes to azeroth-digest. The format follows
 
 ## [Unreleased]
 
-## [0.7.1] - 2026-11-12
+## [0.8.0] - 2026-11-12
 
-### Fixed
+### Added
+
+- Plans by day of the week (📅): when to buy a craft's materials and when to
+  sell what it makes in the week, tested week by week against the week's
+  usual prices. They start once a craft has 2 weeks of prices by time of day;
+  until then `/plan` says how many days are left. `/plan` lists them beside
+  plans by part of the day (⏰), and the digest shows one when a craft has no
+  plan by part of the day.
+- Crafted gear by time of day: prices by part of the day for the plain
+  variant of anything a recipe makes, so gear crafts get plans, `/timing` and
+  the digest's tip. The first rollup after upgrading fills in the last 14
+  days from the stored hourly snapshots.
+- Sales estimates for crafted gear, from its auctions: units sold a day, days
+  of stock and profit a day on gear crafts. Auctions that went with under 2
+  hours left aren't counted, since they may have expired.
+- Metrics `azdg_gear_snapshots_total{sales}` and
+  `azdg_estimated_gear_sold_total`.
+
+### Changed
 
 - `/timing`, `/flips` and their command descriptions say "most expensive"
   and "expensive" instead of "dearest" and "dear". Run `mise run sync` (or
@@ -223,8 +241,8 @@ prices and links each user's characters and professions.
 - **Releases** publish `azeroth-digest_Linux_x86_64.tar.gz` and a checksums
   file to Forgejo.
 
-[Unreleased]: https://code.brihome.me/brian/azeroth-digest/compare/v0.7.1...HEAD
-[0.7.1]: https://code.brihome.me/brian/azeroth-digest/compare/v0.7.0...v0.7.1
+[Unreleased]: https://code.brihome.me/brian/azeroth-digest/compare/v0.8.0...HEAD
+[0.8.0]: https://code.brihome.me/brian/azeroth-digest/compare/v0.7.0...v0.8.0
 [0.7.0]: https://code.brihome.me/brian/azeroth-digest/compare/v0.6.0...v0.7.0
 [0.6.0]: https://code.brihome.me/brian/azeroth-digest/compare/v0.5.0...v0.6.0
 [0.5.0]: https://code.brihome.me/brian/azeroth-digest/compare/v0.4.0...v0.5.0

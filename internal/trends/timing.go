@@ -14,10 +14,10 @@ import (
 	"azeroth-digest/internal/pricing"
 )
 
-// Timing patterns read item_prices_parts: commodity prices by part of the New York day. Each day, an item's
-// price in each part is compared with that day's usual price (the median of its parts), so a steady rise or
-// fall over the weeks doesn't read as a time of day. A pattern is the median of that comparison across days,
-// and how many days it held.
+// Timing patterns read item_prices_parts: commodity and crafted gear prices by part of the New York day. Each day,
+// an item's price in each part is compared with that day's usual price (the median of its parts), so a steady
+// rise or fall over the weeks doesn't read as a time of day. A pattern is the median of that comparison across
+// days, and how many days it held.
 const (
 	// TimingDays is how far back patterns look, in New York days before today.
 	TimingDays = 28
@@ -65,7 +65,7 @@ type PartStat struct {
 }
 
 // Signal is -1 when the part is a cheap pattern (minPattern below usual on heldShare of its days), 1 when it's
-// a dear one, and 0 otherwise or with fewer than minDays days.
+// an expensive one, and 0 otherwise or with fewer than minDays days.
 func (s PartStat) Signal(minDays int) int {
 	switch {
 	case s.Days < minDays:
@@ -79,7 +79,7 @@ func (s PartStat) Signal(minDays int) int {
 }
 
 // cheap reports whether the part is at least minChange below the day's usual price on at least share of its
-// days; dear, above. The one rule behind Signal, Low and High.
+// days; dear, at least minChange above. The one rule behind Signal, Low and High.
 func (s PartStat) cheap(minChange, share float64) bool {
 	return -s.Change >= minChange && float64(s.Below) >= share*float64(s.Days)
 }
@@ -120,7 +120,7 @@ func (t Timing) Sales() (float64, bool) {
 	return t.SoldPerDay, t.SoldDays >= MinSoldDays
 }
 
-// Side is one side of an item's day: its cheapest or dearest part, and whether that's a pattern.
+// Side is one side of an item's day: its cheapest or most expensive part, and whether that's a pattern.
 type Side struct {
 	Part pricing.Part
 	PartStat
@@ -135,19 +135,19 @@ func (t Timing) Low(minChange, share float64) Side {
 	return Side{p, s, s.Days >= MinTimingDays && s.cheap(minChange, share)}
 }
 
-// High is the dearest part of the day, like Low.
+// High is the most expensive part of the day, like Low.
 func (t Timing) High(minChange, share float64) Side {
 	p := t.extreme(1)
 	s := t.Parts[p]
 	return Side{p, s, s.Days >= MinTimingDays && s.dear(minChange, share)}
 }
 
-// Pattern is the item's cheapest and dearest parts at the standard thresholds.
+// Pattern is the item's cheapest and most expensive parts at the standard thresholds.
 func (t Timing) Pattern() (Side, Side) {
 	return t.Low(minPattern, heldShare), t.High(minPattern, heldShare)
 }
 
-// spread is how far apart the item's patterns are: its dearest part's change minus its cheapest's, counting
+// spread is how far apart the item's patterns are: its most expensive part's change minus its cheapest's, counting
 // only the sides that are patterns.
 func (t Timing) spread() float64 {
 	lo, hi := t.Pattern()

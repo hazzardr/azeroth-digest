@@ -18,10 +18,10 @@ import (
 // empty. Like Blizzard, it answers If-Modified-Since with 304 when nothing has been published since.
 type fakeAPI struct {
 	lastModified string // read on every request, so a test can simulate a republish
-	// commodities, when set, replaces AH 113's commodity listings, so a test can change them between
-	// publications.
-	commodities  atomic.Pointer[string]
-	full, notMod atomic.Int32
+	// commodities and auctions, when set, replace AH 113's commodity and auction listings, so a test can change
+	// them between publications.
+	commodities, auctions atomic.Pointer[string]
+	full, notMod          atomic.Int32
 }
 
 func newScraper(t *testing.T, api *fakeAPI) *pricing.Scraper {
@@ -31,6 +31,9 @@ func newScraper(t *testing.T, api *fakeAPI) *pricing.Scraper {
 		mux.HandleFunc(path, func(w http.ResponseWriter, r *http.Request) {
 			if c := api.commodities.Load(); c != nil && path == "/data/wow/ruleset/1/auctions/113/commodities" {
 				body = *c
+			}
+			if a := api.auctions.Load(); a != nil && path == "/data/wow/ruleset/1/auctions/113" {
+				body = *a
 			}
 			published, err := time.Parse("Mon, 2 Jan 2006 15:04:05 GMT", api.lastModified)
 			if err != nil {

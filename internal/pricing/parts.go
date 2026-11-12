@@ -14,7 +14,8 @@ import (
 	"azeroth-digest/internal/db"
 )
 
-// Part is a quarter of a New York day, the unit item_prices_parts summarizes commodity prices by.
+// Part is a quarter of a New York day, the unit item_prices_parts summarizes commodity and crafted gear prices
+// by.
 type Part int
 
 const (
@@ -42,12 +43,13 @@ func PartOf(t time.Time) (time.Time, Part) {
 	return time.Date(l.Year(), l.Month(), l.Day(), 0, 0, 0, 0, PartLocation), Part(l.Hour() / 6)
 }
 
-// rollUpParts summarizes every finished New York day after the last one summarized into item_prices_parts,
-// starting from the oldest commodity snapshot still stored. RollUp runs it before pruning, so no day's hourly
-// rows go before its parts are summarized. It returns how many days it summarized.
-func (s *Scraper) rollUpParts(ctx context.Context, region string, now time.Time) (int, error) {
+// rollUpParts summarizes every finished New York day of a kind (commodities, or auctions for crafted gear) after
+// the last one summarized into item_prices_parts, starting from the oldest snapshot of the kind still stored.
+// RollUp runs it before pruning, so no day's hourly rows go before its parts are summarized. It returns how many
+// days it summarized.
+func (s *Scraper) rollUpParts(ctx context.Context, region, kind string, now time.Time) (int, error) {
 	q := db.New(s.DB)
-	last, err := q.LatestPartRollup(ctx, region)
+	last, err := q.LatestPartRollup(ctx, db.LatestPartRollupParams{Region: region, Kind: kind})
 	if err != nil {
 		return 0, fmt.Errorf("last part rollup: %w", err)
 	}
@@ -59,27 +61,27 @@ func (s *Scraper) rollUpParts(ctx context.Context, region string, now time.Time)
 		}
 		day = d.AddDate(0, 0, 1)
 	} else {
-		first, err := q.FirstCommoditySnapshot(ctx, region)
+		first, err := q.FirstSnapshot(ctx, db.FirstSnapshotParams{Region: region, Kind: kind})
 		if errors.Is(err, sql.ErrNoRows) {
 			return 0, nil
 		}
 		if err != nil {
-			return 0, fmt.Errorf("first commodity snapshot: %w", err)
+			return 0, fmt.Errorf("first %s snapshot: %w", kind, err)
 		}
 		day, _ = PartOf(first)
 	}
 	n := 0
 	// AddDate on New York midnight keeps whole days through daylight saving (23- and 25-hour days).
 	for ; !day.AddDate(0, 0, 1).After(now); day = day.AddDate(0, 0, 1) {
-		if err := s.rollUpPartDay(ctx, region, day); err != nil {
-			return n, fmt.Errorf("roll up parts of %s: %w", day.Format(dayLayout), err)
+		if err := s.rollUpPartDay(ctx, region, kind, day); err != nil {
+			return n, fmt.Errorf("roll up %s parts of %s: %w", kind, day.Format(dayLayout), err)
 		}
 		n++
 	}
 	return n, nil
 }
 
-// partVariant is one commodity on one auction house through one part of a day.
+// partVariant is one commodity or crafted gear item on one auction house through one part of a day.
 type partVariant struct {
 	ah   int64
 	item int64
@@ -91,12 +93,14 @@ type housePart struct {
 	part Part
 }
 
-// rollUpPartDay summarizes one New York day's commodity snapshots by part, in a single transaction, and marks
-// the day done. A day with no snapshots (an outage) is marked done with no rows.
-func (s *Scraper) rollUpPartDay(ctx context.Context, region string, day time.Time) error {
+// rollUpPartDay summarizes one New York day's snapshots of a kind by part, in a single transaction, and marks
+// the day done for the kind. Of auctions, only crafted gear is summarized (the plain variant of items a recipe
+// makes): what plans and /timing read, and a sliver of the rest. A day with no snapshots (an outage) is marked
+// done with no rows.
+func (s *Scraper) rollUpPartDay(ctx context.Context, region, kind string, day time.Time) error {
 	q := db.New(s.DB)
-	snaps, err := q.ListCommoditySnapshots(ctx, db.ListCommoditySnapshotsParams{
-		Region: region, FromTime: day.UTC(), ToTime: day.AddDate(0, 0, 1).UTC(),
+	snaps, err := q.ListKindSnapshots(ctx, db.ListKindSnapshotsParams{
+		Region: region, Kind: kind, FromTime: day.UTC(), ToTime: day.AddDate(0, 0, 1).UTC(),
 	})
 	if err != nil {
 		return fmt.Errorf("list snapshots: %w", err)
@@ -115,9 +119,9 @@ func (s *Scraper) rollUpPartDay(ctx context.Context, region string, day time.Tim
 		_, part := PartOf(snap.LastModified)
 		hp := housePart{snap.AuctionHouseID, part}
 		perPart[hp]++
-		prices, err := q.ListSnapshotPrices(ctx, snap.ID)
+		prices, err := partPrices(ctx, q, kind, snap.ID)
 		if err != nil {
-			return fmt.Errorf("snapshot %d prices: %w", snap.ID, err)
+			return err
 		}
 		for _, p := range prices {
 			get(partVariant{snap.AuctionHouseID, p.ItemID, part}).add(p)
@@ -156,7 +160,7 @@ func (s *Scraper) rollUpPartDay(ctx context.Context, region string, day time.Tim
 		}
 	}
 	if err := qtx.InsertPartRollup(ctx, db.InsertPartRollupParams{
-		Region: region, Day: dayText, RolledUpAt: s.now(),
+		Region: region, Kind: kind, Day: dayText, RolledUpAt: s.now(),
 	}); err != nil {
 		return fmt.Errorf("mark day rolled up: %w", err)
 	}
@@ -164,8 +168,29 @@ func (s *Scraper) rollUpPartDay(ctx context.Context, region string, day time.Tim
 		return fmt.Errorf("commit: %w", err)
 	}
 	slog.InfoContext(ctx, "prices rolled up by part of day", slog.String("region", region),
-		slog.String("day", dayText), slog.Int("snapshots", len(snaps)), slog.Int("rows", len(stats)))
+		slog.String("kind", kind), slog.String("day", dayText), slog.Int("snapshots", len(snaps)),
+		slog.Int("rows", len(stats)))
 	return nil
+}
+
+// partPrices is a snapshot's prices to summarize by part: every commodity's, or crafted gear's of auctions.
+func partPrices(ctx context.Context, q *db.Queries, kind string, snapshotID int64) ([]db.ListSnapshotPricesRow, error) {
+	if kind == kindCommodities {
+		prices, err := q.ListSnapshotPrices(ctx, snapshotID)
+		if err != nil {
+			return nil, fmt.Errorf("snapshot %d prices: %w", snapshotID, err)
+		}
+		return prices, nil
+	}
+	rows, err := q.ListSnapshotCraftedPrices(ctx, snapshotID)
+	if err != nil {
+		return nil, fmt.Errorf("snapshot %d crafted gear prices: %w", snapshotID, err)
+	}
+	prices := make([]db.ListSnapshotPricesRow, len(rows))
+	for i, r := range rows {
+		prices[i] = db.ListSnapshotPricesRow(r)
+	}
+	return prices, nil
 }
 
 // sortedPartVariants orders the rows so writes go in primary key order.

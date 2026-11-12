@@ -108,7 +108,7 @@ func TestRollUpSummarizesCommoditiesByPartOfDay(t *testing.T) {
 	storeCommodities(t, sqlDB, "commodities", utc(1, 6, 30), cloth(30, 40, 300)) // 01:30 EST, night again
 	storeCommodities(t, sqlDB, "commodities", utc(1, 23, 30), cloth(4, 8, 50))   // 18:30 EST, evening
 	storeCommodities(t, sqlDB, "commodities", utc(2, 4, 30))                     // 23:30 EST, evening: none listed
-	storeCommodities(t, sqlDB, "auctions", utc(1, 23, 30), cloth(1, 1, 1))       // gear: not summarized by part
+	storeCommodities(t, sqlDB, "auctions", utc(1, 23, 30), cloth(1, 1, 1))       // gear no recipe makes: not summarized
 	storeCommodities(t, sqlDB, "commodities", utc(2, 5, 30), cloth(6, 12, 70))   // 00:30 EST 2 Nov, night
 	storeCommodities(t, sqlDB, "commodities", utc(3, 6, 0), cloth(99, 99, 1))    // 01:00 EST today: not over
 

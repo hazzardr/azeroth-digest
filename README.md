@@ -51,9 +51,9 @@ Commands, all in the bot's DM:
 - `/timing` shows when your crafts and materials are usually cheapest and
   most expensive: the part of the day (night, morning, afternoon, evening,
   Eastern time) at least 10% off that day's usual price on most of the last 28
-  days.
-  `/timing item:<name>` (with autocomplete) shows one item's whole day, and
-  its week once there are 3 of each weekday. Patterns need 5 days of history.
+  days, for materials, consumables and crafted gear. `/timing item:<name>`
+  (with autocomplete) shows one item's whole day, and its week once there are
+  3 of each weekday. Patterns need 5 days of history.
 - `/flips` lists materials, consumables and ammunition that are usually
   cheap in one part of the day and expensive enough in another to clear the
   5% auction house cut by 10% or more, with enough listed to buy and, once
@@ -61,9 +61,12 @@ Commands, all in the bot's DM:
   It flags early data under 21 days.
 - `/plan` lists your crafts with a plan: when to buy all of a craft's
   materials and when to sell what it makes, from the time-of-day prices, if
-  that beats buying and selling at usual prices. `/plan item:<craft>` (with
-  autocomplete) shows one craft's plan, its materials (when the plan buys
-  them, how many are listed then, their share of the cost) and how it sells.
+  that beats buying and selling at usual prices. A plan is by part of the day
+  (⏰) or by day of the week (📅), once there are 2 weeks of prices by time
+  of day; until then it says how many days are left. `/plan item:<craft>`
+  (with autocomplete) shows one craft's plans, its materials (when the plan
+  buys them, how many are listed then, their share of the cost) and how it
+  sells. Crafted gear gets plans too.
 
 The digest follows the auction house your characters trade on. Only PvP
 Horde for now; `trends.Markets` maps a ruleset and faction to an auction
@@ -104,6 +107,11 @@ Each craft in the digest also shows, once there's the history for it:
   day against buying and selling at usual prices; one shows only if it won on
   70% of days, by at least 5% of the product's value and 1s, with the
   product selling then and enough of each material listed to buy.
+- Else **a plan by day of the week** (📅): buy every material on one weekday
+  at that day's usual prices and sell on the same or a later one. It's
+  tested week by week against the week's usual prices (each item's median day
+  from 3 days before the buy day to 3 after), with the same thresholds, and
+  needs 2 weeks of prices by time of day.
 
 The digest ends with a **Details** dropdown of its items: a craft opens its
 `/plan`, anything else its `/timing item:`. A digest that would pass
@@ -117,7 +125,9 @@ so the run of an item's cheapest listings that disappeared since the last
 snapshot, plus the units taken off the listing that ends the run, is what
 sold. Listings pulled by undercut sellers sit above the run and don't count.
 Units posted and bought within the same hour aren't seen, so it's a lower
-bound.
+bound. Crafted gear (the plain variant of anything a recipe makes, not
+random-suffix items) is estimated the same way, skipping auctions that went
+with under 2 hours left, which may have expired instead.
 
 Each item in the lists links to its page on Wowhead's Forever database. A
 digest that would go past Discord's 4,000-character limit drops the links,
@@ -201,18 +211,20 @@ and run `azeroth-digest serve`. They can rely on the following.
   them with `mise run gamedata:skills` after a Forever patch.
 - **Price history:** after each scrape, `serve` also summarizes every
   finished UTC day into a daily table, and every finished New York day's
-  commodity prices (stackable materials, consumables and ammunition) by part
-  of the day (night, morning, afternoon, evening) into another, both kept for
-  good. Then it deletes hourly snapshots: gear and other single items after
+  commodity prices (stackable materials, consumables and ammunition) and
+  crafted gear prices by part of the day (night, morning, afternoon, evening)
+  into another, both kept for good. The first run after upgrading to 0.8.0
+  summarizes crafted gear back to the oldest gear snapshot still stored (14
+  days), which takes seconds. Then it deletes hourly snapshots: gear and other single items after
   14 days, commodities after 42. Hourly rows for every auction house come to
   about 55 MB a day for gear and 7 MB for commodities (index included), so
   expect roughly 1.1 GB of them, plus the daily and part-of-day tables
   growing by about 8 MB a day together. The nightly backup doubles all of it.
   `azeroth-digest pricing rollup` runs this step on its own.
-- **Sales estimates:** each commodity snapshot is compared with the one
-  before it from the same auction house, which `serve` keeps in memory (tens
-  of MB for every auction house in a region). So the first snapshot after a
-  start has no estimate, nor does one more than 2.5 hours after the last. The
+- **Sales estimates:** each commodity snapshot, and each auctions snapshot's
+  crafted gear, is compared with the one before it from the same auction
+  house, which `serve` keeps in memory (tens of MB for every auction house in
+  a region). So the first snapshot after a start has no estimate, nor does one more than 2.5 hours after the last. The
   estimates (`item_sales`, about 1 MB a day) go with their hourly snapshot,
   and are summed into the daily and part-of-day tables, kept for good. The
   `pricing scrape` command, a process of its own, makes none.
@@ -249,6 +261,8 @@ and run `azeroth-digest serve`. They can rely on the following.
   | `azdg_digests_total{result}` | counter | Digest sends: `sent`, `retrying`, `failed` (gave up), `maybe_sent` |
   | `azdg_commodity_snapshots_total{sales}` | counter | Commodity snapshots stored: `estimated` (sales worked out from the one before) or `none`. Only `none` past the first hour means estimates have stopped |
   | `azdg_estimated_units_sold_total` | counter | Estimated commodity units sold, over every auction house |
+  | `azdg_gear_snapshots_total{sales}` | counter | Auctions (gear) snapshots stored: `estimated` (crafted gear's sales worked out from the one before) or `none` |
+  | `azdg_estimated_gear_sold_total` | counter | Estimated crafted gear sold, over every auction house |
 
   The database gauges are read at each scrape. Counters start at 0 on every
   start. Go runtime and process metrics are included too.

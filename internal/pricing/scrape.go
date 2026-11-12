@@ -34,8 +34,9 @@ type Scraper struct {
 	Now func() time.Time
 
 	mu sync.Mutex
-	// listed is each auction house's latest commodity listings, to estimate sales from the next snapshot.
-	listed map[houseKey]*commodityListings
+	// listed is each auction house's latest commodity and crafted gear listings, to estimate sales from the next
+	// snapshot.
+	listed map[houseKey]*itemListings
 }
 
 // Result describes what happened to one auction house. Each AH has two kinds of snapshot, auctions and
@@ -81,7 +82,8 @@ type fetched struct {
 	lastModified time.Time
 	listings     int
 	stats        []ItemStats
-	// sales is units sold per item since the previous snapshot, for commodities with an estimate (salesOK).
+	// sales is units sold per item since the previous snapshot, when there's an estimate (salesOK): of every
+	// commodity, or of crafted gear.
 	sales   map[int64]int64
 	salesOK bool
 }
@@ -96,16 +98,28 @@ func (s *Scraper) scrapeOne(ctx context.Context, rulesetID, ahID int) (Result, e
 	}{
 		{kindAuctions, func(since time.Time) (fetched, error) {
 			snap, err := s.Client.Auctions(ctx, rulesetID, ahID, since)
-			return fetched{lastModified: snap.LastModified, listings: len(snap.Auctions),
-				stats: AggregateAuctions(snap.Auctions)}, err
+			f := fetched{lastModified: snap.LastModified, listings: len(snap.Auctions),
+				stats: AggregateAuctions(snap.Auctions)}
+			if err != nil {
+				return f, err
+			}
+			// The sales estimate is an extra: without the crafted items, the prices are still stored.
+			crafted, err := s.craftedItems(ctx)
+			if err != nil {
+				slog.WarnContext(ctx, "no gear sales estimate", slog.Int("ah", ahID), slog.Any("err", err))
+				return f, nil
+			}
+			f.sales, f.salesOK = s.compare(rulesetID, ahID, kindAuctions,
+				listGear(s.publishedAt(snap.LastModified, kindAuctions), snap.Auctions, crafted))
+			return f, nil
 		}},
 		{kindCommodities, func(since time.Time) (fetched, error) {
 			snap, err := s.Client.Commodities(ctx, rulesetID, ahID, since)
 			f := fetched{lastModified: snap.LastModified, listings: len(snap.Commodities),
 				stats: AggregateCommodities(snap.Commodities)}
 			if err == nil {
-				f.sales, f.salesOK = s.compareCommodities(rulesetID, ahID,
-					s.publishedAt(snap.LastModified, kindCommodities), snap.Commodities)
+				f.sales, f.salesOK = s.compare(rulesetID, ahID, kindCommodities,
+					listCommodities(s.publishedAt(snap.LastModified, kindCommodities), snap.Commodities))
 			}
 			return f, err
 		}},
@@ -221,21 +235,35 @@ func (s *Scraper) publishedAt(lastModified time.Time, kind string) time.Time {
 	return lastModified.UTC()
 }
 
+// craftedItems is every item a recipe makes, the gear the sales sweep follows.
+func (s *Scraper) craftedItems(ctx context.Context) (map[int64]bool, error) {
+	ids, err := db.New(s.DB).ListCraftedItems(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("list crafted items: %w", err)
+	}
+	crafted := make(map[int64]bool, len(ids))
+	for _, id := range ids {
+		crafted[id] = true
+	}
+	return crafted, nil
+}
+
 // countSales updates the sales metrics for a stored snapshot.
 func countSales(kind string, f fetched) {
-	if kind != kindCommodities {
-		return
+	snapshots, sold := metrics.CommoditySnapshots, metrics.UnitsSold
+	if kind == kindAuctions {
+		snapshots, sold = metrics.GearSnapshots, metrics.GearSold
 	}
 	if !f.salesOK {
-		metrics.CommoditySnapshots.WithLabelValues(metrics.SalesNone).Inc()
+		snapshots.WithLabelValues(metrics.SalesNone).Inc()
 		return
 	}
-	metrics.CommoditySnapshots.WithLabelValues(metrics.SalesEstimated).Inc()
+	snapshots.WithLabelValues(metrics.SalesEstimated).Inc()
 	var units int64
 	for _, n := range f.sales {
 		units += n
 	}
-	metrics.UnitsSold.Add(float64(units))
+	sold.Add(float64(units))
 }
 
 func boolInt(b bool) int64 {

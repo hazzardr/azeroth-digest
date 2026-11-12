@@ -41,8 +41,8 @@ func TestScrapeEstimatesSalesAndRollsThemUp(t *testing.T) {
 	if n := count(t, s.DB, `SELECT COUNT(*) FROM snapshots WHERE kind = 'commodities' AND sales_estimated = 1`); n != 2 {
 		t.Errorf("%d commodity snapshots with a sales estimate, want 2 (not the first since starting)", n)
 	}
-	if n := count(t, s.DB, `SELECT COUNT(*) FROM snapshots WHERE kind = 'auctions' AND sales_estimated = 1`); n != 0 {
-		t.Errorf("%d auction snapshots with a sales estimate, want none: only commodities are estimated", n)
+	if n := count(t, s.DB, `SELECT COUNT(*) FROM snapshots WHERE kind = 'auctions' AND sales_estimated = 1`); n != 2 {
+		t.Errorf("%d auction snapshots with a sales estimate, want 2: gear is estimated too", n)
 	}
 	if d := testutil.ToFloat64(metrics.CommoditySnapshots.WithLabelValues(metrics.SalesEstimated)) - estimated; d != 2 {
 		t.Errorf("estimated snapshots counted %v, want 2", d)
@@ -53,7 +53,7 @@ func TestScrapeEstimatesSalesAndRollsThemUp(t *testing.T) {
 	if d := testutil.ToFloat64(metrics.UnitsSold) - units; d != 8 {
 		t.Errorf("units sold counted %v, want 8", d)
 	}
-	for item, want := range map[int]int{4: 3, 7: 3, 8: 2} {
+	for item, want := range map[int]int{4: 3, 7: 3, 8: 2, 2: 0} { // item 2 is gear no recipe makes
 		sold := count(t, s.DB, `SELECT COALESCE(SUM(units_sold), 0) FROM item_sales WHERE item_id = `+strconv.Itoa(item))
 		if sold != want {
 			t.Errorf("item %d: %d sold, want %d", item, sold, want)
@@ -96,5 +96,60 @@ func TestScrapeEstimatesSalesAndRollsThemUp(t *testing.T) {
 	// Sold out in the evening without being listed there: a row with sales and no snapshots.
 	if got := part(8, 3); got != [4]int{2, 1, 0, 1} {
 		t.Errorf("item 8 evening = %v, want 2 sold, listed in none of its 1 snapshot", got)
+	}
+}
+
+// TestScrapeEstimatesCraftedGearSales: gear a recipe makes gets sales estimates from its auctions, summed into
+// the daily table (kind auctions) and the part-of-day table.
+func TestScrapeEstimatesCraftedGearSales(t *testing.T) {
+	api := &fakeAPI{}
+	s := newScraper(t, api)
+	if _, err := s.DB.ExecContext(t.Context(), `INSERT INTO recipes (recipe_id, name, crafted_item_id, fetched_at)
+		VALUES (1, 'Brown Linen Vest', 2, '2026-11-05 00:00:00')`); err != nil {
+		t.Fatal(err)
+	}
+	estimated := testutil.ToFloat64(metrics.GearSnapshots.WithLabelValues(metrics.SalesEstimated))
+	sold := testutil.ToFloat64(metrics.GearSold)
+	publish := func(at, auctions string) {
+		t.Helper()
+		api.lastModified = at
+		api.auctions.Store(&auctions)
+		if _, err := s.Scrape(t.Context(), 1, []int{113}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	publish("Thu, 5 Nov 2026 21:17:20 GMT", `{"auctions":[
+		{"id":1,"item":{"id":2},"buyout":10,"quantity":1,"time_left":"LONG"},
+		{"id":2,"item":{"id":2},"buyout":30,"quantity":1,"time_left":"LONG"},
+		{"id":3,"item":{"id":2,"bonus_lists":[12718]},"buyout":5,"quantity":1,"time_left":"LONG"}]}`)
+	// The cheapest plain one sold; the random-suffix one went too, but isn't followed.
+	publish("Thu, 5 Nov 2026 22:17:20 GMT", `{"auctions":[
+		{"id":2,"item":{"id":2},"buyout":30,"quantity":1,"time_left":"LONG"}]}`)
+
+	if got := count(t, s.DB, `SELECT COALESCE(SUM(units_sold), 0) FROM item_sales WHERE item_id = 2`); got != 1 {
+		t.Errorf("%d of item 2 sold, want 1", got)
+	}
+	if d := testutil.ToFloat64(metrics.GearSnapshots.WithLabelValues(metrics.SalesEstimated)) - estimated; d != 1 {
+		t.Errorf("estimated gear snapshots counted %v, want 1", d)
+	}
+	if d := testutil.ToFloat64(metrics.GearSold) - sold; d != 1 {
+		t.Errorf("gear sold counted %v, want 1", d)
+	}
+	s.Now = func() time.Time { return time.Date(2026, 11, 6, 12, 0, 0, 0, time.UTC) }
+	res, err := s.RollUp(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.GearPartDays != 1 {
+		t.Errorf("RollUp = %+v, want 1 day of gear by part", res)
+	}
+	if got := count(t, s.DB, `SELECT units_sold FROM item_prices_daily
+		WHERE item_id = 2 AND bonus_lists = '' AND day = '2026-11-05' AND kind = 'auctions'`); got != 1 {
+		t.Errorf("daily units sold of item 2 = %d, want 1", got)
+	}
+	// Both publications are the New York afternoon: listed in both, priced at the lower median of 10 and 30.
+	if got := count(t, s.DB, `SELECT units_sold * 1000 + snapshots * 100 + min_unit_buyout FROM item_prices_parts
+		WHERE item_id = 2 AND day = '2026-11-05' AND part = 2`); got != 1000+200+10 {
+		t.Errorf("item 2 afternoon (sold, snapshots, cheapest) = %d, want 1 sold, 2 snapshots, 10", got)
 	}
 }

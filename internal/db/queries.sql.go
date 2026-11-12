@@ -187,17 +187,22 @@ func (q *Queries) DeleteStaleDigestProfessions(ctx context.Context, discordUserI
 	return err
 }
 
-const firstCommoditySnapshot = `-- name: FirstCommoditySnapshot :one
+const firstSnapshot = `-- name: FirstSnapshot :one
 SELECT last_modified
 FROM snapshots
-WHERE region = ? AND kind = 'commodities'
+WHERE region = ? AND kind = ?
 ORDER BY last_modified
 LIMIT 1
 `
 
-// When the oldest commodity snapshot still stored was published.
-func (q *Queries) FirstCommoditySnapshot(ctx context.Context, region string) (time.Time, error) {
-	row := q.db.QueryRowContext(ctx, firstCommoditySnapshot, region)
+type FirstSnapshotParams struct {
+	Region string
+	Kind   string
+}
+
+// When the oldest snapshot of a kind still stored was published.
+func (q *Queries) FirstSnapshot(ctx context.Context, arg FirstSnapshotParams) (time.Time, error) {
+	row := q.db.QueryRowContext(ctx, firstSnapshot, arg.Region, arg.Kind)
 	var last_modified time.Time
 	err := row.Scan(&last_modified)
 	return last_modified, err
@@ -489,19 +494,25 @@ func (q *Queries) InsertLinkState(ctx context.Context, arg InsertLinkStateParams
 }
 
 const insertPartRollup = `-- name: InsertPartRollup :exec
-INSERT INTO price_part_rollups (region, day, rolled_up_at)
-VALUES (?, ?, ?)
+INSERT INTO part_rollups (region, kind, day, rolled_up_at)
+VALUES (?, ?, ?, ?)
 ON CONFLICT DO NOTHING
 `
 
 type InsertPartRollupParams struct {
 	Region     string
+	Kind       string
 	Day        string
 	RolledUpAt time.Time
 }
 
 func (q *Queries) InsertPartRollup(ctx context.Context, arg InsertPartRollupParams) error {
-	_, err := q.db.ExecContext(ctx, insertPartRollup, arg.Region, arg.Day, arg.RolledUpAt)
+	_, err := q.db.ExecContext(ctx, insertPartRollup,
+		arg.Region,
+		arg.Kind,
+		arg.Day,
+		arg.RolledUpAt,
+	)
 	return err
 }
 
@@ -689,13 +700,18 @@ func (q *Queries) LatestItemPrices(ctx context.Context, arg LatestItemPricesPara
 
 const latestPartRollup = `-- name: LatestPartRollup :one
 SELECT CAST(COALESCE(MAX(day), '') AS TEXT) AS day
-FROM price_part_rollups
-WHERE region = ?
+FROM part_rollups
+WHERE region = ? AND kind = ?
 `
 
-// The last New York day summarized into item_prices_parts; ” for none yet.
-func (q *Queries) LatestPartRollup(ctx context.Context, region string) (string, error) {
-	row := q.db.QueryRowContext(ctx, latestPartRollup, region)
+type LatestPartRollupParams struct {
+	Region string
+	Kind   string
+}
+
+// The last New York day of a kind summarized into item_prices_parts; ” for none yet.
+func (q *Queries) LatestPartRollup(ctx context.Context, arg LatestPartRollupParams) (string, error) {
+	row := q.db.QueryRowContext(ctx, latestPartRollup, arg.Region, arg.Kind)
 	var day string
 	err := row.Scan(&day)
 	return day, err
@@ -915,46 +931,26 @@ func (q *Queries) ListCharactersWithoutRuleset(ctx context.Context, region strin
 	return items, nil
 }
 
-const listCommoditySnapshots = `-- name: ListCommoditySnapshots :many
-SELECT id, auction_house_id, last_modified, sales_estimated
-FROM snapshots
-WHERE region = ?1 AND kind = 'commodities'
-  AND last_modified >= ?2 AND last_modified < ?3
-ORDER BY auction_house_id, last_modified
+const listCraftedItems = `-- name: ListCraftedItems :many
+SELECT DISTINCT CAST(crafted_item_id AS INTEGER) AS item_id
+FROM recipes
+WHERE crafted_item_id IS NOT NULL
 `
 
-type ListCommoditySnapshotsParams struct {
-	Region   string
-	FromTime time.Time
-	ToTime   time.Time
-}
-
-type ListCommoditySnapshotsRow struct {
-	ID             int64
-	AuctionHouseID int64
-	LastModified   time.Time
-	SalesEstimated int64
-}
-
-// The commodity snapshots published in [from, to), for one New York day's parts.
-func (q *Queries) ListCommoditySnapshots(ctx context.Context, arg ListCommoditySnapshotsParams) ([]ListCommoditySnapshotsRow, error) {
-	rows, err := q.db.QueryContext(ctx, listCommoditySnapshots, arg.Region, arg.FromTime, arg.ToTime)
+// Every item a recipe makes.
+func (q *Queries) ListCraftedItems(ctx context.Context) ([]int64, error) {
+	rows, err := q.db.QueryContext(ctx, listCraftedItems)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	var items []ListCommoditySnapshotsRow
+	var items []int64
 	for rows.Next() {
-		var i ListCommoditySnapshotsRow
-		if err := rows.Scan(
-			&i.ID,
-			&i.AuctionHouseID,
-			&i.LastModified,
-			&i.SalesEstimated,
-		); err != nil {
+		var item_id int64
+		if err := rows.Scan(&item_id); err != nil {
 			return nil, err
 		}
-		items = append(items, i)
+		items = append(items, item_id)
 	}
 	if err := rows.Close(); err != nil {
 		return nil, err
@@ -1399,6 +1395,62 @@ func (q *Queries) ListItems(ctx context.Context, itemIds []int64) ([]ListItemsRo
 	return items, nil
 }
 
+const listKindSnapshots = `-- name: ListKindSnapshots :many
+SELECT id, auction_house_id, last_modified, sales_estimated
+FROM snapshots
+WHERE region = ?1 AND kind = ?2
+  AND last_modified >= ?3 AND last_modified < ?4
+ORDER BY auction_house_id, last_modified
+`
+
+type ListKindSnapshotsParams struct {
+	Region   string
+	Kind     string
+	FromTime time.Time
+	ToTime   time.Time
+}
+
+type ListKindSnapshotsRow struct {
+	ID             int64
+	AuctionHouseID int64
+	LastModified   time.Time
+	SalesEstimated int64
+}
+
+// The snapshots of a kind published in [from, to), for one New York day's parts.
+func (q *Queries) ListKindSnapshots(ctx context.Context, arg ListKindSnapshotsParams) ([]ListKindSnapshotsRow, error) {
+	rows, err := q.db.QueryContext(ctx, listKindSnapshots,
+		arg.Region,
+		arg.Kind,
+		arg.FromTime,
+		arg.ToTime,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListKindSnapshotsRow
+	for rows.Next() {
+		var i ListKindSnapshotsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.AuctionHouseID,
+			&i.LastModified,
+			&i.SalesEstimated,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listMarketSnapshots = `-- name: ListMarketSnapshots :many
 SELECT kind, last_modified
 FROM snapshots
@@ -1645,6 +1697,56 @@ func (q *Queries) ListSelectedCharacters(ctx context.Context, region string) ([]
 	for rows.Next() {
 		var i ListSelectedCharactersRow
 		if err := rows.Scan(&i.Region, &i.CharacterID, &i.Slug); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listSnapshotCraftedPrices = `-- name: ListSnapshotCraftedPrices :many
+SELECT item_id, bonus_lists, min_unit_buyout, p10_unit_buyout, p25_unit_buyout, median_unit_buyout, quantity
+FROM item_prices
+WHERE snapshot_id = ?1
+  AND bonus_lists = ''
+  AND item_id IN (SELECT crafted_item_id FROM recipes WHERE crafted_item_id IS NOT NULL)
+`
+
+type ListSnapshotCraftedPricesRow struct {
+	ItemID           int64
+	BonusLists       string
+	MinUnitBuyout    sql.NullInt64
+	P10UnitBuyout    sql.NullInt64
+	P25UnitBuyout    sql.NullInt64
+	MedianUnitBuyout sql.NullInt64
+	Quantity         int64
+}
+
+// ListSnapshotPrices for crafted gear only: the plain variant of items a recipe makes.
+func (q *Queries) ListSnapshotCraftedPrices(ctx context.Context, snapshotID int64) ([]ListSnapshotCraftedPricesRow, error) {
+	rows, err := q.db.QueryContext(ctx, listSnapshotCraftedPrices, snapshotID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListSnapshotCraftedPricesRow
+	for rows.Next() {
+		var i ListSnapshotCraftedPricesRow
+		if err := rows.Scan(
+			&i.ItemID,
+			&i.BonusLists,
+			&i.MinUnitBuyout,
+			&i.P10UnitBuyout,
+			&i.P25UnitBuyout,
+			&i.MedianUnitBuyout,
+			&i.Quantity,
+		); err != nil {
 			return nil, err
 		}
 		items = append(items, i)

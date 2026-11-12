@@ -36,8 +36,10 @@ type Craft struct {
 	Listed float64
 	// ProfitableDays is how many of PricedDays (the last ConsistencyDays with prices) the craft made a profit.
 	ProfitableDays, PricedDays int
-	// Plan is a timed way to make it that beats usual prices, or nil.
-	Plan *CraftPlan
+	// Plan is a way to make it timed by part of the day that beats usual prices, or nil, and WeekPlan one timed
+	// by day of the week.
+	Plan     *CraftPlan
+	WeekPlan *WeekPlan
 
 	recipeID int64
 }

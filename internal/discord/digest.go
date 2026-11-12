@@ -362,7 +362,8 @@ func writeCrafts(b *strings.Builder, crafts []trends.Craft, style itemStyle, pla
 	}
 }
 
-// writeCraftDetails adds a craft's days of stock and consistency to its line, and its plan's line with plans.
+// writeCraftDetails adds a craft's days of stock and consistency to its line, and with plans its plan's line: by
+// part of the day, else by day of the week.
 func writeCraftDetails(b *strings.Builder, c trends.Craft, plans bool) {
 	if days, ok := c.DaysOfStock(); ok {
 		b.WriteString(" · " + stockText(days))
@@ -370,8 +371,11 @@ func writeCraftDetails(b *strings.Builder, c trends.Craft, plans bool) {
 	if profitable, of, ok := c.Consistent(); ok {
 		fmt.Fprintf(b, " · profitable %d of %d days", profitable, of)
 	}
-	if plans && c.Plan != nil {
+	switch {
+	case plans && c.Plan != nil:
 		b.WriteString("\n-# " + planLine(*c.Plan) + " · /plan")
+	case plans && c.WeekPlan != nil:
+		b.WriteString("\n-# " + weekPlanLine(*c.WeekPlan) + " · /plan")
 	}
 }
 
@@ -399,6 +403,22 @@ func stockText(days float64) string {
 // days)".
 func planLine(p trends.CraftPlan) string {
 	return fmt.Sprintf("⏰ %s: **+%s** a craft (%d of %d days)", planTiming(p), trends.Money(p.Gain), p.Held, p.Days)
+}
+
+// weekPlanLine is a plan by day of the week in a line: "📅 Buy materials on Tuesdays, sell on Saturdays: +40s a
+// craft (2 of 2 weeks)".
+func weekPlanLine(p trends.WeekPlan) string {
+	return fmt.Sprintf("📅 %s: **+%s** a craft (%d of %d weeks)", weekPlanTiming(p), trends.Money(p.Gain), p.Held,
+		p.Weeks)
+}
+
+// weekPlanTiming is when a plan by day of the week buys and sells: "Buy materials on **Tuesdays**, sell on
+// **Saturdays**", or "Buy materials and sell on **Saturdays**".
+func weekPlanTiming(p trends.WeekPlan) string {
+	if p.SameDay() {
+		return "Buy materials and sell on **" + p.Sell.String() + "s**"
+	}
+	return "Buy materials on **" + p.Buy.String() + "s**, sell on **" + p.Sell.String() + "s**"
 }
 
 // planTiming is when a plan buys and sells: "Buy materials **at night**, sell **the next morning**", or "Buy

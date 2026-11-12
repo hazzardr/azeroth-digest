@@ -157,7 +157,7 @@ func (md *marketData) sales(item int64) (float64, bool) {
 	return 0, false
 }
 
-// enrich adds a craft's sales, consistency and plan.
+// enrich adds a craft's sales, consistency and plans.
 func (md *marketData) enrich(c *Craft) {
 	c.SoldPerDay, c.SoldOK = md.sales(c.ItemID)
 	rc := md.byID[c.recipeID]
@@ -166,6 +166,7 @@ func (md *marketData) enrich(c *Craft) {
 	}
 	c.ProfitableDays, c.PricedDays = md.consistency(rc)
 	c.Plan = planFor(rc, md.items, md.timings)
+	c.WeekPlan = weekPlanFor(rc, md.items, md.timings)
 }
 
 // consistency counts the days in daily the recipe was profitable, priced the digest's way that day, out of the
