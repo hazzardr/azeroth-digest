@@ -53,7 +53,8 @@ Commands, all in the bot's DM:
   Eastern time) at least 10% off that day's usual price on most of the last 28
   days, for materials, consumables and crafted gear. `/timing item:<name>`
   (with autocomplete) shows one item's whole day, and its week once there are
-  3 of each weekday. Patterns need 5 days of history.
+  2 weeks of history, like plans by day of the week. Patterns need 5 days of
+  history.
 - `/flips` lists materials, consumables and ammunition that are usually
   cheap in one part of the day and expensive enough in another to clear the
   5% auction house cut by 10% or more, with enough listed to buy and, once

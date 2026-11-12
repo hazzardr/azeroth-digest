@@ -343,8 +343,8 @@ func weekText(t trends.Timing) string {
 		}
 	}
 	if rows == 0 {
-		return fmt.Sprintf("### By day of the week\n-# Shows once there are %d of each weekday: %d %s of "+
-			"history so far.", trends.MinWeekdayDays, t.Days, plural(t.Days, "day", "days"))
+		return fmt.Sprintf("### By day of the week\n-# Shows once there are %d weeks of prices by time of day: "+
+			"%d %s so far.", trends.MinWeekdayDays, t.Days, plural(t.Days, "day", "days"))
 	}
 	b.WriteString("-# Columns: night, morning, afternoon, evening. ⬜ not enough history yet.")
 	return b.String()

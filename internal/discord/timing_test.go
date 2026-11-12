@@ -88,10 +88,10 @@ func TestTimingCardFitsTheMostItems(t *testing.T) {
 
 func TestItemTimingCard(t *testing.T) {
 	w := wildvine(2449)
-	// Three Mondays: evenings cheap; Tuesdays only twice, so not shown.
-	w.Week[time.Monday][pricing.Evening] = trends.PartStat{Change: -0.4, Below: 3, Days: 3}
-	w.Week[time.Monday][pricing.Morning] = trends.PartStat{Change: 0.02, Above: 2, Below: 1, Days: 3}
-	w.Week[time.Tuesday][pricing.Evening] = trends.PartStat{Change: -0.4, Below: 2, Days: 2}
+	// Two Mondays: evenings cheap; Tuesdays only once, so not shown.
+	w.Week[time.Monday][pricing.Evening] = trends.PartStat{Change: -0.4, Below: 2, Days: 2}
+	w.Week[time.Monday][pricing.Morning] = trends.PartStat{Change: 0.02, Above: 1, Below: 1, Days: 2}
+	w.Week[time.Tuesday][pricing.Evening] = trends.PartStat{Change: -0.4, Below: 1, Days: 1}
 	it := trends.ItemTiming{Market: trends.Markets[0], Followed: true, Timing: w, Name: "Wildvine"}
 	text := cardText(t, itemTimingCard(it, nil))
 	for _, want := range []string{
@@ -107,13 +107,14 @@ func TestItemTimingCard(t *testing.T) {
 		}
 	}
 	if strings.Contains(text, "`Tue`") {
-		t.Errorf("Tuesday has 2 days, under %d:\n%s", trends.MinWeekdayDays, text)
+		t.Errorf("Tuesday has 1 day, under %d:\n%s", trends.MinWeekdayDays, text)
 	}
 
 	it.Timing = trends.Timing{ItemID: 2449, Days: 3}
 	it.Followed = false
 	text = cardText(t, itemTimingCard(it, nil))
-	for _, want := range []string{"Early: 3 of the 5 days", "⬜ no data", "Shows once there are 3 of each weekday",
+	for _, want := range []string{"Early: 3 of the 5 days", "⬜ no data",
+		"Shows once there are 2 weeks of prices by time of day: 3 days so far.",
 		"so this is PvP Horde's"} {
 		if !strings.Contains(text, want) {
 			t.Errorf("early item: missing %q in:\n%s", want, text)

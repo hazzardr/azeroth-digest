@@ -23,8 +23,9 @@ const (
 	TimingDays = 28
 	// MinTimingDays is how many days an item needs before its time-of-day pattern counts.
 	MinTimingDays = 5
-	// MinWeekdayDays is how many of each weekday an item needs before its week grid shows that day.
-	MinWeekdayDays = 3
+	// MinWeekdayDays is how many of each weekday an item needs before its week grid shows that day: two weeks,
+	// as plans by day of the week need (WeekPlanDays).
+	MinWeekdayDays = 2
 	// FlipEarlyDays is how much history flips want before they're more than early data.
 	FlipEarlyDays = 21
 	// MinSoldDays is how many days with sales estimates an item needs before its units sold a day show.

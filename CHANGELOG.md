@@ -28,6 +28,8 @@ Notable changes to azeroth-digest. The format follows
 
 ### Changed
 
+- `/timing item:` shows its week grid from 2 weeks of history (2 of each
+  weekday), not 3, like plans by day of the week.
 - `/timing`, `/flips` and their command descriptions say "most expensive"
   and "expensive" instead of "dearest" and "dear". Run `mise run sync` (or
   `azeroth-digest bot sync`) after deploying so Discord shows the new
