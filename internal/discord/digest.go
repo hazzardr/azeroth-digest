@@ -238,7 +238,7 @@ func marketParts(r trends.Report, style itemStyle) []discord.ContainerSubCompone
 	return parts
 }
 
-// tipText is the digest's ⏰ line: one of the user's items that's usually much cheaper or dearer soon.
+// tipText is the digest's ⏰ line: one of the user's items that's usually much cheaper or more expensive soon.
 func tipText(t trends.Tip, style itemStyle) string {
 	when := upcomingPart(t.Part, t.Tomorrow)
 	name := "**" + style.name(t.ItemID, t.Item) + "**"

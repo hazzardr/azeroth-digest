@@ -11,7 +11,7 @@ import (
 	"azeroth-digest/internal/trends"
 )
 
-// wildvine is an item that's cheap in the evening and dear in the morning, over 10 days.
+// wildvine is an item that's cheap in the evening and expensive in the morning, over 10 days.
 func wildvine(id int64) trends.Timing {
 	t := trends.Timing{ItemID: id, Item: "Wildvine", Days: 10, Price: 660, Listed: 1216}
 	t.Parts[pricing.Night] = trends.PartStat{Change: 0.03, Above: 5, Below: 5, Days: 10, Listed: 1100}
@@ -39,7 +39,7 @@ func TestTimingCard(t *testing.T) {
 	for _, want := range []string{
 		"## ⏰ Best times to buy and sell", "PvP Horde auction house · the last 10 days, Eastern time",
 		"**1. <:item_2449:1> [Wildvine](<https://www.wowhead.com/forever/item=2449>)** · Herbalism",
-		"Cheapest **in the evening**, **37% below** (9 of 10 days) · dearest **in the morning**, **21% above** " +
+		"Cheapest **in the evening**, **37% below** (9 of 10 days) · most expensive **in the morning**, **21% above** " +
 			"(8 of 10 days)",
 		"Usually 6s 60c · 1,216 listed", "3 more of your items have no clear pattern, and 2 have under 5 days",
 	} {
@@ -48,13 +48,13 @@ func TestTimingCard(t *testing.T) {
 		}
 	}
 
-	// Only a dear side: it leads, capitalized.
+	// Only an expensive side: it leads, capitalized.
 	dearOnly := wildvine(2449)
 	dearOnly.Parts[pricing.Evening].Below = 5
 	r.Items = []trends.TimedItem{{Timing: dearOnly, Label: "Herbalism"}}
-	if text := cardText(t, timingCard(r, nil)); !strings.Contains(text, "\nDearest **in the morning**") ||
+	if text := cardText(t, timingCard(r, nil)); !strings.Contains(text, "\nMost expensive **in the morning**") ||
 		strings.Contains(text, "Cheapest") {
-		t.Errorf("dear side only:\n%s", text)
+		t.Errorf("expensive side only:\n%s", text)
 	}
 
 	for name, tt := range map[string]struct {

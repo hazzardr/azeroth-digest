@@ -19,13 +19,13 @@ import (
 
 const timingItemOption = "item"
 
-// timingCommand is /timing: when the user's crafts and materials are usually cheapest and dearest, or, with an
+// timingCommand is /timing: when the user's crafts and materials are usually cheapest and most expensive, or, with an
 // item, that item's day and week.
 func timingCommand(d *Deps) SlashCommand {
 	return SlashCommand{
 		Metadata: discord.SlashCommandCreate{
 			Name:             "timing",
-			Description:      "When your crafts and materials are usually cheapest and dearest on the auction house",
+			Description:      "When your crafts and materials are usually cheapest and most expensive on the auction house",
 			IntegrationTypes: userInstall,
 			Contexts:         botDMOnly,
 			Options: []discord.ApplicationCommandOption{
@@ -48,7 +48,7 @@ func flipsCommand(d *Deps) SlashCommand {
 	return SlashCommand{
 		Metadata: discord.SlashCommandCreate{
 			Name:             "flips",
-			Description:      "Items to buy when they're usually cheap and resell when they're usually dear",
+			Description:      "Items to buy when they're usually cheap and resell when they're usually expensive",
 			IntegrationTypes: userInstall,
 			Contexts:         botDMOnly,
 		},
@@ -235,11 +235,11 @@ func writeTimedItem(b *strings.Builder, n int, it trends.TimedItem, style itemSt
 			percent(-lo.Change), lo.Below, lo.Days))
 	}
 	if hi.OK {
-		sides = append(sides, fmt.Sprintf("dearest %s, **%s above** (%d of %d days)", partWhen(hi.Part),
+		sides = append(sides, fmt.Sprintf("most expensive %s, **%s above** (%d of %d days)", partWhen(hi.Part),
 			percent(hi.Change), hi.Above, hi.Days))
 	}
 	if !lo.OK {
-		sides[0] = "Dearest" + strings.TrimPrefix(sides[0], "dearest")
+		sides[0] = "Most expensive" + strings.TrimPrefix(sides[0], "most expensive")
 	}
 	b.WriteString(strings.Join(sides, " · "))
 	fmt.Fprintf(b, "\n-# Usually %s · %s listed", trends.Money(it.Price), units(it.Listed))
@@ -300,7 +300,7 @@ func itemTimingCard(it trends.ItemTiming, icons map[int64]string) []discord.Layo
 		if perDay, ok := t.Sales(); ok {
 			b.WriteString(" · " + soldText(perDay))
 		}
-		b.WriteString(". 🟩 a cheap part, 🟥 a dear one: 10% or more off, on most days.")
+		b.WriteString(". 🟩 a cheap part, 🟥 an expensive one: 10% or more off, on most days.")
 		parts = append(parts, discord.NewTextDisplay(b.String()), discord.NewSmallSeparator(),
 			discord.NewTextDisplay(weekText(t)))
 		return []discord.LayoutComponent{discord.NewContainer(parts...).WithAccentColor(colorSuccess)}
@@ -354,7 +354,7 @@ func weekText(t trends.Timing) string {
 func flipsCard(r trends.FlipReport, icons map[int64]string) []discord.LayoutComponent {
 	return fitCard(icons, func(style itemStyle) []discord.LayoutComponent {
 		head := "## 💱 Flips · " + r.Market.Name + " auction house\n-# Buy when an item is usually cheap and post " +
-			"it when it's usually dear, from " + history(r.Days) + " in Eastern time. Profit is after the 5% " +
+			"it when it's usually expensive, from " + history(r.Days) + " in Eastern time. Profit is after the 5% " +
 			"auction house cut, before deposits." + style.note()
 		if !r.Followed {
 			head += "\n-# None of your digest characters trades on a followed auction house, so these are " +
@@ -367,7 +367,7 @@ func flipsCard(r trends.FlipReport, icons map[int64]string) []discord.LayoutComp
 		parts := []discord.ContainerSubComponent{discord.NewTextDisplay(head), discord.NewLargeSeparator()}
 		if len(r.Flips) == 0 {
 			parts = append(parts, discord.NewTextDisplay("No flips right now: nothing is usually cheap and then "+
-				"dear enough later to clear the cut by 10% or more."))
+				"expensive enough later to clear the cut by 10% or more."))
 			return []discord.LayoutComponent{discord.NewContainer(parts...).WithAccentColor(colorSuccess)}
 		}
 		var b strings.Builder

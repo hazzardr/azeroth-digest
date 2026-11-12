@@ -49,15 +49,16 @@ Commands, all in the bot's DM:
   works without a schedule, even when muted, and the next scheduled digest
   still arrives.
 - `/timing` shows when your crafts and materials are usually cheapest and
-  dearest: the part of the day (night, morning, afternoon, evening, Eastern
-  time) at least 10% off that day's usual price on most of the last 28 days.
+  most expensive: the part of the day (night, morning, afternoon, evening,
+  Eastern time) at least 10% off that day's usual price on most of the last 28
+  days.
   `/timing item:<name>` (with autocomplete) shows one item's whole day, and
   its week once there are 3 of each weekday. Patterns need 5 days of history.
 - `/flips` lists materials, consumables and ammunition that are usually
-  cheap in one part of the day and dear enough in another to clear the 5%
-  auction house cut by 10% or more, with enough listed to buy and, once
-  there are sales estimates, enough selling when it's dear to resell. It
-  flags early data under 21 days.
+  cheap in one part of the day and expensive enough in another to clear the
+  5% auction house cut by 10% or more, with enough listed to buy and, once
+  there are sales estimates, enough selling when it's expensive to resell.
+  It flags early data under 21 days.
 - `/plan` lists your crafts with a plan: when to buy all of a craft's
   materials and when to sell what it makes, from the time-of-day prices, if
   that beats buying and selling at usual prices. `/plan item:<craft>` (with
@@ -83,8 +84,8 @@ the last 24 hours with the day before, the past 7 days and the past 30 days
   (Skinning, Mining, Herbalism), up to a little above your skill, ranked by
   price and weighted toward rising prices and falling supply.
 
-When one of your items is usually much cheaper (a material you buy) or
-dearer (something you make or gather) in the next part of the day or two,
+When one of your items is usually much cheaper (a material you buy) or more
+expensive (something you make or gather) in the next part of the day or two,
 the digest ends with one ⏰ line saying so, at most one a digest, and none on
 most days.
 

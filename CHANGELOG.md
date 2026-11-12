@@ -6,6 +6,15 @@ Notable changes to azeroth-digest. The format follows
 
 ## [Unreleased]
 
+## [0.7.1] - 2026-11-12
+
+### Fixed
+
+- `/timing`, `/flips` and their command descriptions say "most expensive"
+  and "expensive" instead of "dearest" and "dear". Run `mise run sync` (or
+  `azeroth-digest bot sync`) after deploying so Discord shows the new
+  descriptions.
+
 ## [0.7.0] - 2026-11-12
 
 ### Added
@@ -214,7 +223,8 @@ prices and links each user's characters and professions.
 - **Releases** publish `azeroth-digest_Linux_x86_64.tar.gz` and a checksums
   file to Forgejo.
 
-[Unreleased]: https://code.brihome.me/brian/azeroth-digest/compare/v0.7.0...HEAD
+[Unreleased]: https://code.brihome.me/brian/azeroth-digest/compare/v0.7.1...HEAD
+[0.7.1]: https://code.brihome.me/brian/azeroth-digest/compare/v0.7.0...v0.7.1
 [0.7.0]: https://code.brihome.me/brian/azeroth-digest/compare/v0.6.0...v0.7.0
 [0.6.0]: https://code.brihome.me/brian/azeroth-digest/compare/v0.5.0...v0.6.0
 [0.5.0]: https://code.brihome.me/brian/azeroth-digest/compare/v0.4.0...v0.5.0
