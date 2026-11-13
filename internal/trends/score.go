@@ -81,8 +81,9 @@ func (md *marketData) scoreWeekPlan(rc *recipe, now *WeekPlan) *PlanScore {
 	if picked == nil || !ok {
 		return nil
 	}
+	// The scored weeks are measured against all the days' prices: what usual was then, seen or not.
 	g := weekGains(rc, product, mats, sortedDays(product), picked.Buy, picked.Sell,
-		func(d string) bool { return d >= cutoff })
+		func(d string) bool { return d >= cutoff }, nil)
 	if len(g.gain) == 0 {
 		return nil
 	}

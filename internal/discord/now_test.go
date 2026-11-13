@@ -218,3 +218,22 @@ func TestPlanScores(t *testing.T) {
 		t.Errorf("want both scores:\n%s", text)
 	}
 }
+
+// An item whose scrape is behind says its prices are old, not that it isn't listed.
+func TestNowTextWithStalePrices(t *testing.T) {
+	c := strength()
+	c.Now = strengthNow()
+	c.Now.SellOK, c.Now.Product.Priced, c.Now.Product.Stale = false, false, true
+	if got := sellNowText(*c.Now); !strings.HasPrefix(got, "🏷️ No prices from the last 3 hours: list at **3g 10s**") {
+		t.Errorf("sell: %q", got)
+	}
+	c.Now.BuyOK, c.Now.Materials[0].Priced, c.Now.Materials[0].Stale = false, false, true
+	if got, want := buyNowText(c), "🛒 Wild Steelbloom has no prices from the last 3 hours."; got != want {
+		t.Errorf("buy: %q, want %q", got, want)
+	}
+	c.Now.Materials = append(c.Now.Materials, trends.NowPrice{Item: "Crystal Vial"})
+	if got, want := buyNowText(c), "🛒 Crystal Vial isn't listed right now; Wild Steelbloom has no prices from "+
+		"the last 3 hours."; got != want {
+		t.Errorf("buy: %q, want %q", got, want)
+	}
+}

@@ -465,6 +465,8 @@ func rightNowText(c trends.Craft, style itemStyle) string {
 		case m.Fixed:
 			fmt.Fprintf(&b, "about %s each\n", trends.Money(m.Usual))
 			continue
+		case m.Stale:
+			fmt.Fprintf(&b, "no prices from the last %d hours", int(trends.NowMaxAge.Hours()))
 		case !m.Priced:
 			b.WriteString("none listed now")
 		default:

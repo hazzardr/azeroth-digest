@@ -44,7 +44,7 @@ func (b BestTime) OK() bool { return b.PartOK || b.DayOK }
 func (t *Timing) weekdays() [7]PartStat {
 	var samples [7][]partSample
 	for d, dp := range t.ByDay {
-		if week, ok := t.weekUsual(d); ok && week > 0 {
+		if week, ok := t.weekUsual(d, nil); ok && week > 0 {
 			samples[weekday(d)] = append(samples[weekday(d)], partSample{change: dp.Usual/week - 1})
 		}
 	}

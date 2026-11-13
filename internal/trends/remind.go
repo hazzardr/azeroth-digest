@@ -54,6 +54,9 @@ func (a *Analyzer) Reminder(ctx context.Context, discordUserID int64, chars []li
 	day, part := pricing.PartOf(now)
 	r := ReminderReport{Part: part, Day: day.Weekday()}
 	md, err := a.load(ctx, discordUserID, chars, now)
+	if err == nil {
+		err = md.timingsErr // plans are from them
+	}
 	if err != nil || !md.report.Followed || md.timings == nil {
 		return r, err
 	}

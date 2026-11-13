@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"azeroth-digest/internal/db"
 	"azeroth-digest/internal/pricing"
 	"azeroth-digest/internal/trends"
 )
@@ -198,6 +199,59 @@ func TestNowWithoutNewPrices(t *testing.T) {
 	r, err := partsFixture(t).Now(t.Context(), 1001, characters(), now.Add(4*time.Hour))
 	if err != nil || !r.At.IsZero() || len(r.Crafts) != 0 {
 		t.Errorf("Now 4 hours on = %+v, %v; want nothing", r, err)
+	}
+}
+
+// A material not listed now leaves profit now unknown: the bolt, which loses money at usual prices, isn't
+// listed on its own price now (60 × 0.95 against no linen at all).
+func TestNowNeedsEveryPriceForProfitNow(t *testing.T) {
+	a := partsFixture(t)
+	exec(t, a.DB, `DELETE FROM item_prices WHERE item_id = 2589 AND snapshot_id = (SELECT id FROM snapshots
+		ORDER BY last_modified DESC LIMIT 1)`)
+	r, err := a.Now(t.Context(), 1001, characters(), now)
+	if err != nil || len(r.Crafts) != 0 {
+		t.Errorf("Now without linen listed = %+v, %v; want no crafts", r.Crafts, err)
+	}
+}
+
+// When one kind's scrape is behind, its items have no prices now and say so, rather than reading as not listed.
+func TestNowWithAScrapeBehind(t *testing.T) {
+	a := partsFixture(t)
+	later := now.Add(4 * time.Hour) // the auctions snapshots, with the bolt, are 4h43m old
+	published := later.Add(-30 * time.Minute)
+	id, err := db.New(a.DB).InsertSnapshot(t.Context(), db.InsertSnapshotParams{
+		Region: "us", RulesetID: 1, AuctionHouseID: 113, Kind: "commodities", LastModified: published,
+		FetchedAt: published, Listings: 1,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	exec(t, a.DB, fmt.Sprintf(`INSERT INTO item_prices (snapshot_id, item_id, bonus_lists, min_unit_buyout,
+		median_unit_buyout, quantity, auctions) VALUES (%d, 2589, '', 20, 20, 40, 4)`, id))
+	d, err := a.CraftDetail(t.Context(), 1001, characters(), 2996, later)
+	if err != nil || d.Craft.Now == nil {
+		t.Fatalf("CraftDetail(bolt) = %+v, %v", d, err)
+	}
+	p, linen := d.Craft.Now.Product, d.Craft.Now.Materials[0]
+	if p.Priced || !p.Stale || !linen.Priced || linen.Stale || linen.Now != 20 ||
+		!d.Craft.Now.At.Equal(published) {
+		t.Errorf("bolt %+v, linen %+v at %v: want the bolt stale and linen from the commodities snapshot", p, linen,
+			d.Craft.Now.At)
+	}
+}
+
+// /now and /plan can't do without prices by part of day: failing to read them is an error, not an empty answer.
+func TestNowAndPlansWithoutPricesByPart(t *testing.T) {
+	a := partsFixture(t)
+	exec(t, a.DB, `DROP TABLE item_prices_parts`)
+	if _, err := a.Now(t.Context(), 1001, characters(), now); err == nil {
+		t.Error("Now: no error")
+	}
+	if _, err := a.Plans(t.Context(), 1001, characters(), now); err == nil {
+		t.Error("Plans: no error")
+	}
+	if _, err := a.Report(t.Context(), 1001, characters(), now); err != nil {
+		t.Errorf("Report: %v; the digest goes without them", err)
 	}
 }
 

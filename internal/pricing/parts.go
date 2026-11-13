@@ -43,6 +43,12 @@ func PartOf(t time.Time) (time.Time, Part) {
 	return time.Date(l.Year(), l.Month(), l.Day(), 0, 0, 0, 0, PartLocation), Part(l.Hour() / 6)
 }
 
+// PartStart is when a part of a New York day (as PartOf gives it) starts: its wall-clock hour, which on a
+// daylight saving day isn't day plus a multiple of 6 hours.
+func PartStart(day time.Time, part Part) time.Time {
+	return time.Date(day.Year(), day.Month(), day.Day(), int(part)*6, 0, 0, 0, PartLocation)
+}
+
 // rollUpParts summarizes every finished New York day of a kind (commodities, or auctions for crafted gear) after
 // the last one summarized into item_prices_parts, starting from the oldest snapshot of the kind still stored.
 // RollUp runs it before pruning, so no day's hourly rows go before its parts are summarized. It returns how many

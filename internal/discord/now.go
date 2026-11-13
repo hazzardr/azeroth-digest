@@ -139,13 +139,25 @@ func buyNowText(c trends.Craft) string {
 	change, ok := r.BuyChange()
 	switch {
 	case !ok:
-		var missing []string
+		var missing, stale []string
 		for _, m := range r.Materials {
-			if !m.Priced {
+			switch {
+			case m.Stale:
+				stale = append(stale, m.Item)
+			case !m.Priced:
 				missing = append(missing, m.Item)
 			}
 		}
-		return "🛒 " + strings.Join(missing, " and ") + plural(len(missing), " isn't", " aren't") + " listed right now."
+		var says []string
+		if len(missing) > 0 {
+			says = append(says, strings.Join(missing, " and ")+plural(len(missing), " isn't", " aren't")+
+				" listed right now")
+		}
+		if len(stale) > 0 {
+			says = append(says, fmt.Sprintf("%s %s no prices from the last %d hours", strings.Join(stale, " and "),
+				plural(len(stale), "has", "have"), int(trends.NowMaxAge.Hours())))
+		}
+		return "🛒 " + strings.Join(says, "; ") + "."
 	case r.BuyNow():
 		return fmt.Sprintf("🛒 Materials **%s under** usual: a good time to buy.", percent(-change))
 	case change <= -trends.NowSignal:
@@ -172,6 +184,9 @@ func sellNowText(r trends.RightNow) string {
 	p := r.Product
 	change, ok := r.SellChange()
 	switch {
+	case !ok && p.Stale:
+		return fmt.Sprintf("🏷️ No prices from the last %d hours: list at **%s** or more.",
+			int(trends.NowMaxAge.Hours()), trends.Money(max(p.Good, p.Limit)))
 	case !ok:
 		return "🏷️ None listed right now: list at **" + trends.Money(max(p.Good, p.Limit)) + "** or more."
 	case r.SellNow():

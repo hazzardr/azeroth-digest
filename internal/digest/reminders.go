@@ -78,7 +78,7 @@ type ReminderSender struct {
 // many had something to say.
 func (s *ReminderSender) SendDue(ctx context.Context, now time.Time) (int, error) {
 	day, part := pricing.PartOf(now)
-	partAt := day.Add(time.Duration(part) * 6 * time.Hour)
+	partAt := pricing.PartStart(day, part)
 	if now.Before(partAt.Add(ReminderDelay)) || !now.Before(partAt.Add(ReminderWindow)) {
 		return 0, nil
 	}

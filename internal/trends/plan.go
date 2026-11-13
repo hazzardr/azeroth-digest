@@ -107,12 +107,12 @@ func (m planMaterial) cost(day string, p pricing.Part, usual bool) (float64, boo
 }
 
 // weekCost is the material's unit cost at its usual price over the week around day d (weekRadius days either
-// side), or a vendor's if that's cheaper.
-func (m planMaterial) weekCost(d string) (float64, bool) {
+// side, reading only the days seen accepts), or a vendor's if that's cheaper.
+func (m planMaterial) weekCost(d string, seen func(string) bool) (float64, bool) {
 	if m.timing == nil {
 		return float64(m.Vendor), true
 	}
-	price, ok := m.timing.weekUsual(d)
+	price, ok := m.timing.weekUsual(d, seen)
 	if m.Vendor > 0 && (!ok || float64(m.Vendor) < price) {
 		return float64(m.Vendor), true
 	}
@@ -120,11 +120,12 @@ func (m planMaterial) weekCost(d string) (float64, bool) {
 }
 
 // weekUsual is the median of the item's daily usual prices over the days within weekRadius of d, if it has
-// weekMinDays of them.
-func (t *Timing) weekUsual(d string) (float64, bool) {
+// weekMinDays of them. It reads only the days seen accepts; nil reads all.
+func (t *Timing) weekUsual(d string, seen func(string) bool) (float64, bool) {
 	var prices []float64
 	for i := -weekRadius; i <= weekRadius; i++ {
-		if dp, ok := t.ByDay[addDays(d, i)]; ok {
+		day := addDays(d, i)
+		if dp, ok := t.ByDay[day]; ok && (seen == nil || seen(day)) {
 			prices = append(prices, dp.Usual)
 		}
 	}
@@ -315,7 +316,7 @@ func weekPlanFor(rc *recipe, items map[int64]item, timings map[int64]*Timing) *W
 }
 
 // weekPlanForDays is weekPlanFor, backtested only on the weeks whose buy and sell days keep accepts; nil keeps
-// all. Its history is the days keep accepts.
+// all. Its history is the days keep accepts, the weeks' usual prices included.
 func weekPlanForDays(rc *recipe, items map[int64]item, timings map[int64]*Timing, keep func(string) bool,
 ) *WeekPlan {
 	product := timings[rc.product]
@@ -355,11 +356,11 @@ func weekPlanForDays(rc *recipe, items map[int64]item, timings map[int64]*Timing
 // weekBacktest runs one candidate plan by day of the week over the days: buy on each day d that's a b, at that
 // day's usual prices, and sell on the next s from d on (d itself when s is b). It's measured against buying and
 // selling at the week's usual prices around d. nil if fewer than weekPlanMinWeeks weeks have every price. keep,
-// if not nil, says which days it may buy and sell on.
+// if not nil, says which days it may buy and sell on, and read for the weeks' usual prices.
 func weekBacktest(rc *recipe, product *Timing, mats []planMaterial, days []string, b, s time.Weekday,
 	keep func(string) bool,
 ) *WeekPlan {
-	g := weekGains(rc, product, mats, days, b, s, keep)
+	g := weekGains(rc, product, mats, days, b, s, keep, keep)
 	if len(g.gain) < weekPlanMinWeeks {
 		return nil
 	}
@@ -370,9 +371,10 @@ func weekBacktest(rc *recipe, product *Timing, mats []planMaterial, days []strin
 	}
 }
 
-// weekGains runs a plan by day of the week over the weeks whose buy and sell days keep accepts (all with nil).
+// weekGains runs a plan by day of the week over the weeks whose buy and sell days keep accepts (all with nil),
+// against the weeks' usual prices from the days seen accepts (all with nil).
 func weekGains(rc *recipe, product *Timing, mats []planMaterial, days []string, b, s time.Weekday,
-	keep func(string) bool,
+	keep, seen func(string) bool,
 ) dayGains {
 	var g dayGains
 	for _, d := range days {
@@ -381,14 +383,14 @@ func weekGains(rc *recipe, product *Timing, mats []planMaterial, days []string, 
 			continue
 		}
 		sold, ok := product.ByDay[sellDay]
-		weekPrice, weekOK := product.weekUsual(d)
+		weekPrice, weekOK := product.weekUsual(d, seen)
 		if !ok || !weekOK {
 			continue
 		}
 		cost, usualCost, priced := 0.0, 0.0, true
 		for _, m := range mats {
 			c, ok1 := m.cost(d, 0, true)
-			u, ok2 := m.weekCost(d)
+			u, ok2 := m.weekCost(d, seen)
 			if !ok1 || !ok2 {
 				priced = false
 				break
@@ -497,6 +499,9 @@ func (a *Analyzer) Plans(ctx context.Context, discordUserID int64, chars []link.
 ) {
 	md, err := a.load(ctx, discordUserID, chars, now)
 	r := PlanReport{Market: md.report.Market, Followed: md.report.Followed, Unfollowed: md.report.Unfollowed}
+	if err == nil {
+		err = md.timingsErr // plans are from them
+	}
 	if err != nil || !r.Followed || md.timings == nil {
 		return r, err
 	}

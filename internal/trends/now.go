@@ -3,6 +3,7 @@ package trends
 import (
 	"cmp"
 	"context"
+	"errors"
 	"fmt"
 	"math"
 	"slices"
@@ -43,10 +44,12 @@ type NowPrice struct {
 	Vendor int64
 	Made   bool
 	// Now is the price in the newest snapshot (the 25th percentile unit's), Usual the median of its recent days'
-	// usual prices, and Listed the units listed now. Priced is false when it isn't listed now.
+	// usual prices, and Listed the units listed now. Priced is false when it isn't listed now, or (Stale) its
+	// newest prices are older than NowMaxAge, from a scrape that's behind.
 	Now, Usual int64
 	Listed     int64
 	Priced     bool
+	Stale      bool
 	// Good is a good price: for a material, its usual price in its cheapest part of the day when that's a
 	// pattern (GoodPartOK), else its usual price, and at most its break-even; for the product, the same in its
 	// most expensive part, and at least its break-even.
@@ -138,14 +141,17 @@ func (r RightNow) Gain() int64 {
 	return gain
 }
 
-// latestPrices is the newest snapshot's prices: at when it was published, by item.
+// latestPrices is the newest snapshot's prices: at when it was published, by item. stale has the items in a
+// kind's newest snapshot when that's older than NowMaxAge, so they have no price now though they may be listed.
 type latestPrices struct {
 	at     time.Time
 	prices map[int64]db.ListSnapshotItemPricesRow
+	stale  map[int64]bool
 }
 
 // loadLatest reads the items' prices in the auction house's newest snapshots (one per kind; an item is in only
-// one); false when the newest is older than NowMaxAge at now.
+// one); false when the newest is older than NowMaxAge at now. A kind whose newest is older (its scrape is behind)
+// has its items in stale instead.
 func loadLatest(ctx context.Context, q *db.Queries, region string, ah int64, items []int64, now time.Time) (
 	*latestPrices, bool, error,
 ) {
@@ -153,23 +159,30 @@ func loadLatest(ctx context.Context, q *db.Queries, region string, ah int64, ite
 	if err != nil {
 		return nil, false, fmt.Errorf("list newest snapshots: %w", err)
 	}
-	out := &latestPrices{prices: map[int64]db.ListSnapshotItemPricesRow{}}
+	out := &latestPrices{prices: map[int64]db.ListSnapshotItemPricesRow{}, stale: map[int64]bool{}}
 	for _, s := range snaps {
-		if now.Sub(s.LastModified) > NowMaxAge || len(items) == 0 {
-			continue
+		if fresh := now.Sub(s.LastModified) <= NowMaxAge; fresh && s.LastModified.After(out.at) {
+			out.at = s.LastModified
 		}
+	}
+	if out.at.IsZero() || len(items) == 0 {
+		return out, !out.at.IsZero(), nil
+	}
+	for _, s := range snaps {
 		rows, err := q.ListSnapshotItemPrices(ctx, db.ListSnapshotItemPricesParams{SnapshotID: s.ID, ItemIds: items})
 		if err != nil {
 			return nil, false, fmt.Errorf("list newest prices: %w", err)
 		}
+		fresh := now.Sub(s.LastModified) <= NowMaxAge
 		for _, r := range rows {
-			out.prices[r.ItemID] = r
-		}
-		if s.LastModified.After(out.at) {
-			out.at = s.LastModified
+			if fresh {
+				out.prices[r.ItemID] = r
+			} else {
+				out.stale[r.ItemID] = true
+			}
 		}
 	}
-	return out, !out.at.IsZero(), nil
+	return out, true, nil
 }
 
 // price is an item's price now, the 25th percentile unit's with p25 (else the cheapest's), and units listed.
@@ -294,6 +307,7 @@ func (md *marketData) nowPrice(id, quantity int64, usual float64, p25 bool) NowP
 	p := NowPrice{ItemID: id, Item: md.items[id].Name(id), Quantity: quantity, Usual: int64(math.Round(usual))}
 	p.Good = p.Usual
 	p.Now, p.Listed, p.Priced = md.latest.price(id, p25)
+	p.Stale = !p.Priced && md.latest.stale[id]
 	return p
 }
 
@@ -318,10 +332,32 @@ func (a *Analyzer) Now(ctx context.Context, discordUserID int64, chars []link.Ch
 ) {
 	md, err := a.load(ctx, discordUserID, chars, now)
 	r := NowReport{Market: md.report.Market, Followed: md.report.Followed, Unfollowed: md.report.Unfollowed}
+	if err == nil {
+		// Without them there's no now to compare, and a missing one would read as prices too old.
+		err = errors.Join(md.timingsErr, md.latestErr)
+	}
 	if err != nil || !r.Followed || md.latest == nil || md.timings == nil {
 		return r, err
 	}
 	r.At = md.latest.at
+	best, unpriced := md.nowCrafts()
+	for id := range unpriced {
+		if _, ok := best[id]; !ok {
+			r.Unpriced++
+		}
+	}
+	for _, c := range best {
+		md.enrich(&c)
+		r.Crafts = append(r.Crafts, c)
+	}
+	slices.SortFunc(r.Crafts, nowRank)
+	r.Crafts = r.Crafts[:min(len(r.Crafts), TimingN)]
+	return r, nil
+}
+
+// nowCrafts is the user's crafts at the newest snapshot's prices that are profitable now or at usual prices, the
+// best per item (by nowRank), and the items with no recent usual price to compare with.
+func (md *marketData) nowCrafts() (map[int64]Craft, map[int64]bool) {
 	best := map[int64]Craft{}
 	unpriced := map[int64]bool{}
 	for i := range md.recipes {
@@ -337,26 +373,15 @@ func (a *Analyzer) Now(ctx context.Context, discordUserID int64, chars []link.Ch
 			unpriced[c.ItemID] = true
 			continue
 		}
-		profit, _ := c.Now.Profit()
-		if profit <= 0 && c.Now.UsualProfit() <= 0 {
+		// A material or the product not listed now leaves profit now unknown, not what the listed ones add up to.
+		if profit, ok := c.Now.Profit(); (!ok || profit <= 0) && c.Now.UsualProfit() <= 0 {
 			continue
 		}
 		if prev, seen := best[c.ItemID]; !seen || nowRank(c, prev) < 0 {
 			best[c.ItemID] = c
 		}
 	}
-	for id := range unpriced {
-		if _, ok := best[id]; !ok {
-			r.Unpriced++
-		}
-	}
-	for _, c := range best {
-		md.enrich(&c)
-		r.Crafts = append(r.Crafts, c)
-	}
-	slices.SortFunc(r.Crafts, nowRank)
-	r.Crafts = r.Crafts[:min(len(r.Crafts), TimingN)]
-	return r, nil
+	return best, unpriced
 }
 
 // nowRank orders crafts for /now: ones with a Gain first, most first, then by profit at usual prices.

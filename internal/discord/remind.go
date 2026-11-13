@@ -58,7 +58,7 @@ func handleRemind(d *Deps, data discord.SlashCommandInteractionData, e *handler.
 			slog.ErrorContext(e.Ctx, "get reminders", slog.Any("err", err))
 			return reply(e, "Something went wrong reading your reminders. Try again in a minute.")
 		}
-		return reply(e, remindStatus(r))
+		return replyRemindStatus(d, e, userID, r)
 	}
 	r := digest.Reminders{On: choice != remindOff, Night: choice == remindAll}
 	err := digest.SaveReminders(e.Ctx, d.Linker.DB, userID, r, time.Now())
@@ -69,20 +69,41 @@ func handleRemind(d *Deps, data discord.SlashCommandInteractionData, e *handler.
 		slog.ErrorContext(e.Ctx, "save reminders", slog.Any("err", err))
 		return reply(e, "Something went wrong saving your reminders. Try again in a minute.")
 	}
-	return reply(e, remindStatus(r))
+	return replyRemindStatus(d, e, userID, r)
 }
 
-// remindStatus says whether reminders are on and when they come.
-func remindStatus(r digest.Reminders) string {
+// replyRemindStatus replies with the user's reminder setting, and whether they have professions to remind about.
+func replyRemindStatus(d *Deps, e *handler.CommandEvent, userID int64, r digest.Reminders) error {
+	followed := true
+	if r.On {
+		chars, err := d.Linker.Characters(e.Ctx, userID)
+		if err != nil {
+			slog.ErrorContext(e.Ctx, "list characters", slog.String("command", "remind"), slog.Any("err", err))
+			return reply(e, "Something went wrong reading your account. Try again in a minute.")
+		}
+		followed = anySelected(chars)
+	}
+	return reply(e, remindStatus(r, followed))
+}
+
+// remindStatus says whether reminders are on and when they come. followed is false when the user has no digest
+// professions, so there's nothing to remind about until they choose some.
+func remindStatus(r digest.Reminders, followed bool) string {
+	var text string
 	switch {
 	case !r.On:
 		return "🔕 Reminders are off. `/remind when:` turns them on."
 	case r.Night:
-		return "🔔 Reminders are on, day and night: at midnight, 6 AM, noon and 6 PM Eastern, when it's time to " +
+		text = "🔔 Reminders are on, day and night: at midnight, 6 AM, noon and 6 PM Eastern, when it's time to " +
 			"buy or sell one of your crafts."
+	default:
+		text = "🔔 Reminders are on, in the daytime: at 6 AM, noon and 6 PM Eastern, when it's time to buy or " +
+			"sell one of your crafts."
 	}
-	return "🔔 Reminders are on, in the daytime: at 6 AM, noon and 6 PM Eastern, when it's time to buy or sell " +
-		"one of your crafts."
+	if !followed {
+		text += " They start once you choose your digest's professions with /link: reminders follow their recipes."
+	}
+	return text
 }
 
 // SendReminder DMs the user's reminder for the part of the day starting at partAt; false when there was nothing

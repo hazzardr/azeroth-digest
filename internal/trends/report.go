@@ -97,8 +97,11 @@ type marketData struct {
 	// drops what they add (the tip, units sold, plans).
 	timings map[int64]*Timing
 	// latest is the newest snapshot's prices, nil when there's none within NowMaxAge or they failed to load.
-	latest     *latestPrices
-	dayPricers map[string]*pricer // per day of daily, for consistency; built on first use
+	latest *latestPrices
+	// timingsErr and latestErr are why timings or latest failed to load, for the commands that can't do without
+	// them.
+	timingsErr, latestErr error
+	dayPricers            map[string]*pricer // per day of daily, for consistency; built on first use
 }
 
 // load reads everything about the user's recipes and their market. Only the report is set when no character
@@ -146,11 +149,12 @@ func (a *Analyzer) load(ctx context.Context, discordUserID int64, chars []link.C
 	// Timings are extras: failing to read them drops what they add, not the digest.
 	if md.timings, err = loadTimings(ctx, q, a.Region, r.Market.AuctionHouse, now, ids); err != nil {
 		slog.WarnContext(ctx, "read prices by part of day", slog.Any("err", err))
-		md.timings = nil
+		md.timings, md.timingsErr = nil, err
 	}
 	latest, fresh, err := loadLatest(ctx, q, a.Region, r.Market.AuctionHouse, ids, now)
 	if err != nil {
 		slog.WarnContext(ctx, "read the newest prices", slog.Any("err", err))
+		md.latestErr = err
 	}
 	if fresh {
 		md.latest = latest

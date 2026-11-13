@@ -56,15 +56,21 @@ func TestReminderCard(t *testing.T) {
 
 func TestRemindStatus(t *testing.T) {
 	for _, tc := range []struct {
-		r    digest.Reminders
-		want string
+		r        digest.Reminders
+		followed bool
+		want     string
 	}{
-		{digest.Reminders{}, "🔕 Reminders are off."},
-		{digest.Reminders{On: true}, "in the daytime: at 6 AM, noon and 6 PM Eastern"},
-		{digest.Reminders{On: true, Night: true}, "day and night: at midnight, 6 AM, noon and 6 PM Eastern"},
+		{digest.Reminders{}, true, "🔕 Reminders are off."},
+		{digest.Reminders{On: true}, true, "in the daytime: at 6 AM, noon and 6 PM Eastern"},
+		{digest.Reminders{On: true, Night: true}, true, "day and night: at midnight, 6 AM, noon and 6 PM Eastern"},
+		{digest.Reminders{On: true}, false, "They start once you choose your digest's professions with /link"},
 	} {
-		if got := remindStatus(tc.r); !strings.Contains(got, tc.want) {
-			t.Errorf("remindStatus(%+v) = %q, want %q", tc.r, got, tc.want)
+		got := remindStatus(tc.r, tc.followed)
+		if !strings.Contains(got, tc.want) {
+			t.Errorf("remindStatus(%+v, %v) = %q, want %q", tc.r, tc.followed, got, tc.want)
+		}
+		if tc.followed && strings.Contains(got, "They start once") {
+			t.Errorf("remindStatus(%+v) = %q: professions are chosen", tc.r, got)
 		}
 	}
 }

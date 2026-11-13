@@ -70,6 +70,27 @@ func TestRemindersAtNight(t *testing.T) {
 	}
 }
 
+// On daylight saving days, parts still start on the hour: 6 AM is 6 AM, not midnight plus 6 hours.
+func TestRemindersOnDaylightSavingDays(t *testing.T) {
+	for _, day := range []int{8, 1} { // spring forward on 2026-03-08, fall back on 2026-11-01
+		month := time.March
+		if day == 1 {
+			month = time.November
+		}
+		s, got := reminderSender(t, false)
+		if n, err := s.SendDue(t.Context(), at(2026, month, day, 6, 30)); err != nil || n != 1 {
+			t.Errorf("%s %d, 6:30 AM: SendDue = %d, %v; want the morning's", month, day, n, err)
+			continue
+		}
+		if r := (*got)[0]; !r.partAt.Equal(at(2026, month, day, 6, 0)) || !r.first {
+			t.Errorf("%s %d: reminded %+v, want 6 AM, the day's first", month, day, r)
+		}
+		if n, _ := s.SendDue(t.Context(), at(2026, month, day, 12, 30)); n != 1 || (*got)[1].first {
+			t.Errorf("%s %d, 12:30 PM: sent %d, %+v; want the afternoon's, not the day's first", month, day, n, *got)
+		}
+	}
+}
+
 func TestRemindersOffAndUnlinked(t *testing.T) {
 	s, got := reminderSender(t, false)
 	if r, err := digest.GetReminders(t.Context(), s.DB, 1001); err != nil || !r.On || r.Night {

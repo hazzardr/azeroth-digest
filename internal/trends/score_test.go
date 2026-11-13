@@ -1,6 +1,9 @@
 package trends
 
-import "testing"
+import (
+	"testing"
+	"time"
+)
 
 // scoreFixture is planFixture over 14 days; broken makes the herbs expensive in the evening on the last 7, so
 // the pattern the plan was picked on stops holding.
@@ -63,5 +66,33 @@ func TestScoreWeekPlan(t *testing.T) {
 	s := md.scoreWeekPlan(rc, now)
 	if now == nil || s == nil || s.Days != 1 || s.Held != 1 || s.Gain <= 0 || !s.Same {
 		t.Errorf("week plan %+v, score %+v: want it to hold on the last week", now, s)
+	}
+}
+
+// A week plan a score is from is picked without the scored days, its weeks' usual prices included: prices on
+// days keep doesn't accept don't change how a candidate did. Its two Sundays are 15 and 22 November, and the
+// week around the 22nd runs to Wednesday 25th, three of them scored days.
+func TestScoreWeekPlanDoesNotSeeTheScoredDays(t *testing.T) {
+	rc, items, timings := weekFixture(28, 30)
+	product := timings[rc.product]
+	cutoff := scoreCutoff(product)
+	if cutoff != "2026-11-23" {
+		t.Fatalf("cutoff %s", cutoff)
+	}
+	keep := func(d string) bool { return d >= "2026-11-15" && d < cutoff }
+	mats, _ := planMaterials(rc, items, timings)
+	days := sortedDays(product)
+	want := weekBacktest(rc, product, mats, days, time.Sunday, time.Sunday, keep)
+	for _, tm := range timings {
+		for d, dp := range tm.ByDay {
+			if d >= cutoff {
+				dp.Usual *= 10
+				tm.ByDay[d] = dp
+			}
+		}
+	}
+	got := weekBacktest(rc, product, mats, days, time.Sunday, time.Sunday, keep)
+	if want == nil || got == nil || *got != *want {
+		t.Errorf("Sunday to Sunday: %+v with the scored days' prices changed, want %+v", got, want)
 	}
 }
