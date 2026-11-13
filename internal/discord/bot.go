@@ -49,6 +49,7 @@ func commandList(d *Deps) []SlashCommand {
 		flipsCommand(d),
 		planCommand(d),
 		nowCommand(d),
+		shoppingCommand(d),
 	}
 }
 

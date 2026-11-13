@@ -177,11 +177,8 @@ func TestNowFromTheDatabase(t *testing.T) {
 	a := partsFixture(t)
 	// The newest snapshot, 43 minutes ago: linen at 20 against its usual 100, the bolt at 60 against 100.
 	r, err := a.Now(t.Context(), 1001, characters(), now)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !r.At.Equal(now.Add(-43*time.Minute)) || len(r.Crafts) != 1 || r.Unpriced != 1 {
-		t.Fatalf("Now = %+v, want the bolt, and the vest (no prices by part) unpriced", r)
+	if err != nil || !r.At.Equal(now.Add(-43*time.Minute)) || len(r.Crafts) != 1 || r.Unpriced != 1 {
+		t.Fatalf("Now = %+v, %v; want the bolt, and the vest (no prices by part) unpriced", r, err)
 	}
 	c := r.Crafts[0]
 	if c.ItemID != 2996 || c.Now == nil || !c.Now.BuyNow() || !c.Now.HoldNow() || c.Plan == nil {
@@ -189,15 +186,47 @@ func TestNowFromTheDatabase(t *testing.T) {
 	}
 	// At usual prices the bolt loses money: it's most expensive in the morning, at 130, but breaks even at
 	// 2 × 100 / 0.95 = 211. Linen is usually cheapest in the evening at 60, but breaks even at 100 × 0.95 / 2.
-	if p := c.Now.Product; p.Good != 211 || p.GoodPart != pricing.Morning || p.Limit != 211 {
-		t.Errorf("bolt = %+v", p)
+	p, m := c.Now.Product, c.Now.Materials[0]
+	got := fmt.Sprint(p.Good, p.GoodPart, p.Limit, m.Good, m.Limit, m.Now, m.Listed)
+	if want := fmt.Sprint(211, pricing.Morning, 211, 47, 47, 20, 40); got != want {
+		t.Errorf("bolt and linen = %s, want %s", got, want)
 	}
-	if m := c.Now.Materials[0]; m.Good != 47 || m.Limit != 47 || m.Now != 20 || m.Listed != 40 {
-		t.Errorf("linen = %+v", m)
-	}
-	// Hours later, with no newer snapshot, there's no right now.
-	if r, err := a.Now(t.Context(), 1001, characters(), now.Add(4*time.Hour)); err != nil || !r.At.IsZero() ||
-		len(r.Crafts) != 0 {
+}
+
+func TestNowWithoutNewPrices(t *testing.T) {
+	// Hours after the newest snapshot, there's no right now.
+	r, err := partsFixture(t).Now(t.Context(), 1001, characters(), now.Add(4*time.Hour))
+	if err != nil || !r.At.IsZero() || len(r.Crafts) != 0 {
 		t.Errorf("Now 4 hours on = %+v, %v; want nothing", r, err)
+	}
+}
+
+func TestShoppingCraftsFromTheDatabase(t *testing.T) {
+	r, err := partsFixture(t).Shopping(t.Context(), 1001, characters(), now)
+	if err != nil || len(r.Crafts) != 2 || r.At.IsZero() || r.Days != 10 {
+		t.Fatalf("Shopping = %+v, %v; want the vest and the bolt", r, err)
+	}
+	want := map[int64]string{
+		2996: "34 true true 1",  // 48 sold a day: a tenth for 7 days; sells best in the morning
+		2578: "1 false false 0", // no sales estimates, no prices by part of day
+	}
+	for _, c := range r.Crafts {
+		if got := fmt.Sprint(c.Crafts, c.Estimated, c.Sell.PartOK, int(c.Sell.Part)); got != want[c.ItemID] {
+			t.Errorf("craft %d = %s, want %s", c.ItemID, got, want[c.ItemID])
+		}
+	}
+}
+
+func TestShoppingItemsFromTheDatabase(t *testing.T) {
+	r, err := partsFixture(t).Shopping(t.Context(), 1001, characters(), now)
+	if err != nil || len(r.Items) == 0 || r.Items[0].ItemID != 2589 {
+		t.Fatalf("Shopping = %+v, %v; want linen first", r, err)
+	}
+	// Linen for 34 bolts and the vest's 4: 76, cheapest in the evening (60, 40% under its usual 100).
+	linen := r.Items[0]
+	got := fmt.Sprint(linen.Quantity, len(linen.For), linen.Buy.PartOK, linen.Buy.Part, linen.Good, linen.NowOK,
+		linen.Now, linen.Saving)
+	if want := fmt.Sprint(76, 2, true, pricing.Evening, 60, true, 20, 3040); got != want {
+		t.Errorf("linen = %s, want %s", got, want)
 	}
 }

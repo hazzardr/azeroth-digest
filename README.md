@@ -82,6 +82,16 @@ Commands, all in the bot's DM:
   with materials at usual prices). Crafts profitable now or at usual prices
   are listed, good times to buy or sell first. Prices over 3 hours old don't
   count as now.
+- `/shopping` is a week's shopping list for the digest's top 5 crafts. Each
+  craft is made for a week of selling a tenth of the market's daily sales
+  (at most 20 a day; 1 craft without sales estimates), with when it usually
+  sells best. Materials are summed across the crafts, crafted ones broken
+  down into what you make them from, and each says when it's usually
+  cheapest: its part of the day (as `/timing`) and, from 2 weeks of history,
+  its weekday (5% or more under the week around it on 70% of weeks), with
+  its price now against a good price (✅ when it's at or under). Materials
+  keep, so unlike a plan each is bought at its own time. The 15 costliest
+  auction house materials are listed, then the vendor ones.
 
 The digest follows the auction house your characters trade on. Only PvP
 Horde for now; `trends.Markets` maps a ruleset and faction to an auction

@@ -26,30 +26,34 @@ func nowCommand(d *Deps) SlashCommand {
 		},
 		Path: "/now",
 		HandleFunc: func(_ discord.SlashCommandInteractionData, e *handler.CommandEvent) error {
-			return handleNow(d, e)
+			return handleCraftCommand(d, e, "now", "/now", d.nowMessage)
 		},
 	}
 }
 
-func handleNow(d *Deps, e *handler.CommandEvent) error {
+// handleCraftCommand answers a command about the user's crafts with no options: name is the command, for logs,
+// and what is what follows their recipes, as in "/now follows your characters' recipes".
+func handleCraftCommand(d *Deps, e *handler.CommandEvent, name, what string,
+	build func(context.Context, int64, []link.Character, time.Time) (discord.MessageUpdate, error),
+) error {
 	userID := callerID(e.User())
 	chars, err := d.Linker.Characters(e.Ctx, userID)
 	if err != nil {
-		slog.ErrorContext(e.Ctx, "list characters for now", slog.Any("err", err))
+		slog.ErrorContext(e.Ctx, "list characters", slog.String("command", name), slog.Any("err", err))
 		return reply(e, "Something went wrong reading your account. Try again in a minute.")
 	}
 	if len(chars) == 0 {
-		return reply(e, "Link your Battle.net account with /link first; /now follows your characters' recipes.")
+		return reply(e, "Link your Battle.net account with /link first; "+what+" follows your characters' recipes.")
 	}
 	if !anySelected(chars) {
-		return reply(e, "Choose your professions with /link first; /now follows their recipes.")
+		return reply(e, "Choose your professions with /link first; "+what+" follows their recipes.")
 	}
 	if err := e.DeferCreateMessage(false, rest.WithCtx(e.Ctx)); err != nil {
 		return err
 	}
-	msg, err := d.nowMessage(e.Ctx, userID, chars, time.Now())
+	msg, err := build(e.Ctx, userID, chars, time.Now())
 	if err != nil {
-		slog.ErrorContext(e.Ctx, "work out prices right now", slog.Any("err", err))
+		slog.ErrorContext(e.Ctx, "work out a craft command", slog.String("command", name), slog.Any("err", err))
 		msg = discord.NewMessageUpdate().WithContent("Something went wrong working that out. Try again in a minute.")
 	}
 	_, err = e.UpdateInteractionResponse(msg, rest.WithCtx(e.Ctx))

@@ -16,6 +16,10 @@ Notable changes to azeroth-digest. The format follows
   now, its good price and its break-even.
 - The digest has a 🛒 line when now is a good time to buy or sell one of its
   crafts.
+- `/shopping`: a week's materials for your top crafts, summed across them,
+  each with when it's usually cheapest (part of the day and weekday) and its
+  price now, and how many of each craft to make. Run `mise run sync` after
+  deploying to register it.
 
 ## [0.8.0] - 2026-11-12
 
