@@ -113,6 +113,8 @@ Commands, all in the bot's DM:
   in its favor (buying only for crafts profitable at usual prices). At most 5
   to buy and 5 to sell; no DM when there's nothing. `/remind` alone shows
   the setting, and `when:Off` stops them. Unlinking deletes it.
+- `/help` lists the commands, grouped by what they're for, with a line on
+  each.
 
 The digest follows the auction house your characters trade on. Only PvP
 Horde for now; `trends.Markets` maps a ruleset and faction to an auction

@@ -29,11 +29,12 @@ Notable changes to azeroth-digest. The format follows
 - `/remind`: opt-in DMs at the start of a part of the day when it's time to
   buy or sell one of your crafts, by its plans or prices right now; daytime,
   or day and night. A new migration adds its tables.
+- `/help`: what each command does, grouped by what it's for.
 
 ### Changed
 
-- Run `mise run sync` after deploying, to register `/now`, `/shopping` and
-  `/remind`.
+- Run `mise run sync` after deploying, to register `/now`, `/shopping`,
+  `/remind` and `/help`.
 
 ## [0.8.0] - 2026-11-12
 

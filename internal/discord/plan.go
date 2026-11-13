@@ -18,13 +18,16 @@ import (
 	"azeroth-digest/internal/trends"
 )
 
-const planItemOption = "item"
+const (
+	planName       = "plan"
+	planItemOption = "item"
+)
 
 // planCommand is /plan: when to buy a craft's materials and sell what it makes, for the user's crafts or one.
 func planCommand(d *Deps) SlashCommand {
 	return SlashCommand{
 		Metadata: discord.SlashCommandCreate{
-			Name:             "plan",
+			Name:             planName,
 			Description:      "When to buy your crafts' materials and when to sell what you make",
 			IntegrationTypes: userInstall,
 			Contexts:         botDMOnly,
