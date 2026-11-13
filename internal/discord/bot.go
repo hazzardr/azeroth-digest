@@ -48,6 +48,7 @@ func commandList(d *Deps) []SlashCommand {
 		timingCommand(d),
 		flipsCommand(d),
 		planCommand(d),
+		nowCommand(d),
 	}
 }
 

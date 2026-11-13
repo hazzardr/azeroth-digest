@@ -698,6 +698,52 @@ func (q *Queries) LatestItemPrices(ctx context.Context, arg LatestItemPricesPara
 	return items, nil
 }
 
+const latestMarketSnapshots = `-- name: LatestMarketSnapshots :many
+SELECT s.id, s.kind, s.last_modified
+FROM snapshots s
+WHERE s.region = ?1 AND s.auction_house_id = ?2
+  AND s.last_modified = (
+      SELECT MAX(s2.last_modified)
+      FROM snapshots s2
+      WHERE s2.region = s.region AND s2.auction_house_id = s.auction_house_id AND s2.kind = s.kind
+  )
+`
+
+type LatestMarketSnapshotsParams struct {
+	Region         string
+	AuctionHouseID int64
+}
+
+type LatestMarketSnapshotsRow struct {
+	ID           int64
+	Kind         string
+	LastModified time.Time
+}
+
+// An auction house's newest snapshot of each kind, for prices right now.
+func (q *Queries) LatestMarketSnapshots(ctx context.Context, arg LatestMarketSnapshotsParams) ([]LatestMarketSnapshotsRow, error) {
+	rows, err := q.db.QueryContext(ctx, latestMarketSnapshots, arg.Region, arg.AuctionHouseID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []LatestMarketSnapshotsRow
+	for rows.Next() {
+		var i LatestMarketSnapshotsRow
+		if err := rows.Scan(&i.ID, &i.Kind, &i.LastModified); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const latestPartRollup = `-- name: LatestPartRollup :one
 SELECT CAST(COALESCE(MAX(day), '') AS TEXT) AS day
 FROM part_rollups
@@ -1745,6 +1791,64 @@ func (q *Queries) ListSnapshotCraftedPrices(ctx context.Context, snapshotID int6
 			&i.P10UnitBuyout,
 			&i.P25UnitBuyout,
 			&i.MedianUnitBuyout,
+			&i.Quantity,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listSnapshotItemPrices = `-- name: ListSnapshotItemPrices :many
+SELECT item_id, min_unit_buyout, p25_unit_buyout, quantity
+FROM item_prices
+WHERE snapshot_id = ?1 AND bonus_lists = '' AND item_id IN (/*SLICE:item_ids*/?)
+`
+
+type ListSnapshotItemPricesParams struct {
+	SnapshotID int64
+	ItemIds    []int64
+}
+
+type ListSnapshotItemPricesRow struct {
+	ItemID        int64
+	MinUnitBuyout sql.NullInt64
+	P25UnitBuyout sql.NullInt64
+	Quantity      int64
+}
+
+// Some items' plain (no bonus) variant in one snapshot.
+func (q *Queries) ListSnapshotItemPrices(ctx context.Context, arg ListSnapshotItemPricesParams) ([]ListSnapshotItemPricesRow, error) {
+	query := listSnapshotItemPrices
+	var queryParams []interface{}
+	queryParams = append(queryParams, arg.SnapshotID)
+	if len(arg.ItemIds) > 0 {
+		for _, v := range arg.ItemIds {
+			queryParams = append(queryParams, v)
+		}
+		query = strings.Replace(query, "/*SLICE:item_ids*/?", strings.Repeat(",?", len(arg.ItemIds))[1:], 1)
+	} else {
+		query = strings.Replace(query, "/*SLICE:item_ids*/?", "NULL", 1)
+	}
+	rows, err := q.db.QueryContext(ctx, query, queryParams...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListSnapshotItemPricesRow
+	for rows.Next() {
+		var i ListSnapshotItemPricesRow
+		if err := rows.Scan(
+			&i.ItemID,
+			&i.MinUnitBuyout,
+			&i.P25UnitBuyout,
 			&i.Quantity,
 		); err != nil {
 			return nil, err

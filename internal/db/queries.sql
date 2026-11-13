@@ -597,3 +597,20 @@ VALUES (?, ?, ?);
 SELECT item_id, units_sold
 FROM item_sales
 WHERE snapshot_id = ?;
+
+-- name: LatestMarketSnapshots :many
+-- An auction house's newest snapshot of each kind, for prices right now.
+SELECT s.id, s.kind, s.last_modified
+FROM snapshots s
+WHERE s.region = sqlc.arg(region) AND s.auction_house_id = sqlc.arg(auction_house_id)
+  AND s.last_modified = (
+      SELECT MAX(s2.last_modified)
+      FROM snapshots s2
+      WHERE s2.region = s.region AND s2.auction_house_id = s.auction_house_id AND s2.kind = s.kind
+  );
+
+-- name: ListSnapshotItemPrices :many
+-- Some items' plain (no bonus) variant in one snapshot.
+SELECT item_id, min_unit_buyout, p25_unit_buyout, quantity
+FROM item_prices
+WHERE snapshot_id = sqlc.arg(snapshot_id) AND bonus_lists = '' AND item_id IN (sqlc.slice(item_ids));

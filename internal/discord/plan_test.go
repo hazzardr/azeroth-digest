@@ -76,6 +76,7 @@ func TestDigestWithEverythingFits(t *testing.T) {
 		for i := range cs {
 			cs[i].SoldPerDay, cs[i].SoldOK, cs[i].Listed = 12345, true, 1234567
 			cs[i].ProfitableDays, cs[i].PricedDays, cs[i].Plan = 14, 14, strengthPlan()
+			cs[i].Now = strengthNow()
 		}
 	}
 	for i := range r.Materials {

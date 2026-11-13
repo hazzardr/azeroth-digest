@@ -119,7 +119,7 @@ type itemStyle struct {
 	icons map[int64]string
 	links bool
 	// brief leaves out the details beyond each item's price and sales: profit a day, days of stock,
-	// consistency and craft plans.
+	// consistency, craft plans and the digest's line on right now.
 	brief bool
 	left  string
 }
@@ -205,7 +205,7 @@ func buildCard(slot time.Time, chars []link.Character, r trends.Report, style it
 }
 
 // marketParts is the digest's lists, for a market with history: crafts, recipes worth learning, materials, the
-// tip and the Details dropdown.
+// tip, the best craft to buy or sell for right now, and the Details dropdown.
 func marketParts(r trends.Report, style itemStyle) []discord.ContainerSubComponent {
 	var parts []discord.ContainerSubComponent
 	switch {
@@ -229,8 +229,15 @@ func marketParts(r trends.Report, style itemStyle) []discord.ContainerSubCompone
 		parts = append(parts, discord.NewTextDisplay("None of your chosen professions crafts or gathers "+
 			"anything sold on the auction house. Choose others with /link."))
 	}
+	var hints []string
 	if r.Tip != nil {
-		parts = append(parts, discord.NewSmallSeparator(), discord.NewTextDisplay(tipText(*r.Tip, style)))
+		hints = append(hints, tipText(*r.Tip, style))
+	}
+	if line := nowLine(r.Crafts, style); line != "" && !style.brief {
+		hints = append(hints, line)
+	}
+	if len(hints) > 0 {
+		parts = append(parts, discord.NewSmallSeparator(), discord.NewTextDisplay(strings.Join(hints, "\n")))
 	}
 	if row, ok := detailsRow(r, style.icons); ok {
 		parts = append(parts, row)

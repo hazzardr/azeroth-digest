@@ -177,6 +177,11 @@ func (d *Deps) craftPlanMessage(ctx context.Context, userID int64, chars []link.
 			ids = append(ids, m.ItemID)
 		}
 	}
+	if detail.Craft.Now != nil {
+		for _, m := range detail.Craft.Now.Materials {
+			ids = append(ids, m.ItemID)
+		}
+	}
 	return discord.NewMessageUpdateV2(craftPlanCard(detail, d.emoji.For(ctx, ids))...), nil
 }
 
@@ -310,6 +315,9 @@ func craftPlanCard(d trends.CraftDetail, icons map[int64]string) []discord.Layou
 			parts = append(parts, discord.NewSmallSeparator(), discord.NewTextDisplay(materialsPlanText(*p, style)))
 		}
 		parts = append(parts, discord.NewSmallSeparator(), discord.NewTextDisplay(sellingText(d)))
+		if c.Now != nil {
+			parts = append(parts, discord.NewSmallSeparator(), discord.NewTextDisplay(rightNowText(c, style)))
+		}
 		return planCard(parts)
 	})
 }
@@ -409,4 +417,45 @@ func sellingText(d trends.CraftDetail) string {
 			percent(trends.MarketShare), trends.MaxSoldPerDay)
 	}
 	return strings.TrimSuffix(b.String(), "\n")
+}
+
+// rightNowText is one craft at the newest prices: each material against usual with its good price and
+// break-even, then whether to buy and sell.
+func rightNowText(c trends.Craft, style itemStyle) string {
+	r := c.Now
+	var b strings.Builder
+	fmt.Fprintf(&b, "### 🎯 Right now · prices from <t:%d:t>\n", r.At.Unix())
+	for _, m := range r.Materials {
+		fmt.Fprintf(&b, "%d × **%s** · ", m.Quantity, style.name(m.ItemID, m.Item))
+		switch {
+		case m.Vendor > 0:
+			fmt.Fprintf(&b, "from a vendor, %s each\n", trends.Money(m.Vendor))
+			continue
+		case m.Made:
+			fmt.Fprintf(&b, "made yourself, about %s each\n", trends.Money(m.Usual))
+			continue
+		case m.Fixed:
+			fmt.Fprintf(&b, "about %s each\n", trends.Money(m.Usual))
+			continue
+		case !m.Priced:
+			b.WriteString("none listed now")
+		default:
+			fmt.Fprintf(&b, "now **%s** (%s) · %s listed", trends.Money(m.Now), signedPercent(m.Change()),
+				units(float64(m.Listed)))
+		}
+		fmt.Fprintf(&b, " · good ≤ %s", trends.Money(m.Good))
+		if m.GoodPartOK {
+			b.WriteString(" " + strings.Trim(partWhen(m.GoodPart), "*"))
+		}
+		if m.LimitOK && m.Limit > m.Good {
+			fmt.Fprintf(&b, " · break-even %s", trends.Money(m.Limit))
+		}
+		b.WriteString("\n")
+	}
+	b.WriteString(buyNowText(c) + "\n" + sellNowText(*r))
+	if r.Product.LimitOK {
+		fmt.Fprintf(&b, "\n-# Don't sell under %s: that's break-even with materials at usual prices.",
+			trends.Money(r.Product.Limit))
+	}
+	return b.String()
 }

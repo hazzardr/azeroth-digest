@@ -67,7 +67,21 @@ Commands, all in the bot's DM:
   of day; until then it says how many days are left. `/plan item:<craft>`
   (with autocomplete) shows one craft's plans, its materials (when the plan
   buys them, how many are listed then, their share of the cost) and how it
-  sells. Crafted gear gets plans too.
+  sells. Crafted gear gets plans too. It ends with the craft **right now**
+  (🎯, as in `/now`): each material's price now, its good price and its
+  break-even.
+- `/now` says, for your crafts, whether now is a good time to buy the
+  materials or sell what they make: the newest hourly snapshot against the
+  median of each item's last 3 days of prices by time of day (25th
+  percentile units on both sides; the cheapest unit on days from before that
+  was recorded). Materials are a good buy 5% or more under usual with 5
+  crafts' worth listed, and the product a good sell 5% or more over. Each
+  craft also gets **price targets**: a good price for each auction house
+  material (its usual price in its cheapest part of the day, when that's a
+  pattern, at most its break-even) and the least to sell for (break-even
+  with materials at usual prices). Crafts profitable now or at usual prices
+  are listed, good times to buy or sell first. Prices over 3 hours old don't
+  count as now.
 
 The digest follows the auction house your characters trade on. Only PvP
 Horde for now; `trends.Markets` maps a ruleset and faction to an auction
@@ -91,7 +105,8 @@ the last 24 hours with the day before, the past 7 days and the past 30 days
 When one of your items is usually much cheaper (a material you buy) or more
 expensive (something you make or gather) in the next part of the day or two,
 the digest ends with one ⏰ line saying so, at most one a digest, and none on
-most days.
+most days. When now is a good time to buy one of the digest's crafts'
+materials or sell it (as `/now` works out), a 🛒 line names the best one.
 
 Each craft in the digest also shows, once there's the history for it:
 

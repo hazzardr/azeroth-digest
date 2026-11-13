@@ -109,11 +109,13 @@ type Timing struct {
 }
 
 // DayPrices is an item's prices on one day, in copper: each part's (Has says which parts listed it enough to
-// count), and Usual, the median of them.
+// count), and Usual, the median of them. P25 is true when they're the 25th percentile unit's, false when the
+// cheapest unit's.
 type DayPrices struct {
 	Usual float64
 	Price [4]float64
 	Has   [4]bool
+	P25   bool
 }
 
 // Sales is the item's usual units sold a day, once it has MinSoldDays days of sales estimates.
@@ -276,7 +278,7 @@ func (b *timingBuilder) addDay(day []db.ListPartPricesRow) {
 	}
 	b.dayPrice = append(b.dayPrice, ref)
 	b.dayQty = append(b.dayQty, qref)
-	dayPrices := DayPrices{Usual: ref}
+	dayPrices := DayPrices{Usual: ref, P25: allP25}
 	for _, r := range usable {
 		dayPrices.Price[r.Part], dayPrices.Has[r.Part] = price(r), true
 	}

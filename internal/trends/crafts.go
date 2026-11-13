@@ -40,6 +40,8 @@ type Craft struct {
 	// by day of the week.
 	Plan     *CraftPlan
 	WeekPlan *WeekPlan
+	// Now is the craft at the newest snapshot's prices, nil without them.
+	Now *RightNow
 
 	recipeID int64
 }

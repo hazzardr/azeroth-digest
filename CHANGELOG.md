@@ -6,6 +6,17 @@ Notable changes to azeroth-digest. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- `/now`: whether now is a good time to buy your crafts' materials or sell
+  what they make, from the newest hourly prices against each item's last 3
+  days, with price targets: a good price for each material and the least to
+  sell for. Run `mise run sync` after deploying to register it.
+- `/plan item:<craft>` ends with the craft right now: each material's price
+  now, its good price and its break-even.
+- The digest has a 🛒 line when now is a good time to buy or sell one of its
+  crafts.
+
 ## [0.8.0] - 2026-11-12
 
 ### Added

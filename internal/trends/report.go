@@ -95,7 +95,9 @@ type marketData struct {
 	pricer           *pricer
 	// timings are every item's prices by part of day, with sales; nil if they failed to load, which only
 	// drops what they add (the tip, units sold, plans).
-	timings    map[int64]*Timing
+	timings map[int64]*Timing
+	// latest is the newest snapshot's prices, nil when there's none within NowMaxAge or they failed to load.
+	latest     *latestPrices
 	dayPricers map[string]*pricer // per day of daily, for consistency; built on first use
 }
 
@@ -146,6 +148,13 @@ func (a *Analyzer) load(ctx context.Context, discordUserID int64, chars []link.C
 		slog.WarnContext(ctx, "read prices by part of day", slog.Any("err", err))
 		md.timings = nil
 	}
+	latest, fresh, err := loadLatest(ctx, q, a.Region, r.Market.AuctionHouse, ids, now)
+	if err != nil {
+		slog.WarnContext(ctx, "read the newest prices", slog.Any("err", err))
+	}
+	if fresh {
+		md.latest = latest
+	}
 	return md, nil
 }
 
@@ -157,7 +166,7 @@ func (md *marketData) sales(item int64) (float64, bool) {
 	return 0, false
 }
 
-// enrich adds a craft's sales, consistency and plans.
+// enrich adds a craft's sales, consistency, plans and prices right now.
 func (md *marketData) enrich(c *Craft) {
 	c.SoldPerDay, c.SoldOK = md.sales(c.ItemID)
 	rc := md.byID[c.recipeID]
@@ -167,6 +176,7 @@ func (md *marketData) enrich(c *Craft) {
 	c.ProfitableDays, c.PricedDays = md.consistency(rc)
 	c.Plan = planFor(rc, md.items, md.timings)
 	c.WeekPlan = weekPlanFor(rc, md.items, md.timings)
+	c.Now = md.rightNow(rc)
 }
 
 // consistency counts the days in daily the recipe was profitable, priced the digest's way that day, out of the

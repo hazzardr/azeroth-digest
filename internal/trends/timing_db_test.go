@@ -172,3 +172,32 @@ func TestSearchCraftsFromTheDatabase(t *testing.T) {
 		t.Errorf("SearchCrafts(bolt) = %+v", found)
 	}
 }
+
+func TestNowFromTheDatabase(t *testing.T) {
+	a := partsFixture(t)
+	// The newest snapshot, 43 minutes ago: linen at 20 against its usual 100, the bolt at 60 against 100.
+	r, err := a.Now(t.Context(), 1001, characters(), now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !r.At.Equal(now.Add(-43*time.Minute)) || len(r.Crafts) != 1 || r.Unpriced != 1 {
+		t.Fatalf("Now = %+v, want the bolt, and the vest (no prices by part) unpriced", r)
+	}
+	c := r.Crafts[0]
+	if c.ItemID != 2996 || c.Now == nil || !c.Now.BuyNow() || !c.Now.HoldNow() || c.Plan == nil {
+		t.Fatalf("craft = %+v, now %+v: want linen to buy and the bolt to hold", c, c.Now)
+	}
+	// At usual prices the bolt loses money: it's most expensive in the morning, at 130, but breaks even at
+	// 2 × 100 / 0.95 = 211. Linen is usually cheapest in the evening at 60, but breaks even at 100 × 0.95 / 2.
+	if p := c.Now.Product; p.Good != 211 || p.GoodPart != pricing.Morning || p.Limit != 211 {
+		t.Errorf("bolt = %+v", p)
+	}
+	if m := c.Now.Materials[0]; m.Good != 47 || m.Limit != 47 || m.Now != 20 || m.Listed != 40 {
+		t.Errorf("linen = %+v", m)
+	}
+	// Hours later, with no newer snapshot, there's no right now.
+	if r, err := a.Now(t.Context(), 1001, characters(), now.Add(4*time.Hour)); err != nil || !r.At.IsZero() ||
+		len(r.Crafts) != 0 {
+		t.Errorf("Now 4 hours on = %+v, %v; want nothing", r, err)
+	}
+}
