@@ -111,3 +111,80 @@ func TestUsualNowComparesLikeWithLike(t *testing.T) {
 		t.Error("one day: no usual price")
 	}
 }
+
+func TestAheadInterpolatesThePricePoints(t *testing.T) {
+	v := func(n int64) sql.NullInt64 { return sql.NullInt64{Int64: n, Valid: true} }
+	l := &latestPrices{prices: map[int64]db.ListSnapshotItemPricesRow{
+		1: {ItemID: 1, MinUnitBuyout: v(100), P10UnitBuyout: v(200), P25UnitBuyout: v(300),
+			MedianUnitBuyout: v(500), Quantity: 1000},
+	}}
+	for _, tc := range []struct {
+		price int64
+		want  float64
+		more  bool
+	}{
+		{100, 0, false}, {150, 50, false}, {300, 250, false}, {400, 375, false}, {500, 500, false},
+		{900, 500, true},
+	} {
+		if got, more := l.ahead(1, tc.price); !near(got, tc.want) || more != tc.more {
+			t.Errorf("ahead(%d) = %v, %v; want %v, %v", tc.price, got, more, tc.want, tc.more)
+		}
+	}
+	if got, _ := l.ahead(2, 900); got != 0 {
+		t.Errorf("an item not listed: %v ahead", got)
+	}
+}
+
+func TestBatch(t *testing.T) {
+	md, rc := nowFixture(100)
+	c, _ := md.pricer.craft(rc)
+	c.Now, c.SoldPerDay, c.SoldOK = md.rightNow(rc), 30, true
+	// A tenth of 30 a day for a week is 21. The potion's good price (1g 50s) is over its only price point (the
+	// cheapest, 1g 20s), so there's no telling how many are ahead: at least none, and at least 21 / 30 days.
+	b := md.batch(c)
+	if b == nil || b.Crafts != 21 || b.Units != 21 || b.ListAt != 15000 || b.Ahead != 0 || !b.AheadMore ||
+		!near(b.Days, 21.0/30) {
+		t.Errorf("batch = %+v", b)
+	}
+	c.SoldPerDay = 0.5
+	if md.batch(c) != nil {
+		t.Error("under one sold a day: no batch")
+	}
+}
+
+func TestRemindReasons(t *testing.T) {
+	md, rc := nowFixture(100)
+	c, _ := md.pricer.craft(rc)
+	c.Plan, c.Now = planFor(rc, md.items, md.timings), md.rightNow(rc) // buys in the evening, sells in the morning
+	if why, ok := remindBuy(c, pricing.Evening, time.Monday, false); !ok || why != RemindPlan {
+		t.Errorf("evening buy = %v, %v; want the plan", why, ok)
+	}
+	if why, ok := remindSell(c, pricing.Morning, time.Monday, false); !ok || why != RemindPlan {
+		t.Errorf("morning sell = %v, %v; want the plan", why, ok)
+	}
+	// In the afternoon, neither plan time: right now the potion sells 20% over usual and the herbs are 18% under,
+	// both past remindSignal; buying needs a profit at usual prices, which the potion doesn't make.
+	if why, ok := remindSell(c, pricing.Afternoon, time.Monday, false); !ok || why != RemindNow {
+		t.Errorf("afternoon sell = %v, %v; want right now", why, ok)
+	}
+	if _, ok := remindBuy(c, pricing.Afternoon, time.Monday, false); ok {
+		t.Error("afternoon buy: the potion loses money at usual prices")
+	}
+	// Materials over usual right now: not the plan's evening today.
+	c.Now.Cost = c.Now.UsualCost * 2
+	if _, ok := remindBuy(c, pricing.Evening, time.Monday, false); ok {
+		t.Error("materials dear right now: no buy reminder")
+	}
+	// A plan by day of the week, named in the day's first reminder only.
+	c.Now, c.Plan = nil, nil
+	c.WeekPlan = &WeekPlan{Buy: time.Tuesday, Sell: time.Saturday}
+	if why, ok := remindBuy(c, pricing.Morning, time.Tuesday, true); !ok || why != RemindWeekPlan {
+		t.Errorf("Tuesday's first = %v, %v; want the week plan", why, ok)
+	}
+	if _, ok := remindBuy(c, pricing.Afternoon, time.Tuesday, false); ok {
+		t.Error("a later reminder doesn't repeat the week plan")
+	}
+	if why, ok := remindSell(c, pricing.Morning, time.Saturday, true); !ok || why != RemindWeekPlan {
+		t.Errorf("Saturday's first = %v, %v; want the week plan", why, ok)
+	}
+}

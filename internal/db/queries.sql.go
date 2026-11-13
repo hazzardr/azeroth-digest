@@ -33,6 +33,27 @@ func (q *Queries) ClaimDigestDelivery(ctx context.Context, arg ClaimDigestDelive
 	return result.RowsAffected()
 }
 
+const claimReminder = `-- name: ClaimReminder :execrows
+INSERT INTO reminder_deliveries (discord_user_id, part_at, sent_at)
+VALUES (?, ?, ?)
+ON CONFLICT DO NOTHING
+`
+
+type ClaimReminderParams struct {
+	DiscordUserID int64
+	PartAt        time.Time
+	SentAt        time.Time
+}
+
+// 0 rows: already claimed for this part of the day.
+func (q *Queries) ClaimReminder(ctx context.Context, arg ClaimReminderParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, claimReminder, arg.DiscordUserID, arg.PartAt, arg.SentAt)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
 const deleteCharacterProfessions = `-- name: DeleteCharacterProfessions :exec
 DELETE FROM character_professions
 WHERE region = ? AND character_id = ?
@@ -124,6 +145,24 @@ WHERE recipe_id = ?
 
 func (q *Queries) DeleteRecipeReagents(ctx context.Context, recipeID int64) error {
 	_, err := q.db.ExecContext(ctx, deleteRecipeReagents, recipeID)
+	return err
+}
+
+const deleteReminders = `-- name: DeleteReminders :exec
+DELETE FROM reminder_settings WHERE discord_user_id = ?
+`
+
+func (q *Queries) DeleteReminders(ctx context.Context, discordUserID int64) error {
+	_, err := q.db.ExecContext(ctx, deleteReminders, discordUserID)
+	return err
+}
+
+const deleteRemindersBefore = `-- name: DeleteRemindersBefore :exec
+DELETE FROM reminder_deliveries WHERE part_at < ?
+`
+
+func (q *Queries) DeleteRemindersBefore(ctx context.Context, partAt time.Time) error {
+	_, err := q.db.ExecContext(ctx, deleteRemindersBefore, partAt)
 	return err
 }
 
@@ -243,6 +282,18 @@ func (q *Queries) GetItemIcon(ctx context.Context, itemID int64) (string, error)
 	var url string
 	err := row.Scan(&url)
 	return url, err
+}
+
+const getReminders = `-- name: GetReminders :one
+SELECT night FROM reminder_settings WHERE discord_user_id = ?
+`
+
+// sql.ErrNoRows: reminders are off.
+func (q *Queries) GetReminders(ctx context.Context, discordUserID int64) (int64, error) {
+	row := q.db.QueryRowContext(ctx, getReminders, discordUserID)
+	var night int64
+	err := row.Scan(&night)
+	return night, err
 }
 
 const insertCharacter = `-- name: InsertCharacter :exec
@@ -1242,6 +1293,48 @@ func (q *Queries) ListDueDigests(ctx context.Context, arg ListDueDigestsParams) 
 	return items, nil
 }
 
+const listDueReminders = `-- name: ListDueReminders :many
+SELECT r.discord_user_id
+FROM reminder_settings r
+WHERE (CAST(?1 AS INTEGER) = 0 OR r.night = 1)
+  AND EXISTS (SELECT 1 FROM digest_professions d WHERE d.discord_user_id = r.discord_user_id)
+  AND NOT EXISTS (
+      SELECT 1 FROM reminder_deliveries x
+      WHERE x.discord_user_id = r.discord_user_id AND x.part_at = ?2
+  )
+ORDER BY r.discord_user_id
+`
+
+type ListDueRemindersParams struct {
+	NightPart int64
+	PartAt    time.Time
+}
+
+// Users with reminders on for this part of the day (night only with night), at least one profession in the
+// digest, and none claimed for it yet.
+func (q *Queries) ListDueReminders(ctx context.Context, arg ListDueRemindersParams) ([]int64, error) {
+	rows, err := q.db.QueryContext(ctx, listDueReminders, arg.NightPart, arg.PartAt)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []int64
+	for rows.Next() {
+		var discord_user_id int64
+		if err := rows.Scan(&discord_user_id); err != nil {
+			return nil, err
+		}
+		items = append(items, discord_user_id)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listHourlyPrices = `-- name: ListHourlyPrices :many
 SELECT s.last_modified, p.item_id, p.min_unit_buyout, p.quantity
 FROM snapshots s
@@ -1807,7 +1900,7 @@ func (q *Queries) ListSnapshotCraftedPrices(ctx context.Context, snapshotID int6
 }
 
 const listSnapshotItemPrices = `-- name: ListSnapshotItemPrices :many
-SELECT item_id, min_unit_buyout, p25_unit_buyout, quantity
+SELECT item_id, min_unit_buyout, p10_unit_buyout, p25_unit_buyout, median_unit_buyout, quantity
 FROM item_prices
 WHERE snapshot_id = ?1 AND bonus_lists = '' AND item_id IN (/*SLICE:item_ids*/?)
 `
@@ -1818,10 +1911,12 @@ type ListSnapshotItemPricesParams struct {
 }
 
 type ListSnapshotItemPricesRow struct {
-	ItemID        int64
-	MinUnitBuyout sql.NullInt64
-	P25UnitBuyout sql.NullInt64
-	Quantity      int64
+	ItemID           int64
+	MinUnitBuyout    sql.NullInt64
+	P10UnitBuyout    sql.NullInt64
+	P25UnitBuyout    sql.NullInt64
+	MedianUnitBuyout sql.NullInt64
+	Quantity         int64
 }
 
 // Some items' plain (no bonus) variant in one snapshot.
@@ -1848,7 +1943,9 @@ func (q *Queries) ListSnapshotItemPrices(ctx context.Context, arg ListSnapshotIt
 		if err := rows.Scan(
 			&i.ItemID,
 			&i.MinUnitBuyout,
+			&i.P10UnitBuyout,
 			&i.P25UnitBuyout,
+			&i.MedianUnitBuyout,
 			&i.Quantity,
 		); err != nil {
 			return nil, err
@@ -2569,6 +2666,23 @@ func (q *Queries) UpsertPartPrice(ctx context.Context, arg UpsertPartPriceParams
 		arg.UnitsSold,
 		arg.SalesSnapshots,
 	)
+	return err
+}
+
+const upsertReminders = `-- name: UpsertReminders :exec
+INSERT INTO reminder_settings (discord_user_id, night, updated_at)
+VALUES (?, ?, ?)
+ON CONFLICT (discord_user_id) DO UPDATE SET night = excluded.night, updated_at = excluded.updated_at
+`
+
+type UpsertRemindersParams struct {
+	DiscordUserID int64
+	Night         int64
+	UpdatedAt     time.Time
+}
+
+func (q *Queries) UpsertReminders(ctx context.Context, arg UpsertRemindersParams) error {
+	_, err := q.db.ExecContext(ctx, upsertReminders, arg.DiscordUserID, arg.Night, arg.UpdatedAt)
 	return err
 }
 

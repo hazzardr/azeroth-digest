@@ -230,3 +230,16 @@ func TestShoppingItemsFromTheDatabase(t *testing.T) {
 		t.Errorf("linen = %s, want %s", got, want)
 	}
 }
+
+func TestReminderFromTheDatabase(t *testing.T) {
+	a := partsFixture(t)
+	// 9:30 in the morning: the bolt's plan buys in the evening and sells in the morning, but the bolt is 40% under
+	// usual right now, so it isn't named to sell; linen is 80% under, so it's named to buy, for right now.
+	r, err := a.Reminder(t.Context(), 1001, characters(), now, true)
+	if err != nil || r.Part != pricing.Morning || len(r.Sell) != 0 || len(r.Buy) != 1 {
+		t.Fatalf("Reminder = %+v, %v", r, err)
+	}
+	if it := r.Buy[0]; it.ItemID != 2996 || it.Reason != trends.RemindNow {
+		t.Errorf("buy = %+v, want the bolt, for prices right now", it)
+	}
+}

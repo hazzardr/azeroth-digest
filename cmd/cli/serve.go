@@ -142,6 +142,12 @@ func (s *ServeCommand) Run() error {
 		Failed:  bot.SendDigestFailed,
 	}
 	wg.Go(func() { digests.Run(ctx) })
+	// Reminders at the start of each part of the day, for whoever turned them on with /remind.
+	reminders := &digest.ReminderSender{
+		DB: sqlDB, Characters: linker.Characters,
+		Remind: reminderDelivery(&trends.Analyzer{DB: sqlDB, Region: string(region)}, bot),
+	}
+	wg.Go(func() { reminders.Run(ctx) })
 
 	var serveErr error
 	select {

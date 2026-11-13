@@ -186,6 +186,18 @@ type RecipeReagent struct {
 	Quantity int64
 }
 
+type ReminderDelivery struct {
+	DiscordUserID int64
+	PartAt        time.Time
+	SentAt        time.Time
+}
+
+type ReminderSetting struct {
+	DiscordUserID int64
+	Night         int64
+	UpdatedAt     time.Time
+}
+
 type Snapshot struct {
 	ID             int64
 	Region         string

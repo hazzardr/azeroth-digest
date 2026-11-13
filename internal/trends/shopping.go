@@ -182,9 +182,8 @@ func (a *Analyzer) Shopping(ctx context.Context, discordUserID int64, chars []li
 func (md *marketData) shoppingCraft(c Craft, need map[int64]float64, usedBy map[int64][]string) ShoppingCraft {
 	md.enrich(&c)
 	sc := ShoppingCraft{Craft: c, Crafts: 1}
-	if c.SoldOK && c.Makes > 0 {
-		perDay := min(MarketShare*c.SoldPerDay, MaxSoldPerDay)
-		sc.Crafts, sc.Estimated = max(1, int64(math.Ceil(perDay*shoppingWeekDays/c.Makes))), true
+	if crafts, ok := weekCrafts(c); ok {
+		sc.Crafts, sc.Estimated = crafts, true
 	}
 	if t := md.timings[c.ItemID]; t != nil {
 		sc.Sell = t.BestTime(true)

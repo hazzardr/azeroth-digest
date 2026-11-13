@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"math"
 	"strconv"
 	"strings"
 	"time"
@@ -430,6 +431,9 @@ func sellingText(d trends.CraftDetail) string {
 			b.WriteString("\n")
 		}
 	}
+	if bt := d.Craft.Batch; bt != nil {
+		b.WriteString(batchText(*bt, d.Craft.Makes) + "\n")
+	}
 	if extra := craftExtras(d.Craft); extra != "" {
 		b.WriteString("-# " + extra + "\n")
 	}
@@ -513,4 +517,38 @@ func signedMoney(c int64) string {
 		return trends.Money(c)
 	}
 	return "+" + trends.Money(c)
+}
+
+// batchText is how many of a craft to make and how long they'd take to sell, as in "📦 Make **34** for a week
+// of selling. About 250 are listed under 1s 30c now, so they'd take about **6 days** to sell.".
+func batchText(b trends.Batch, makes float64) string {
+	text := fmt.Sprintf("📦 Make **%s** for a week of selling", units(float64(b.Crafts)))
+	if makes != 1 {
+		text += fmt.Sprintf(" (%s items)", units(b.Units))
+	}
+	ahead := "None are"
+	switch {
+	case b.AheadMore && b.Ahead < 0.5:
+		ahead = "Some are"
+	case b.AheadMore:
+		ahead = "Over " + units(b.Ahead) + " are"
+	case b.Ahead >= 0.5:
+		ahead = "About " + units(b.Ahead) + plural(int(math.Round(b.Ahead)), " is", " are")
+	}
+	return text + fmt.Sprintf(". %s listed under %s now, so they'd take %s to sell.", ahead,
+		trends.Money(b.ListAt), sellDaysText(b))
+}
+
+// sellDaysText is how long a batch takes to sell: "about **6 days**", "under a day", "at least **9 days**" when
+// there may be more listed ahead than counted.
+func sellDaysText(b trends.Batch) string {
+	if b.Days < 1 && !b.AheadMore {
+		return "**under a day**"
+	}
+	about := "about"
+	if b.AheadMore {
+		about = "at least"
+	}
+	n := max(1, int(math.Round(b.Days)))
+	return fmt.Sprintf("%s **%d %s**", about, n, plural(n, "day", "days"))
 }

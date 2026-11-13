@@ -71,3 +71,15 @@ func digestDelivery(analyzer *trends.Analyzer, bot *discord.Bot) digest.Deliver 
 		return bot.SendDigest(ctx, discordUserID, slot, chars, report)
 	}
 }
+
+// reminderDelivery works out each reminder when it's due and DMs it if there's anything to say.
+func reminderDelivery(analyzer *trends.Analyzer, bot *discord.Bot) digest.Remind {
+	return func(ctx context.Context, discordUserID int64, partAt time.Time, chars []link.Character, first bool,
+	) (bool, error) {
+		r, err := analyzer.Reminder(ctx, discordUserID, chars, time.Now(), first)
+		if err != nil {
+			return false, fmt.Errorf("work out reminder: %w", err)
+		}
+		return bot.SendReminder(ctx, discordUserID, partAt, r)
+	}
+}

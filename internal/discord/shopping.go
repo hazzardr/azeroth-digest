@@ -90,6 +90,9 @@ func shoppingCraftsText(r trends.ShoppingReport, style itemStyle) string {
 		if when := bestTimeText(c.Sell, style.brief); when != "" {
 			b.WriteString(" · sells best " + when)
 		}
+		if c.Batch != nil && !style.brief {
+			b.WriteString(" · " + strings.ReplaceAll(sellDaysText(*c.Batch), "**", "") + " to sell")
+		}
 		b.WriteString("\n")
 	}
 	return strings.TrimSuffix(b.String(), "\n")

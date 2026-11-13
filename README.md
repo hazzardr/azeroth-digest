@@ -74,7 +74,12 @@ Commands, all in the bot's DM:
   it's the plan shown today. `/plan` sums that up across your crafts,
   whether they have a plan today or not. It ends with the craft **right now**
   (🎯, as in `/now`): each material's price now, its good price and its
-  break-even.
+  break-even. Once there are sales estimates (and at least one sells a day),
+  its selling says how many to make for a week of selling (📦, as
+  `/shopping` counts it) and about how long they'd take to sell at the good
+  price: what's listed under that price now (estimated from the snapshot's
+  cheapest, 10th and 25th percentile, and median unit), then the batch, at
+  the market's sales a day. It's a lower bound, since others list too.
 - `/now` says, for your crafts, whether now is a good time to buy the
   materials or sell what they make: the newest hourly snapshot against the
   median of each item's last 3 days of prices by time of day (25th
@@ -96,7 +101,18 @@ Commands, all in the bot's DM:
   its weekday (5% or more under the week around it on 70% of weeks), with
   its price now against a good price (✅ when it's at or under). Materials
   keep, so unlike a plan each is bought at its own time. The 15 costliest
-  auction house materials are listed, then the vendor ones.
+  auction house materials are listed, then the vendor ones. Each craft also
+  says about how long its batch takes to sell.
+- `/remind` turns on reminders: a DM at the start of a part of the day
+  (6 AM, noon and 6 PM Eastern, and midnight with `when:Day and night`) when
+  it's time to buy or sell one of your crafts, sent from 30 minutes in (once
+  that part's first hourly prices are in) up to 2 hours in. A craft is named
+  when its plan buys or sells then (unless prices right now are 5% or more
+  the wrong way), when its plan by day of the week does that day (in the
+  day's first reminder), or when prices right now are 10% or more off usual
+  in its favor (buying only for crafts profitable at usual prices). At most 5
+  to buy and 5 to sell; no DM when there's nothing. `/remind` alone shows
+  the setting, and `when:Off` stops them. Unlinking deletes it.
 
 The digest follows the auction house your characters trade on. Only PvP
 Horde for now; `trends.Markets` maps a ruleset and faction to an auction

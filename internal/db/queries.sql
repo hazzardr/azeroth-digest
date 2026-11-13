@@ -611,6 +611,40 @@ WHERE s.region = sqlc.arg(region) AND s.auction_house_id = sqlc.arg(auction_hous
 
 -- name: ListSnapshotItemPrices :many
 -- Some items' plain (no bonus) variant in one snapshot.
-SELECT item_id, min_unit_buyout, p25_unit_buyout, quantity
+SELECT item_id, min_unit_buyout, p10_unit_buyout, p25_unit_buyout, median_unit_buyout, quantity
 FROM item_prices
 WHERE snapshot_id = sqlc.arg(snapshot_id) AND bonus_lists = '' AND item_id IN (sqlc.slice(item_ids));
+
+-- name: GetReminders :one
+-- sql.ErrNoRows: reminders are off.
+SELECT night FROM reminder_settings WHERE discord_user_id = ?;
+
+-- name: UpsertReminders :exec
+INSERT INTO reminder_settings (discord_user_id, night, updated_at)
+VALUES (?, ?, ?)
+ON CONFLICT (discord_user_id) DO UPDATE SET night = excluded.night, updated_at = excluded.updated_at;
+
+-- name: DeleteReminders :exec
+DELETE FROM reminder_settings WHERE discord_user_id = ?;
+
+-- name: ListDueReminders :many
+-- Users with reminders on for this part of the day (night only with night), at least one profession in the
+-- digest, and none claimed for it yet.
+SELECT r.discord_user_id
+FROM reminder_settings r
+WHERE (CAST(sqlc.arg(night_part) AS INTEGER) = 0 OR r.night = 1)
+  AND EXISTS (SELECT 1 FROM digest_professions d WHERE d.discord_user_id = r.discord_user_id)
+  AND NOT EXISTS (
+      SELECT 1 FROM reminder_deliveries x
+      WHERE x.discord_user_id = r.discord_user_id AND x.part_at = sqlc.arg(part_at)
+  )
+ORDER BY r.discord_user_id;
+
+-- name: ClaimReminder :execrows
+-- 0 rows: already claimed for this part of the day.
+INSERT INTO reminder_deliveries (discord_user_id, part_at, sent_at)
+VALUES (?, ?, ?)
+ON CONFLICT DO NOTHING;
+
+-- name: DeleteRemindersBefore :exec
+DELETE FROM reminder_deliveries WHERE part_at < ?;

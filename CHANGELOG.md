@@ -6,12 +6,14 @@ Notable changes to azeroth-digest. The format follows
 
 ## [Unreleased]
 
+## [0.9.0] - 2026-11-12
+
 ### Added
 
 - `/now`: whether now is a good time to buy your crafts' materials or sell
   what they make, from the newest hourly prices against each item's last 3
   days, with price targets: a good price for each material and the least to
-  sell for. Run `mise run sync` after deploying to register it.
+  sell for.
 - `/plan item:<craft>` ends with the craft right now: each material's price
   now, its good price and its break-even.
 - The digest has a 🛒 line when now is a good time to buy or sell one of its
@@ -21,8 +23,17 @@ Notable changes to azeroth-digest. The format follows
   plan's score, and `/plan` how many of your crafts' plans beat usual prices.
 - `/shopping`: a week's materials for your top crafts, summed across them,
   each with when it's usually cheapest (part of the day and weekday) and its
-  price now, and how many of each craft to make. Run `mise run sync` after
-  deploying to register it.
+  price now, and how many of each craft to make.
+- `/plan item:<craft>` says how many to make for a week of selling and about
+  how long they'd take to sell, counting what's listed under your price now.
+- `/remind`: opt-in DMs at the start of a part of the day when it's time to
+  buy or sell one of your crafts, by its plans or prices right now; daytime,
+  or day and night. A new migration adds its tables.
+
+### Changed
+
+- Run `mise run sync` after deploying, to register `/now`, `/shopping` and
+  `/remind`.
 
 ## [0.8.0] - 2026-11-12
 
@@ -261,7 +272,8 @@ prices and links each user's characters and professions.
 - **Releases** publish `azeroth-digest_Linux_x86_64.tar.gz` and a checksums
   file to Forgejo.
 
-[Unreleased]: https://code.brihome.me/brian/azeroth-digest/compare/v0.8.0...HEAD
+[Unreleased]: https://code.brihome.me/brian/azeroth-digest/compare/v0.9.0...HEAD
+[0.9.0]: https://code.brihome.me/brian/azeroth-digest/compare/v0.8.0...v0.9.0
 [0.8.0]: https://code.brihome.me/brian/azeroth-digest/compare/v0.7.0...v0.8.0
 [0.7.0]: https://code.brihome.me/brian/azeroth-digest/compare/v0.6.0...v0.7.0
 [0.6.0]: https://code.brihome.me/brian/azeroth-digest/compare/v0.5.0...v0.6.0

@@ -45,6 +45,8 @@ type Craft struct {
 	// PlanScore and WeekPlanScore are how plans picked without the last ScoreDays did on them, nil when there
 	// was none to pick or nothing to score it on.
 	PlanScore, WeekPlanScore *PlanScore
+	// Batch is how many to make and how long they'd take to sell, nil without sales estimates or prices now.
+	Batch *Batch
 
 	recipeID int64
 }
