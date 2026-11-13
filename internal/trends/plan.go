@@ -138,6 +138,12 @@ func (t *Timing) weekUsual(d string) (float64, bool) {
 // good one: the product isn't a commodity, a material has neither a vendor nor timings, too few days have every
 // price, or no candidate beat usual prices often and by enough.
 func planFor(rc *recipe, items map[int64]item, timings map[int64]*Timing) *CraftPlan {
+	return planForDays(rc, items, timings, nil)
+}
+
+// planForDays is planFor, backtested only on the days keep accepts (buying and selling then); nil keeps all.
+func planForDays(rc *recipe, items map[int64]item, timings map[int64]*Timing, keep func(string) bool,
+) *CraftPlan {
 	product := timings[rc.product]
 	if product == nil || len(rc.reagents) == 0 || rc.makes <= 0 {
 		return nil
@@ -155,7 +161,7 @@ func planFor(rc *recipe, items map[int64]item, timings map[int64]*Timing) *Craft
 	var best *CraftPlan
 	for b := pricing.Night; b <= pricing.Evening; b++ {
 		for s := pricing.Night; s <= pricing.Evening; s++ {
-			plan := backtest(rc, product, mats, days, b, s)
+			plan := backtest(rc, product, mats, days, b, s, keep)
 			if plan == nil || !planWorks(plan, rc, product, mats) {
 				continue
 			}
@@ -191,14 +197,41 @@ func planMaterials(rc *recipe, items map[int64]item, timings map[int64]*Timing) 
 }
 
 // backtest runs one candidate plan over the days: buy in part b, sell in part s (the next day if s comes before
-// b). nil if fewer than MinTimingDays days have every price.
-func backtest(rc *recipe, product *Timing, mats []planMaterial, days []string, b, s pricing.Part) *CraftPlan {
-	var timed, usual, gains []float64
-	held := 0
+// b). nil if fewer than MinTimingDays days have every price. keep, if not nil, says which days it may buy and sell
+// on.
+func backtest(rc *recipe, product *Timing, mats []planMaterial, days []string, b, s pricing.Part,
+	keep func(string) bool,
+) *CraftPlan {
+	gains := planGains(rc, product, mats, days, b, s, keep)
+	if len(gains.gain) < MinTimingDays {
+		return nil
+	}
+	return &CraftPlan{
+		Buy: b, Sell: s, NextDay: s < b,
+		Profit: int64(math.Round(medianFloat(gains.timed))), Usual: int64(math.Round(medianFloat(gains.usual))),
+		Gain: int64(math.Round(medianFloat(gains.gain))), Held: gains.held, Days: len(gains.gain),
+	}
+}
+
+// dayGains is a backtest's days: each one's profit on the plan, at usual prices, and the difference, and how many
+// the plan beat usual prices.
+type dayGains struct {
+	timed, usual, gain []float64
+	held               int
+}
+
+// planGains runs a plan by part of the day over the days keep accepts (all with nil).
+func planGains(rc *recipe, product *Timing, mats []planMaterial, days []string, b, s pricing.Part,
+	keep func(string) bool,
+) dayGains {
+	var g dayGains
 	for _, d := range days {
 		sellDay := d
 		if s < b {
 			sellDay = nextDay(d)
+		}
+		if keep != nil && (!keep(d) || !keep(sellDay)) {
+			continue
 		}
 		sold, ok := product.ByDay[sellDay]
 		today := product.ByDay[d]
@@ -219,20 +252,15 @@ func backtest(rc *recipe, product *Timing, mats []planMaterial, days []string, b
 		if !priced {
 			continue
 		}
-		t := sold.Price[s]*rc.makes*(1-AuctionCut) - cost
-		u := today.Usual*rc.makes*(1-AuctionCut) - usualCost
-		timed, usual, gains = append(timed, t), append(usual, u), append(gains, t-u)
-		if t > u {
-			held++
-		}
+		g.add(sold.Price[s]*rc.makes*(1-AuctionCut)-cost, today.Usual*rc.makes*(1-AuctionCut)-usualCost)
 	}
-	if len(gains) < MinTimingDays {
-		return nil
-	}
-	return &CraftPlan{
-		Buy: b, Sell: s, NextDay: s < b,
-		Profit: int64(math.Round(medianFloat(timed))), Usual: int64(math.Round(medianFloat(usual))),
-		Gain: int64(math.Round(medianFloat(gains))), Held: held, Days: len(gains),
+	return g
+}
+
+func (g *dayGains) add(timed, usual float64) {
+	g.timed, g.usual, g.gain = append(g.timed, timed), append(g.usual, usual), append(g.gain, timed-usual)
+	if timed > usual {
+		g.held++
 	}
 }
 
@@ -283,8 +311,15 @@ func materialShares(mats []planMaterial, b pricing.Part) []PlanMaterial {
 // weekPlanFor works out the plan by day of the week for a recipe, or nil if there isn't a good one: as planFor,
 // with WeekPlanDays of the product's prices by time of day, against the week's usual prices.
 func weekPlanFor(rc *recipe, items map[int64]item, timings map[int64]*Timing) *WeekPlan {
+	return weekPlanForDays(rc, items, timings, nil)
+}
+
+// weekPlanForDays is weekPlanFor, backtested only on the weeks whose buy and sell days keep accepts; nil keeps
+// all. Its history is the days keep accepts.
+func weekPlanForDays(rc *recipe, items map[int64]item, timings map[int64]*Timing, keep func(string) bool,
+) *WeekPlan {
 	product := timings[rc.product]
-	if product == nil || product.Days < WeekPlanDays || len(rc.reagents) == 0 || rc.makes <= 0 {
+	if product == nil || len(rc.reagents) == 0 || rc.makes <= 0 {
 		return nil
 	}
 	mats, ok := planMaterials(rc, items, timings)
@@ -293,14 +328,19 @@ func weekPlanFor(rc *recipe, items map[int64]item, timings map[int64]*Timing) *W
 	}
 	days := make([]string, 0, len(product.ByDay))
 	for d := range product.ByDay {
-		days = append(days, d)
+		if keep == nil || keep(d) {
+			days = append(days, d)
+		}
+	}
+	if len(days) < WeekPlanDays {
+		return nil
 	}
 	slices.Sort(days)
 
 	var best *WeekPlan
 	for b := time.Sunday; b <= time.Saturday; b++ {
 		for s := time.Sunday; s <= time.Saturday; s++ {
-			plan := weekBacktest(rc, product, mats, days, b, s)
+			plan := weekBacktest(rc, product, mats, days, b, s, keep)
 			if plan == nil || !weekPlanWorks(plan, rc, product, mats) {
 				continue
 			}
@@ -314,16 +354,33 @@ func weekPlanFor(rc *recipe, items map[int64]item, timings map[int64]*Timing) *W
 
 // weekBacktest runs one candidate plan by day of the week over the days: buy on each day d that's a b, at that
 // day's usual prices, and sell on the next s from d on (d itself when s is b). It's measured against buying and
-// selling at the week's usual prices around d. nil if fewer than weekPlanMinWeeks weeks have every price.
+// selling at the week's usual prices around d. nil if fewer than weekPlanMinWeeks weeks have every price. keep,
+// if not nil, says which days it may buy and sell on.
 func weekBacktest(rc *recipe, product *Timing, mats []planMaterial, days []string, b, s time.Weekday,
+	keep func(string) bool,
 ) *WeekPlan {
-	var timed, usual, gains []float64
-	held := 0
+	g := weekGains(rc, product, mats, days, b, s, keep)
+	if len(g.gain) < weekPlanMinWeeks {
+		return nil
+	}
+	return &WeekPlan{
+		Buy: b, Sell: s,
+		Profit: int64(math.Round(medianFloat(g.timed))), Usual: int64(math.Round(medianFloat(g.usual))),
+		Gain: int64(math.Round(medianFloat(g.gain))), Held: g.held, Weeks: len(g.gain),
+	}
+}
+
+// weekGains runs a plan by day of the week over the weeks whose buy and sell days keep accepts (all with nil).
+func weekGains(rc *recipe, product *Timing, mats []planMaterial, days []string, b, s time.Weekday,
+	keep func(string) bool,
+) dayGains {
+	var g dayGains
 	for _, d := range days {
-		if weekday(d) != b {
+		sellDay := addDays(d, int(s-b+7)%7)
+		if weekday(d) != b || (keep != nil && (!keep(d) || !keep(sellDay))) {
 			continue
 		}
-		sold, ok := product.ByDay[addDays(d, int(s-b+7)%7)]
+		sold, ok := product.ByDay[sellDay]
 		weekPrice, weekOK := product.weekUsual(d)
 		if !ok || !weekOK {
 			continue
@@ -342,21 +399,9 @@ func weekBacktest(rc *recipe, product *Timing, mats []planMaterial, days []strin
 		if !priced {
 			continue
 		}
-		t := sold.Usual*rc.makes*(1-AuctionCut) - cost
-		u := weekPrice*rc.makes*(1-AuctionCut) - usualCost
-		timed, usual, gains = append(timed, t), append(usual, u), append(gains, t-u)
-		if t > u {
-			held++
-		}
+		g.add(sold.Usual*rc.makes*(1-AuctionCut)-cost, weekPrice*rc.makes*(1-AuctionCut)-usualCost)
 	}
-	if len(gains) < weekPlanMinWeeks {
-		return nil
-	}
-	return &WeekPlan{
-		Buy: b, Sell: s,
-		Profit: int64(math.Round(medianFloat(timed))), Usual: int64(math.Round(medianFloat(usual))),
-		Gain: int64(math.Round(medianFloat(gains))), Held: held, Weeks: len(gains),
-	}
+	return g
 }
 
 // weekPlanWorks is planWorks for a plan by day of the week: it beat the week's usual prices on heldShare of its
@@ -412,6 +457,9 @@ type PlanReport struct {
 	Unplanned int
 	// Days is the most history any product has by part of day.
 	Days int
+	// Score is how the user's crafts' plans by part of the day did on the last ScoreDays, picked without them:
+	// every craft's, with a plan now or not.
+	Score Scorecard
 }
 
 // keepBestPlan keeps the craft as its item's in best if it's the first, or its plans gain more than the kept one's
@@ -468,6 +516,11 @@ func (a *Analyzer) Plans(ctx context.Context, discordUserID int64, chars []link.
 		md.enrich(&c)
 		keepBestPlan(best, c)
 	}
+	all := make([]Craft, 0, len(best))
+	for _, c := range best {
+		all = append(all, c)
+	}
+	r.Score = scorecard(all)
 	for _, c := range best {
 		if _, planned := c.bestGain(); !planned {
 			r.Unplanned++

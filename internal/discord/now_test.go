@@ -167,6 +167,8 @@ func TestCraftPlanCardWithTheMostMaterialsFits(t *testing.T) {
 	c.Item, c.WeekPlan = "Waylaid Crate: Flowering Expert Herbs of the Longest Name", &trends.WeekPlan{
 		Buy: time.Tuesday, Sell: time.Saturday, Profit: 123456789, Gain: 12345678, Held: 4, Weeks: 4}
 	c.Now = strengthNow()
+	c.PlanScore = &trends.PlanScore{Held: 12, Days: 14, Gain: -123456789}
+	c.WeekPlanScore = c.PlanScore
 	icons := map[int64]string{9206: "<:item_9206:1234567890123456789>"}
 	c.Plan.Materials, c.Now.Materials = nil, nil
 	for i := range 8 {
@@ -183,5 +185,36 @@ func TestCraftPlanCardWithTheMostMaterialsFits(t *testing.T) {
 		Timing: &tm, Name: c.Item}
 	if card := craftPlanCard(d, icons); cardTextLen(card) > maxCardText {
 		t.Errorf("%d characters: over Discord's limit", cardTextLen(card))
+	}
+}
+
+func TestPlanScores(t *testing.T) {
+	s := &trends.PlanScore{Held: 5, Days: 7, Gain: 4000, Same: true}
+	if got := scoreText(s, "days"); got != "📊 Picked without the last 7 days, the plan beat usual prices on 5 of 7 "+
+		"days of them, +40s a craft on median." {
+		t.Errorf("score = %q", got)
+	}
+	s = &trends.PlanScore{Held: 0, Days: 1, Gain: -1200}
+	if got := scoreText(s, "weeks"); got != "📊 Picked without the last 7 days, the plan beat usual prices on 0 of 1 "+
+		"week of them, -12s a craft on median; it was a different plan from today's." {
+		t.Errorf("score = %q", got)
+	}
+	if got := scorecardText(trends.Scorecard{Plans: 5, Beat: 4, Held: 26, Days: 33, Gain: 3800}); got != "-# 📊 "+
+		"Picked without the last 7 days and run on them, 4 of 5 plans beat usual prices on most days (26 of 33 "+
+		"days), +38s a craft on median." {
+		t.Errorf("scorecard = %q", got)
+	}
+	if scorecardText(trends.Scorecard{}) != "" || scoreText(nil, "days") != "" {
+		t.Error("nothing scored: no line")
+	}
+
+	// Both show on /plan item.
+	tm := wildvine(9206)
+	c := strength()
+	c.PlanScore, c.WeekPlanScore = &trends.PlanScore{Held: 5, Days: 7, Gain: 4000, Same: true}, s
+	d := trends.CraftDetail{Market: trends.Markets[0], Followed: true, Found: true, Priced: true, Craft: c,
+		Timing: &tm, Name: "Elixir of Greater Strength"}
+	if text := cardText(t, craftPlanCard(d, nil)); strings.Count(text, "📊 Picked without") != 2 {
+		t.Errorf("want both scores:\n%s", text)
 	}
 }

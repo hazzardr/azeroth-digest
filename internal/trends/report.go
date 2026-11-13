@@ -166,7 +166,7 @@ func (md *marketData) sales(item int64) (float64, bool) {
 	return 0, false
 }
 
-// enrich adds a craft's sales, consistency, plans and prices right now.
+// enrich adds a craft's sales, consistency, plans and their scores, and prices right now.
 func (md *marketData) enrich(c *Craft) {
 	c.SoldPerDay, c.SoldOK = md.sales(c.ItemID)
 	rc := md.byID[c.recipeID]
@@ -176,6 +176,7 @@ func (md *marketData) enrich(c *Craft) {
 	c.ProfitableDays, c.PricedDays = md.consistency(rc)
 	c.Plan = planFor(rc, md.items, md.timings)
 	c.WeekPlan = weekPlanFor(rc, md.items, md.timings)
+	c.PlanScore, c.WeekPlanScore = md.scorePlan(rc, c.Plan), md.scoreWeekPlan(rc, c.WeekPlan)
 	c.Now = md.rightNow(rc)
 }
 

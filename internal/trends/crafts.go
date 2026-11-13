@@ -42,6 +42,9 @@ type Craft struct {
 	WeekPlan *WeekPlan
 	// Now is the craft at the newest snapshot's prices, nil without them.
 	Now *RightNow
+	// PlanScore and WeekPlanScore are how plans picked without the last ScoreDays did on them, nil when there
+	// was none to pick or nothing to score it on.
+	PlanScore, WeekPlanScore *PlanScore
 
 	recipeID int64
 }

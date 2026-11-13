@@ -215,20 +215,29 @@ func plansCard(r trends.PlanReport, icons map[int64]string) []discord.LayoutComp
 			}
 			body = b.String()
 		}
-		parts = append(parts, discord.NewTextDisplay(body))
-		foot := "-# ⏰ A plan buys every material in one part of the day and sells in another, tested day by day " +
-			"on the history; 📅 one by day of the week buys on one weekday and sells on another, tested week by " +
-			"week. /plan item:<craft> shows one craft's materials and selling."
-		if r.Unplanned > 0 {
-			foot = fmt.Sprintf("-# %d more of your crafts have no plan that beats usual prices. ", r.Unplanned) +
-				strings.TrimPrefix(foot, "-# ")
-		}
-		if r.Followed && r.Days < trends.WeekPlanDays {
-			foot += "\n-# " + weekPlanWait(r.Days, "your crafts have")
-		}
-		parts = append(parts, discord.NewSmallSeparator(), discord.NewTextDisplay(foot))
+		parts = append(parts, discord.NewTextDisplay(body), discord.NewSmallSeparator(),
+			discord.NewTextDisplay(plansFoot(r)))
 		return []discord.LayoutComponent{discord.NewContainer(parts...).WithAccentColor(colorSuccess)}
 	})
+}
+
+// plansFoot is /plan's footnotes: how plans work, the crafts without one, the scorecard and the wait for plans by
+// day of the week.
+func plansFoot(r trends.PlanReport) string {
+	foot := "-# ⏰ A plan buys every material in one part of the day and sells in another, tested day by day " +
+		"on the history; 📅 one by day of the week buys on one weekday and sells on another, tested week by " +
+		"week. /plan item:<craft> shows one craft's materials and selling."
+	if r.Unplanned > 0 {
+		foot = fmt.Sprintf("-# %d more of your crafts have no plan that beats usual prices. ", r.Unplanned) +
+			strings.TrimPrefix(foot, "-# ")
+	}
+	if line := scorecardText(r.Score); line != "" {
+		foot += "\n" + line
+	}
+	if r.Followed && r.Days < trends.WeekPlanDays {
+		foot += "\n-# " + weekPlanWait(r.Days, "your crafts have")
+	}
+	return foot
 }
 
 // writeListedPlans adds a craft's plans to /plan's list: by part of the day and by day of the week, each with its
@@ -291,26 +300,7 @@ func craftPlanCard(d trends.CraftDetail, icons map[int64]string) []discord.Layou
 			return planCard(append(parts, discord.NewTextDisplay(fmt.Sprintf("%s or its materials have no prices "+
 				"right now, so it can't be planned.", d.Name))))
 		}
-		var b strings.Builder
-		if d.Learnable {
-			b.WriteString("📜 A recipe you don't know yet.\n")
-		}
-		each := "a craft"
-		if c.Makes != 1 {
-			each = fmt.Sprintf("a craft (makes %s)", strings.TrimSuffix(fmt.Sprintf("%.1f", c.Makes), ".0"))
-		}
-		fmt.Fprintf(&b, "At usual prices: sells for %s after the cut, materials %s, profit **%s** %s.",
-			trends.Money(c.Sell), trends.Money(c.Cost), trends.Money(c.Profit[trends.Now]), each)
-		if p := c.Plan; p != nil {
-			fmt.Fprintf(&b, "\n⏰ **Plan:** %s: profit **%s** a craft, **+%s** over usual prices, on %d of the last "+
-				"%d days.", lowerFirst(planTiming(*p)), trends.Money(p.Profit), trends.Money(p.Gain), p.Held, p.Days)
-		} else {
-			fmt.Fprintf(&b, "\n⏰ No plan: %s.", noPlanReason(d))
-		}
-		if week := weekPlanText(d); week != "" {
-			b.WriteString("\n" + week)
-		}
-		parts = append(parts, discord.NewTextDisplay(b.String()))
+		parts = append(parts, discord.NewTextDisplay(craftPlanSummary(d)))
 		if p := c.Plan; p != nil {
 			parts = append(parts, discord.NewSmallSeparator(), discord.NewTextDisplay(materialsPlanText(*p, style)))
 		}
@@ -320,6 +310,37 @@ func craftPlanCard(d trends.CraftDetail, icons map[int64]string) []discord.Layou
 		}
 		return planCard(parts)
 	})
+}
+
+// craftPlanSummary is one craft's profit at usual prices and its plans, with their scores.
+func craftPlanSummary(d trends.CraftDetail) string {
+	c := d.Craft
+	var b strings.Builder
+	if d.Learnable {
+		b.WriteString("📜 A recipe you don't know yet.\n")
+	}
+	each := "a craft"
+	if c.Makes != 1 {
+		each = fmt.Sprintf("a craft (makes %s)", strings.TrimSuffix(fmt.Sprintf("%.1f", c.Makes), ".0"))
+	}
+	fmt.Fprintf(&b, "At usual prices: sells for %s after the cut, materials %s, profit **%s** %s.",
+		trends.Money(c.Sell), trends.Money(c.Cost), trends.Money(c.Profit[trends.Now]), each)
+	if p := c.Plan; p != nil {
+		fmt.Fprintf(&b, "\n⏰ **Plan:** %s: profit **%s** a craft, **+%s** over usual prices, on %d of the last "+
+			"%d days.", lowerFirst(planTiming(*p)), trends.Money(p.Profit), trends.Money(p.Gain), p.Held, p.Days)
+	} else {
+		fmt.Fprintf(&b, "\n⏰ No plan: %s.", noPlanReason(d))
+	}
+	if score := scoreText(c.PlanScore, "days"); score != "" {
+		b.WriteString("\n-# " + score)
+	}
+	if week := weekPlanText(d); week != "" {
+		b.WriteString("\n" + week)
+	}
+	if score := scoreText(c.WeekPlanScore, "weeks"); score != "" {
+		b.WriteString("\n-# " + score)
+	}
+	return b.String()
 }
 
 func planCard(parts []discord.ContainerSubComponent) []discord.LayoutComponent {
@@ -458,4 +479,38 @@ func rightNowText(c trends.Craft, style itemStyle) string {
 			trends.Money(r.Product.Limit))
 	}
 	return b.String()
+}
+
+// scoreText is how a plan picked without the last days did on them: "📊 Picked without the last 7 days, the
+// plan beat usual prices on 5 of 7 of them, +40s a craft on median."; "" with no score. unit is "days" or
+// "weeks", for what Held and Days count.
+func scoreText(s *trends.PlanScore, unit string) string {
+	if s == nil {
+		return ""
+	}
+	text := fmt.Sprintf("📊 Picked without the last %d days, the plan beat usual prices on %d of %d %s of them, "+
+		"%s a craft on median", trends.ScoreDays, s.Held, s.Days, plural(s.Days, strings.TrimSuffix(unit, "s"), unit),
+		signedMoney(s.Gain))
+	if !s.Same {
+		text += "; it was a different plan from today's"
+	}
+	return text + "."
+}
+
+// scorecardText is /plan's line on how the user's plans did on days they didn't see; "" with none scored.
+func scorecardText(s trends.Scorecard) string {
+	if s.Plans == 0 {
+		return ""
+	}
+	return fmt.Sprintf("-# 📊 Picked without the last %d days and run on them, %d of %d %s beat usual prices on "+
+		"most days (%d of %d days), %s a craft on median.", trends.ScoreDays, s.Beat, s.Plans,
+		plural(s.Plans, "plan", "plans"), s.Held, s.Days, signedMoney(s.Gain))
+}
+
+// signedMoney is copper with its sign: "+40s", "-12c", "+0c".
+func signedMoney(c int64) string {
+	if c < 0 {
+		return trends.Money(c)
+	}
+	return "+" + trends.Money(c)
 }

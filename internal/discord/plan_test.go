@@ -100,7 +100,7 @@ func TestDigestWithEverythingFits(t *testing.T) {
 
 func TestPlansCard(t *testing.T) {
 	r := trends.PlanReport{Market: trends.Markets[0], Followed: true, Days: 10, Unplanned: 3,
-		Crafts: []trends.Craft{strength()}}
+		Crafts: []trends.Craft{strength()}, Score: trends.Scorecard{Plans: 2, Beat: 1, Held: 9, Days: 14, Gain: 500}}
 	text := cardText(t, plansCard(r, nil))
 	for _, want := range []string{
 		"## ⏰ Craft plans",
@@ -108,6 +108,7 @@ func TestPlansCard(t *testing.T) {
 			"(9 of 10 days)",
 		"about 40 sold a day · 🐢 45 days of stock · ≈ 4g 24s a day at usual prices · profitable 12 of 14 days",
 		"3 more of your crafts have no plan",
+		"-# 📊 Picked without the last 7 days and run on them, 1 of 2 plans beat usual prices on most days",
 	} {
 		if !strings.Contains(text, want) {
 			t.Errorf("missing %q in:\n%s", want, text)
@@ -138,8 +139,12 @@ func TestPlansCard(t *testing.T) {
 		r.Crafts = append(r.Crafts, c)
 		icons[c.ItemID] = fmt.Sprintf("<:item_%d:1234567890123456789>", c.ItemID)
 	}
+	r.Score = trends.Scorecard{Plans: 1234, Beat: 1234, Held: 12345, Days: 12345, Gain: -99999999}
 	card := plansCard(r, icons)
 	cardText(t, card)
+	if cardTextLen(card) > maxCardText {
+		t.Errorf("%d characters: over Discord's limit", cardTextLen(card))
+	}
 	t.Logf("longest /plan: %d characters", cardTextLen(card))
 }
 

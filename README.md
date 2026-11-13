@@ -67,7 +67,12 @@ Commands, all in the bot's DM:
   of day; until then it says how many days are left. `/plan item:<craft>`
   (with autocomplete) shows one craft's plans, its materials (when the plan
   buys them, how many are listed then, their share of the cost) and how it
-  sells. Crafted gear gets plans too. It ends with the craft **right now**
+  sells. Crafted gear gets plans too. Plans are **scored** (📊) on days they
+  didn't see: each is picked again, the same way, from the history before the
+  last 7 days and run on those days (weeks, for a plan by day of the week),
+  saying on how many it beat usual prices and its median gain, and whether
+  it's the plan shown today. `/plan` sums that up across your crafts,
+  whether they have a plan today or not. It ends with the craft **right now**
   (🎯, as in `/now`): each material's price now, its good price and its
   break-even.
 - `/now` says, for your crafts, whether now is a good time to buy the

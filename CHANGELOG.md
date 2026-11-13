@@ -16,6 +16,9 @@ Notable changes to azeroth-digest. The format follows
   now, its good price and its break-even.
 - The digest has a 🛒 line when now is a good time to buy or sell one of its
   crafts.
+- Plans are scored on days they didn't see: picked again from the history
+  before the last 7 days and run on them. `/plan item:<craft>` shows each
+  plan's score, and `/plan` how many of your crafts' plans beat usual prices.
 - `/shopping`: a week's materials for your top crafts, summed across them,
   each with when it's usually cheapest (part of the day and weekday) and its
   price now, and how many of each craft to make. Run `mise run sync` after
