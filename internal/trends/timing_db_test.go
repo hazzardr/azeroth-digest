@@ -276,11 +276,12 @@ func TestShoppingItemsFromTheDatabase(t *testing.T) {
 	if err != nil || len(r.Items) == 0 || r.Items[0].ItemID != 2589 {
 		t.Fatalf("Shopping = %+v, %v; want linen first", r, err)
 	}
-	// Linen for 34 bolts and the vest's 4: 76, cheapest in the evening (60, 40% under its usual 100).
+	// Linen for 34 bolts and the vest's 4: 76, cheapest in the evening (60, 40% under its usual 100). Its good
+	// price is the bolt's break-even, 47 (as /now has it), under the evening's 60: at 60 the bolt loses money.
 	linen := r.Items[0]
 	got := fmt.Sprint(linen.Quantity, len(linen.For), linen.Buy.PartOK, linen.Buy.Part, linen.Good, linen.NowOK,
 		linen.Now, linen.Saving)
-	if want := fmt.Sprint(76, 2, true, pricing.Evening, 60, true, 20, 3040); got != want {
+	if want := fmt.Sprint(76, 2, true, pricing.Evening, 47, true, 20, 3040); got != want {
 		t.Errorf("linen = %s, want %s", got, want)
 	}
 }

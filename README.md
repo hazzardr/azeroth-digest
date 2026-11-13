@@ -99,7 +99,8 @@ Commands, all in the bot's DM:
   down into what you make them from, and each says when it's usually
   cheapest: its part of the day (as `/timing`) and, from 2 weeks of history,
   its weekday (5% or more under the week around it on 70% of weeks), with
-  its price now against a good price (✅ when it's at or under). Materials
+  its price now against a good price (✅ when it's at or under): as in
+  `/now`, at most the break-even of every craft that buys it. Materials
   keep, so unlike a plan each is bought at its own time. The 15 costliest
   auction house materials are listed, then the vendor ones. Each craft also
   says about how long its batch takes to sell.

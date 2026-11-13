@@ -100,8 +100,8 @@ type ShoppingItem struct {
 	// Vendor is what a vendor charges, when that's where it's bought; its time doesn't matter.
 	Vendor int64
 	// Usual is its usual price lately (as /now's), Now its price in the newest snapshot (NowOK) and Good a good
-	// price: its usual price in its cheapest part of the day, when that's a pattern. 0 without prices by part of
-	// day.
+	// price: its usual price in its cheapest part of the day, when that's a pattern, and at most the lowest
+	// break-even of the crafts that buy it (as /now's good price is for each). 0 without prices by part of day.
 	Usual, Now, Good int64
 	NowOK            bool
 	Buy              BestTime
@@ -147,18 +147,17 @@ func (a *Analyzer) Shopping(ctx context.Context, discordUserID int64, chars []li
 	if md.latest != nil {
 		r.At = md.latest.at
 	}
-	need := map[int64]float64{}
-	usedBy := map[int64][]string{}
+	list := shoppingList{need: map[int64]float64{}, usedBy: map[int64][]string{}, good: map[int64]int64{}}
 	for _, c := range md.pricer.topCrafts() {
-		sc := md.shoppingCraft(c, need, usedBy)
+		sc := md.shoppingCraft(c, list)
 		if t := md.timings[c.ItemID]; t != nil {
 			r.Days = max(r.Days, t.Days)
 		}
 		r.Crafts = append(r.Crafts, sc)
 	}
 	var items []ShoppingItem
-	for id, q := range need {
-		it := md.shoppingItem(id, int64(math.Ceil(q)), usedBy[id])
+	for id, q := range list.need {
+		it := md.shoppingItem(id, int64(math.Ceil(q)), list)
 		if it.Vendor > 0 {
 			r.Vendor = append(r.Vendor, it)
 			continue
@@ -177,9 +176,17 @@ func (a *Analyzer) Shopping(ctx context.Context, discordUserID int64, chars []li
 	return r, nil
 }
 
+// shoppingList is what the list's crafts need, by material: how many, the crafts' names, and the lowest of their
+// good prices for it (/now's, each at most that craft's break-even), when a craft buys it on the auction house.
+type shoppingList struct {
+	need   map[int64]float64
+	usedBy map[int64][]string
+	good   map[int64]int64
+}
+
 // shoppingCraft is one of the user's top crafts on the list: how many to make and when to sell. It adds what
-// they take to need, and the craft's name to usedBy for each.
-func (md *marketData) shoppingCraft(c Craft, need map[int64]float64, usedBy map[int64][]string) ShoppingCraft {
+// they take to the list.
+func (md *marketData) shoppingCraft(c Craft, list shoppingList) ShoppingCraft {
 	md.enrich(&c)
 	sc := ShoppingCraft{Craft: c, Crafts: 1}
 	if crafts, ok := weekCrafts(c); ok {
@@ -197,17 +204,24 @@ func (md *marketData) shoppingCraft(c Craft, need map[int64]float64, usedBy map[
 		md.pricer.expand(rg.item, float64(sc.Crafts*rg.quantity), 0, map[int64]bool{rc.product: true}, mats)
 	}
 	for id, q := range mats {
-		need[id] += q
-		if !slices.Contains(usedBy[id], c.Item) {
-			usedBy[id] = append(usedBy[id], c.Item)
+		list.need[id] += q
+		if !slices.Contains(list.usedBy[id], c.Item) {
+			list.usedBy[id] = append(list.usedBy[id], c.Item)
+		}
+	}
+	if c.Now != nil {
+		for _, m := range c.Now.Materials {
+			if prev, ok := list.good[m.ItemID]; !m.Fixed && (!ok || m.Good < prev) {
+				list.good[m.ItemID] = m.Good
+			}
 		}
 	}
 	return sc
 }
 
 // shoppingItem is a material for the list: its prices now and usually, and when it's cheapest.
-func (md *marketData) shoppingItem(id, quantity int64, usedBy []string) ShoppingItem {
-	it := ShoppingItem{ItemID: id, Item: md.items[id].Name(id), Quantity: quantity, For: usedBy}
+func (md *marketData) shoppingItem(id, quantity int64, list shoppingList) ShoppingItem {
+	it := ShoppingItem{ItemID: id, Item: md.items[id].Name(id), Quantity: quantity, For: list.usedBy[id]}
 	unit, how, _ := md.pricer.unitCost(id, Now, 0, map[int64]bool{})
 	if how == routeVendor {
 		it.Vendor = int64(math.Round(unit))
@@ -229,6 +243,9 @@ func (md *marketData) shoppingItem(id, quantity int64, usedBy []string) Shopping
 	it.Buy = t.BestTime(false)
 	if it.Buy.PartOK {
 		it.Good = int64(math.Round(usual * (1 + it.Buy.PartChange)))
+	}
+	if good, ok := list.good[id]; ok {
+		it.Good = min(it.Good, good)
 	}
 	best := 0.0
 	if it.Buy.PartOK {
