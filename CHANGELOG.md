@@ -6,6 +6,34 @@ Notable changes to azeroth-digest. The format follows
 
 ## [Unreleased]
 
+## [0.10.0] - 2026-11-17
+
+### Added
+
+- `/crates`: the cheapest Merchant's Favor right now, buying a Waylaid Crate
+  and what fills it: the 5 crates whose Favor costs least after the turn-in's
+  silver, each with its cheapest option (bought, or made with your recipes),
+  for crates your highest character can fill. Artisan crates are left out
+  until their rewards are known.
+- `/help`: what each command does, grouped by what it's for.
+
+### Changed
+
+- Run `mise run sync` after deploying, to register `/crates` and `/help`.
+- `/shopping`'s good price for a material is at most the break-even of every
+  craft that buys it, as in `/now`.
+
+### Fixed
+
+- Reminders start on the clock hour on daylight saving days.
+- Plan scores no longer read the scored days' prices for their usual prices.
+- `/now` counts a craft's profit now only when every price it needs is listed.
+- `/now` and `/plan` say when an item has no prices from the last 3 hours,
+  instead of using old ones as prices now.
+- `/remind` says when you have no digest professions to remind about.
+- `/now`, `/plan` and reminders say when they fail to read prices, instead
+  of answering as if there were none.
+
 ## [0.9.0] - 2026-11-12
 
 ### Added
@@ -29,17 +57,11 @@ Notable changes to azeroth-digest. The format follows
 - `/remind`: opt-in DMs at the start of a part of the day when it's time to
   buy or sell one of your crafts, by its plans or prices right now; daytime,
   or day and night. A new migration adds its tables.
-- `/help`: what each command does, grouped by what it's for.
-- `/crates`: the cheapest Merchant's Favor right now, buying a Waylaid Crate
-  and what fills it: the 5 crates whose Favor costs least after the turn-in's
-  silver, each with its cheapest option (bought, or made with your recipes),
-  for crates your highest character can fill. Artisan crates are left out
-  until their rewards are known.
 
 ### Changed
 
-- Run `mise run sync` after deploying, to register `/now`, `/shopping`,
-  `/remind`, `/crates` and `/help`.
+- Run `mise run sync` after deploying, to register `/now`, `/shopping` and
+  `/remind`.
 
 ## [0.8.0] - 2026-11-12
 
@@ -278,7 +300,8 @@ prices and links each user's characters and professions.
 - **Releases** publish `azeroth-digest_Linux_x86_64.tar.gz` and a checksums
   file to Forgejo.
 
-[Unreleased]: https://code.brihome.me/brian/azeroth-digest/compare/v0.9.0...HEAD
+[Unreleased]: https://code.brihome.me/brian/azeroth-digest/compare/v0.10.0...HEAD
+[0.10.0]: https://code.brihome.me/brian/azeroth-digest/compare/v0.9.0...v0.10.0
 [0.9.0]: https://code.brihome.me/brian/azeroth-digest/compare/v0.8.0...v0.9.0
 [0.8.0]: https://code.brihome.me/brian/azeroth-digest/compare/v0.7.0...v0.8.0
 [0.7.0]: https://code.brihome.me/brian/azeroth-digest/compare/v0.6.0...v0.7.0
