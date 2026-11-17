@@ -84,12 +84,14 @@ fi
 description = "Copy the production database to data/prod.db (a consistent backup over ssh azdg), to explore with db:duck"
 # One ssh connection: sqlite3 backs the live database up to a temporary file
 # on the VM (safe while it's written to), which streams back gzipped and is
-# deleted. data/ is gitignored. The copy holds users' Discord IDs and
+# deleted. The temporary file goes in /var/tmp, on disk: the VM's /tmp is a
+# tmpfs smaller than the database, and a full one shows up as "disk I/O
+# error". data/ is gitignored. The copy holds users' Discord IDs and
 # characters, so keep it on this machine.
 run = '''
 set -eu
 mkdir -p data
-${AZDG_SSH:-ssh azdg} 'set -e; f=$(mktemp); trap "rm -f $f" EXIT
+${AZDG_SSH:-ssh azdg} 'set -e; f=$(mktemp -p /var/tmp azdg-pull.XXXXXX); trap "rm -f $f" EXIT
   sqlite3 -readonly -cmd ".timeout 5000" /var/lib/azeroth-digest/azdg.db ".backup $f"
   gzip -1 -c "$f"' | gunzip > data/prod.db.part
 mv data/prod.db.part data/prod.db
