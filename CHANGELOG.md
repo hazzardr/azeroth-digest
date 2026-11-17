@@ -6,6 +6,14 @@ Notable changes to azeroth-digest. The format follows
 
 ## [Unreleased]
 
+## [0.10.1] - 2026-11-17
+
+### Fixed
+
+- The digest is sent again when one item is both a craft you know and a
+  recipe worth learning. Discord rejected its Details dropdown for listing
+  the item twice, so `/digest` didn't answer and scheduled digests failed.
+
 ## [0.10.0] - 2026-11-17
 
 ### Added
@@ -300,7 +308,8 @@ prices and links each user's characters and professions.
 - **Releases** publish `azeroth-digest_Linux_x86_64.tar.gz` and a checksums
   file to Forgejo.
 
-[Unreleased]: https://code.brihome.me/brian/azeroth-digest/compare/v0.10.0...HEAD
+[Unreleased]: https://code.brihome.me/brian/azeroth-digest/compare/v0.10.1...HEAD
+[0.10.1]: https://code.brihome.me/brian/azeroth-digest/compare/v0.10.0...v0.10.1
 [0.10.0]: https://code.brihome.me/brian/azeroth-digest/compare/v0.9.0...v0.10.0
 [0.9.0]: https://code.brihome.me/brian/azeroth-digest/compare/v0.8.0...v0.9.0
 [0.8.0]: https://code.brihome.me/brian/azeroth-digest/compare/v0.7.0...v0.8.0

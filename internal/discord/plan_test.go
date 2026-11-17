@@ -35,7 +35,11 @@ func strength() trends.Craft {
 func TestDigestCraftDetails(t *testing.T) {
 	slot := time.Date(2026, 11, 6, 9, 0, 0, 0, digest.Location)
 	r := fullReport()
-	r.Crafts, r.Learnable, r.Materials = []trends.Craft{strength()}, []trends.Craft{strength()}, r.Materials[:1]
+	// The learnable recipe makes another item: one made by both is listed once in Details
+	// (TestDetailsRowListsEachItemOnce).
+	learn := strength()
+	learn.ItemID = 9187
+	r.Crafts, r.Learnable, r.Materials = []trends.Craft{strength()}, []trends.Craft{learn}, r.Materials[:1]
 	r.Materials[0].SoldPerDay, r.Materials[0].SoldOK = 2468, true
 	text := DigestText(slot, testCharacters(1, 1), r)
 	for _, want := range []string{

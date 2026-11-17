@@ -532,10 +532,17 @@ func units(q float64) string {
 // "item:<item ID>" for anything else (/timing item).
 const detailsID = "/digest/details"
 
-// detailsRow is the digest's 🔎 Details dropdown: one option per listed item.
+// detailsRow is the digest's 🔎 Details dropdown: one option per listed item. An item can be listed twice (a
+// craft the user knows can also be made by a recipe they don't), but Discord rejects a dropdown with the same
+// value twice, so the first listing wins.
 func detailsRow(r trends.Report, icons map[int64]string) (discord.ActionRowComponent, bool) {
 	var options []discord.StringSelectMenuOption
+	seen := map[string]bool{}
 	add := func(value, name, desc string, item int64) {
+		if seen[value] {
+			return
+		}
+		seen[value] = true
 		o := discord.NewStringSelectMenuOption(truncate(name, 100), value).WithDescription(truncate(desc, 100))
 		if e, ok := emojiOf(icons[item]); ok {
 			o = o.WithEmoji(e)

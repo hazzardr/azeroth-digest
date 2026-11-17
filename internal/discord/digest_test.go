@@ -6,6 +6,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/disgoorg/disgo/discord"
+
 	"azeroth-digest/internal/digest"
 	"azeroth-digest/internal/link"
 	"azeroth-digest/internal/trends"
@@ -168,5 +170,32 @@ func TestDigestCardEmptyStates(t *testing.T) {
 				t.Errorf("digest with recipes pending says nothing is crafted:\n%s", text)
 			}
 		})
+	}
+}
+
+// The Details dropdown has each item once: fullReport lists its first crafts again as learnable, and Discord
+// rejects a dropdown with the same value twice (COMPONENT_OPTION_VALUE_DUPLICATED).
+func TestDetailsRowListsEachItemOnce(t *testing.T) {
+	r := fullReport()
+	row, ok := detailsRow(r, nil)
+	if !ok {
+		t.Fatal("no Details dropdown for a full report")
+	}
+	menu, ok := row.Components[0].(discord.StringSelectMenuComponent)
+	if !ok {
+		t.Fatalf("Details row holds %T, want a string select menu", row.Components[0])
+	}
+	seen := map[string]bool{}
+	for _, o := range menu.Options {
+		if seen[o.Value] {
+			t.Errorf("Details dropdown has %q twice", o.Value)
+		}
+		seen[o.Value] = true
+	}
+	if want := len(r.Crafts) + len(r.Materials); len(menu.Options) != want {
+		t.Errorf("Details dropdown has %d options, want %d (each craft and material once)", len(menu.Options), want)
+	}
+	if menu.Options[0].Description != "Your craft · Tailoring" {
+		t.Errorf("first option = %+v, want the craft the user knows, not the learnable recipe", menu.Options[0])
 	}
 }
