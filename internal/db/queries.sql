@@ -549,10 +549,12 @@ ORDER BY item_id, day, part;
 
 -- name: SearchPartItems :many
 -- Items with prices by part of day on an auction house whose name contains the query, names starting with it
--- first, for /timing's autocomplete.
+-- first, for /timing's autocomplete. Items the static API doesn't know have no name (''), which Discord rejects
+-- as a choice name, so they're left out.
 SELECT i.item_id, i.name, CAST(i.name LIKE sqlc.arg(query) || '%' AS INTEGER) AS starts
 FROM items i
 WHERE i.name LIKE '%' || sqlc.arg(query) || '%'
+  AND i.name != ''
   AND EXISTS (
       SELECT 1 FROM item_prices_parts p
       WHERE p.region = sqlc.arg(region) AND p.auction_house_id = sqlc.arg(auction_house_id)

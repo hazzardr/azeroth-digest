@@ -13,6 +13,8 @@ Notable changes to azeroth-digest. The format follows
 - The digest is sent again when one item is both a craft you know and a
   recipe worth learning. Discord rejected its Details dropdown for listing
   the item twice, so `/digest` didn't answer and scheduled digests failed.
+- `/timing`'s item suggestions no longer fail when the list would include an
+  item Battle.net doesn't know: those have no name, which Discord rejects.
 
 ## [0.10.0] - 2026-11-17
 

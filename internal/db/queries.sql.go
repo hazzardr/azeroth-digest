@@ -2365,6 +2365,7 @@ const searchPartItems = `-- name: SearchPartItems :many
 SELECT i.item_id, i.name, CAST(i.name LIKE ?1 || '%' AS INTEGER) AS starts
 FROM items i
 WHERE i.name LIKE '%' || ?1 || '%'
+  AND i.name != ''
   AND EXISTS (
       SELECT 1 FROM item_prices_parts p
       WHERE p.region = ?2 AND p.auction_house_id = ?3
@@ -2387,7 +2388,8 @@ type SearchPartItemsRow struct {
 }
 
 // Items with prices by part of day on an auction house whose name contains the query, names starting with it
-// first, for /timing's autocomplete.
+// first, for /timing's autocomplete. Items the static API doesn't know have no name (”), which Discord rejects
+// as a choice name, so they're left out.
 func (q *Queries) SearchPartItems(ctx context.Context, arg SearchPartItemsParams) ([]SearchPartItemsRow, error) {
 	rows, err := q.db.QueryContext(ctx, searchPartItems, arg.Query, arg.Region, arg.AuctionHouseID)
 	if err != nil {

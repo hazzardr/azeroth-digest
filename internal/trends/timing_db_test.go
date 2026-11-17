@@ -21,7 +21,8 @@ func partsFixture(t *testing.T) *trends.Analyzer {
 			(2728, 'Green Hills of Stranglethorn - Page 4', 'COMMON', 12, 0, 0, 0, '', '2026-11-07 00:00:00+00:00'),
 			(2320, 'Coarse Thread', 'COMMON', 7, 5, 10, 2, '', '2026-11-07 00:00:00+00:00'),
 			(17056, 'Light Feather', 'COMMON', 15, 0, 10, 2, '', '2026-11-07 00:00:00+00:00'),
-			(2512, 'Rough Arrow', 'COMMON', 6, 2, 10, 2, '', '2026-11-07 00:00:00+00:00')`)
+			(2512, 'Rough Arrow', 'COMMON', 6, 2, 10, 2, '', '2026-11-07 00:00:00+00:00'),
+			(777, '', '', -1, -1, 0, 0, '', '2026-11-07 00:00:00+00:00')`)
 	parts := map[int64][4]int64{
 		2589:  {100, 125, 100, 60}, // Linen Cloth, which the bolt recipe uses: cheap evenings
 		2996:  {100, 130, 100, 95}, // Bolt of Linen Cloth, which Tailoring makes: dear mornings
@@ -122,6 +123,18 @@ func TestItemTimingAndSearchFromTheDatabase(t *testing.T) {
 	}
 	if found, _ := a.SearchItems(t.Context(), nil, "vest"); len(found) != 0 {
 		t.Errorf("SearchItems(vest) = %+v: the vest has no prices by part", found)
+	}
+	// An empty query (the autocomplete opening) lists everything with prices by part, except item 777: the static
+	// API doesn't know it, so it has no name, and Discord rejects a choice with an empty name.
+	found, err = a.SearchItems(t.Context(), nil, "")
+	if err != nil || len(found) == 0 {
+		t.Fatalf("SearchItems('') = %+v, %v; want the items with prices by part", found, err)
+	}
+	for _, f := range found {
+		if f.Name == "" || f.ID == 777 {
+			t.Errorf("SearchItems('') = %+v, want no unnamed items", found)
+			break
+		}
 	}
 }
 
