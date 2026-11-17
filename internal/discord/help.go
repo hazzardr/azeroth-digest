@@ -56,6 +56,7 @@ var helpSections = []helpSection{
 			"item's whole day and week."},
 		{"flips", "Items to buy when they're usually cheap and resell when they're usually expensive."},
 		{"remind", "A DM when it's time to buy or sell one of your crafts. `when:Off` stops them."},
+		{"crates", "The cheapest Merchant's Favor right now: which Waylaid Crate to buy and what to fill it with."},
 	}},
 	{"🛠️ Other", []helpEntry{
 		{"ping", "Check that the bot is up."},

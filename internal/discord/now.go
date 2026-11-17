@@ -36,6 +36,15 @@ func nowCommand(d *Deps) SlashCommand {
 func handleCraftCommand(d *Deps, e *handler.CommandEvent, name, what string,
 	build func(context.Context, int64, []link.Character, time.Time) (discord.MessageUpdate, error),
 ) error {
+	return handleLinkedCommand(d, e, name, what, "recipes", true, build)
+}
+
+// handleLinkedCommand answers a command about the user's characters with no options, as handleCraftCommand does:
+// follows is what of the characters it follows, as in "/crates follows your characters' levels and recipes",
+// and professions is whether it needs professions chosen.
+func handleLinkedCommand(d *Deps, e *handler.CommandEvent, name, what, follows string, professions bool,
+	build func(context.Context, int64, []link.Character, time.Time) (discord.MessageUpdate, error),
+) error {
 	userID := callerID(e.User())
 	chars, err := d.Linker.Characters(e.Ctx, userID)
 	if err != nil {
@@ -43,9 +52,10 @@ func handleCraftCommand(d *Deps, e *handler.CommandEvent, name, what string,
 		return reply(e, "Something went wrong reading your account. Try again in a minute.")
 	}
 	if len(chars) == 0 {
-		return reply(e, "Link your Battle.net account with /link first; "+what+" follows your characters' recipes.")
+		return reply(e, "Link your Battle.net account with /link first; "+what+" follows your characters' "+
+			follows+".")
 	}
-	if !anySelected(chars) {
+	if professions && !anySelected(chars) {
 		return reply(e, "Choose your professions with /link first; "+what+" follows their recipes.")
 	}
 	if err := e.DeferCreateMessage(false, rest.WithCtx(e.Ctx)); err != nil {

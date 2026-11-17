@@ -50,6 +50,7 @@ func commandList(d *Deps) []SlashCommand {
 		planCommand(d),
 		nowCommand(d),
 		shoppingCommand(d),
+		cratesCommand(d),
 		remindCommand(d),
 		helpCommand,
 	}

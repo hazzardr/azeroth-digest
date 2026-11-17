@@ -30,11 +30,16 @@ Notable changes to azeroth-digest. The format follows
   buy or sell one of your crafts, by its plans or prices right now; daytime,
   or day and night. A new migration adds its tables.
 - `/help`: what each command does, grouped by what it's for.
+- `/crates`: the cheapest Merchant's Favor right now, buying a Waylaid Crate
+  and what fills it: the 5 crates whose Favor costs least after the turn-in's
+  silver, each with its cheapest option (bought, or made with your recipes),
+  for crates your highest character can fill. Artisan crates are left out
+  until their rewards are known.
 
 ### Changed
 
 - Run `mise run sync` after deploying, to register `/now`, `/shopping`,
-  `/remind` and `/help`.
+  `/remind`, `/crates` and `/help`.
 
 ## [0.8.0] - 2026-11-12
 

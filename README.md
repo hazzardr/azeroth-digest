@@ -114,6 +114,17 @@ Commands, all in the bot's DM:
   in its favor (buying only for crafts profitable at usual prices). At most 5
   to buy and 5 to sell; no DM when there's nothing. `/remind` alone shows
   the setting, and `when:Off` stops them. Unlinking deletes it.
+- `/crates` finds the cheapest Merchant's Favor right now, for when you have
+  no Waylaid Crates: which crate to buy on the auction house and which of its
+  options to fill it with. Each crate's cost is the crate plus its cheapest
+  option (bought, with enough listed, or crafted with your characters'
+  recipes) less the silver the turn-in pays, over the Favor it gives, at the
+  newest hourly snapshot's prices (25th percentile unit, as `/now`). It lists
+  the 5 cheapest, for crates your highest character on the market can fill
+  (level 10, or 20 for Expert), and needs `/link` but no professions chosen.
+  What fills each crate and what it pays are from beta datamining
+  (`gamedata.Crates`); Artisan crates are left out until their rewards are
+  known.
 - `/help` lists the commands, grouped by what they're for, with a line on
   each.
 
