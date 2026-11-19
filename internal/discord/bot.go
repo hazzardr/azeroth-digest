@@ -2,6 +2,8 @@ package discord
 
 import (
 	"context"
+	"crypto/ed25519"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -57,7 +59,8 @@ func commandList(d *Deps) []SlashCommand {
 }
 
 // The bot is DM-only: users install it to their own account (not to a server) and use its commands in their DM
-// with the bot. Every command sets both fields; TestCommandsAreDMOnly enforces it.
+// with the bot. Every command sets both fields; TestCommandsAreDMOnly enforces it. /link alone also runs
+// elsewhere (linkContexts), as the way in.
 var (
 	userInstall = []discord.ApplicationIntegrationType{discord.ApplicationIntegrationTypeUserInstall}
 	botDMOnly   = []discord.InteractionContextType{discord.InteractionContextTypeBotDM}
@@ -68,6 +71,8 @@ type Bot struct {
 	commands []SlashCommand
 	deps     *Deps
 	emoji    *itemEmoji
+	// publicKey checks the signature on Discord's webhook events. Connect reads it from the application.
+	publicKey ed25519.PublicKey
 }
 
 // NewBot builds the bot. deps may be nil when only syncing commands.
@@ -116,8 +121,12 @@ const readyPoll = 100 * time.Millisecond
 // bad token or a privileged intent the app isn't granted by closing the gateway after it opens, so without the
 // wait those failures would only show up in the background. ctx bounds the whole attempt.
 func (b *Bot) Connect(ctx context.Context) error {
-	if _, err := b.client.Rest.GetBotApplicationInfo(rest.WithCtx(ctx)); err != nil {
+	app, err := b.client.Rest.GetBotApplicationInfo(rest.WithCtx(ctx))
+	if err != nil {
 		return fmt.Errorf("check bot token: %w", err)
+	}
+	if b.publicKey, err = parsePublicKey(app.VerifyKey); err != nil {
+		return fmt.Errorf("read the application's public key: %w", err)
 	}
 	if err := b.client.OpenGateway(ctx); err != nil {
 		return fmt.Errorf("open gateway: %w", err)
@@ -139,6 +148,22 @@ func (b *Bot) Connect(ctx context.Context) error {
 		case <-ticker.C:
 		}
 	}
+}
+
+// PublicKey is the application's Ed25519 public key, which signs Discord's webhook events. It's set by Connect.
+func (b *Bot) PublicKey() ed25519.PublicKey {
+	return b.publicKey
+}
+
+func parsePublicKey(hexKey string) (ed25519.PublicKey, error) {
+	key, err := hex.DecodeString(hexKey)
+	if err != nil {
+		return nil, err
+	}
+	if len(key) != ed25519.PublicKeySize {
+		return nil, fmt.Errorf("%d bytes, want %d", len(key), ed25519.PublicKeySize)
+	}
+	return key, nil
 }
 
 // Check reports whether the gateway connection is up. disgo reconnects on its own after a drop, so a failure

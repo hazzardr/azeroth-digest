@@ -29,33 +29,51 @@ const (
 		"professions. Choose when it arrives with /schedule."
 )
 
+// linkContexts lets /link run in any chat, not just the bot's DM. Installing the app doesn't open a DM with the
+// bot, so someone whose welcome DM didn't arrive would otherwise have nowhere to start. Outside the bot's DM
+// every reply is ephemeral; once they link, NotifyLinked opens the DM, where the other commands work.
+var linkContexts = []discord.InteractionContextType{
+	discord.InteractionContextTypeBotDM,
+	discord.InteractionContextTypePrivateChannel,
+	discord.InteractionContextTypeGuild,
+}
+
 func linkCommand(d *Deps) SlashCommand {
 	return SlashCommand{
 		Metadata: discord.SlashCommandCreate{
 			Name:             "link",
 			Description:      "Link Battle.net, or see your linked characters and choose your digest's professions",
 			IntegrationTypes: userInstall,
-			Contexts:         botDMOnly,
+			Contexts:         linkContexts,
 		},
 		Path: "/link",
 		HandleFunc: func(_ discord.SlashCommandInteractionData, e *handler.CommandEvent) error {
+			// Outside the bot's DM, only the user sees the reply: it's their characters and login.
+			private := e.Context() != discord.InteractionContextTypeBotDM
+			send := func(msg discord.MessageCreate) error {
+				if private {
+					msg = msg.WithEphemeral(true)
+				}
+				return e.CreateMessage(msg, rest.WithCtx(e.Ctx))
+			}
 			userID := callerID(e.User())
 			// A link always stores at least one character (no characters fails the link), so having characters
 			// is being linked.
 			chars, err := d.Linker.Characters(e.Ctx, userID)
 			if err != nil {
 				slog.ErrorContext(e.Ctx, "list characters", slog.Any("err", err))
-				return reply(e, "Something went wrong reading your account. Try again in a minute.")
+				return send(discord.NewMessageCreate().
+					WithContent("Something went wrong reading your account. Try again in a minute."))
 			}
 			if len(chars) > 0 {
-				return e.CreateMessage(discord.NewMessageCreateV2(characterCard(charactersIntro, chars)...),
-					rest.WithCtx(e.Ctx))
+				return send(discord.NewMessageCreateV2(characterCard(charactersIntro, chars)...))
 			}
 			msg, err := loginMessage(e.Ctx, d, userID)
 			if err != nil {
-				return reply(e, "Something went wrong starting the link. Try again in a minute.")
+				return send(discord.NewMessageCreate().
+					WithContent("Something went wrong starting the link. Try again in a minute."))
 			}
-			return e.CreateMessage(msg, rest.WithCtx(e.Ctx))
+			return send(msg)
 		},
 	}
 }

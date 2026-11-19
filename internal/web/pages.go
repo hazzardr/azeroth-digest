@@ -84,8 +84,9 @@ materials are worth your time.</p>
 <ol class="steps">
 <li><strong>Add Azeroth Digest to your Discord account.</strong> It's installed to you, not to a server, so
 there's nothing to set up.</li>
-<li><strong>Link Battle.net.</strong> In your DM with Azeroth Digest, run <code>/link</code> and log in, so it
-knows your characters' professions and recipes.</li>
+<li><strong>Link Battle.net.</strong> Azeroth Digest sends you a DM to say hello. Press <strong>Link
+Battle.net</strong> there and log in, so it knows your characters' professions and recipes. No DM? Run
+<code>/link</code> in any chat.</li>
 <li><strong>Choose your professions.</strong> Tick the ones you want in your digest, and Azeroth Digest follows
 the auction house prices behind those recipes. Run <code>/link</code> again any time to change them.</li>
 </ol>

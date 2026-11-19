@@ -18,20 +18,25 @@ redirect URL on your Battle.net client. Then:
 ## Discord setup
 
 The bot works only in DMs: people install it to their own account, not to a
-server, and run its commands in their DM with the bot. In the Developer
-Portal:
+server, and run its commands in their DM with the bot. Installing doesn't
+open that DM, so the bot sends a welcome DM with a **Link Battle.net**
+button, and `/link` also works in any chat. In the Developer Portal:
 
 - **Installation:** under Installation Contexts, enable User Install (Guild
   Install isn't needed), and give User Install the `applications.commands`
   scope. People add the bot with the install link on that page.
 - **Bot:** no privileged gateway intents are needed.
+- **Webhooks:** set the Endpoint URL to `AZDG_BASE_URL` +
+  `/discord/events`, turn on Events, and select `APPLICATION_AUTHORIZED`
+  (the welcome DM). `APPLICATION_DEAUTHORIZED` is optional and only logged.
+  Discord tests the URL when you save it, so deploy first.
 - **Emojis:** the bot shows each item's icon next to it in the digest, as
   one of its own application emoji (named `item_<item ID>`, on the Emojis
   page). It uploads an item's icon the first time the item is in a digest,
   up to Discord's 2,000 per app. Don't rename them; delete one to have it
   uploaded again.
 
-Commands, all in the bot's DM:
+Commands, all in the bot's DM except `/link`:
 
 - `/link` links a Battle.net account and stores its WoW: Forever characters
   and professions. The bot then DMs a card of the characters with a **Choose
@@ -39,7 +44,8 @@ Commands, all in the bot's DM:
   professions (up to 5 characters, Discord's limit for one form). Once
   linked, `/link` shows that card again, with **Relink** (to pick up new
   characters) and **Unlink** (deletes the link, characters, choices and
-  schedule, after a confirmation).
+  schedule, after a confirmation). `/link` also runs in other DMs and
+  servers, where only the person who ran it sees the reply.
 - `/schedule` sets when the digest DM arrives: once a day at 9 AM or 6 PM,
   or twice a day, Eastern time (New York, so it holds through daylight
   saving), on the days you pick. There's no digest until you set one.
@@ -227,6 +233,13 @@ and run `azeroth-digest serve`. They can rely on the following.
 - **Serving:** plain HTTP on `AZDG_HOST:PORT`; TLS ends in front of it.
   `GET /` is a public landing page with an **Add to Discord** button (the
   user-install link), for sharing the bot.
+- **Discord events:** `POST /discord/events` receives Discord's webhook
+  events, so it must be reachable at `AZDG_BASE_URL` + `/discord/events`.
+  Discord signs each one; the app checks it with the application's public
+  key, read from Discord at startup, and answers a bad signature with `401`.
+  An install by a user (`APPLICATION_AUTHORIZED`) gets a welcome DM, sent
+  after the `204`. The startup log line `http listening` shows the full
+  URL as `discord_events`.
 - **Battle.net login:** `/link` sends people to Battle.net, which redirects
   back to `AZDG_BASE_URL` + `/auth/battlenet/callback`. That exact URL must be
   registered on the Battle.net client, and `/auth/` is the path to rate-limit

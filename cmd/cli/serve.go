@@ -125,10 +125,11 @@ func (s *ServeCommand) Run() error {
 
 	routes := &web.Server{
 		InstallURL: bot.InstallURL(), Checks: checks, Linker: linker, OnLinked: bot.NotifyLinked,
+		DiscordKey: bot.PublicKey(), OnInstalled: bot.Welcome,
 	}
 	servers, served := startHTTP(ctx, ln, routes.Routes(), sqlDB)
 	slog.InfoContext(ctx, "http listening", slog.String("addr", ln.http.Addr().String()),
-		slog.String("battlenet_redirect", linker.OAuth.RedirectURL))
+		slog.String("battlenet_redirect", linker.OAuth.RedirectURL), slog.String("discord_events", baseURL+web.EventsPath))
 
 	scraper := &pricing.Scraper{Client: client, DB: sqlDB}
 	var wg sync.WaitGroup

@@ -6,6 +6,26 @@ Notable changes to azeroth-digest. The format follows
 
 ## [Unreleased]
 
+## [0.11.0] - 2026-11-18
+
+### Added
+
+- New users get a welcome DM when they add Azeroth Digest to their account,
+  with a **Link Battle.net** button. Adding the app doesn't open a DM with
+  it, so people had nowhere to run `/link`. To turn it on, deploy, then in
+  the Developer Portal's Webhooks page set the Endpoint URL to
+  `AZDG_BASE_URL` + `/discord/events`, turn on Events and select
+  `APPLICATION_AUTHORIZED`. The server answers Discord's webhook events at
+  `POST /discord/events`, which your proxy must pass through.
+
+### Changed
+
+- `/link` works in any chat, not just the bot's DM. Outside the DM only you
+  see its replies. Run `mise run sync` (or `azeroth-digest bot sync`) after
+  deploying so Discord offers it there.
+- The landing page says to look for the welcome DM, or to run `/link` in any
+  chat, instead of running `/link` in a DM that doesn't exist yet.
+
 ## [0.10.1] - 2026-11-17
 
 ### Fixed
@@ -310,7 +330,8 @@ prices and links each user's characters and professions.
 - **Releases** publish `azeroth-digest_Linux_x86_64.tar.gz` and a checksums
   file to Forgejo.
 
-[Unreleased]: https://code.brihome.me/brian/azeroth-digest/compare/v0.10.1...HEAD
+[Unreleased]: https://code.brihome.me/brian/azeroth-digest/compare/v0.11.0...HEAD
+[0.11.0]: https://code.brihome.me/brian/azeroth-digest/compare/v0.10.1...v0.11.0
 [0.10.1]: https://code.brihome.me/brian/azeroth-digest/compare/v0.10.0...v0.10.1
 [0.10.0]: https://code.brihome.me/brian/azeroth-digest/compare/v0.9.0...v0.10.0
 [0.9.0]: https://code.brihome.me/brian/azeroth-digest/compare/v0.8.0...v0.9.0

@@ -1,8 +1,10 @@
-// Package web is the HTTP side of the serve process: health checks now, the Battle.net link callback later.
+// Package web is the HTTP side of the serve process: the landing page, health checks, the Battle.net link
+// callback and Discord's webhook events.
 package web
 
 import (
 	"context"
+	"crypto/ed25519"
 	"encoding/json/v2"
 	"errors"
 	"fmt"
@@ -64,6 +66,12 @@ type Server struct {
 	Linker     Linker
 	// OnLinked runs after a successful link, e.g. to DM the user a summary. Optional.
 	OnLinked func(context.Context, link.Linked)
+	// DiscordKey is the Discord application's public key, which signs its webhook events. Nil serves no
+	// EventsPath.
+	DiscordKey ed25519.PublicKey
+	// OnInstalled runs after someone installs the app to their account, e.g. to DM them a welcome. It runs
+	// after the event is answered, with a context of its own. Optional.
+	OnInstalled func(ctx context.Context, discordUserID int64)
 }
 
 // Linker completes Battle.net links; *link.Linker implements it.
@@ -80,6 +88,9 @@ func (s *Server) Routes() http.Handler {
 	mux.HandleFunc("GET /apple-touch-icon.png", serveIcon("apple-touch-icon.png"))
 	mux.HandleFunc("GET /healthz", healthz(s.Checks))
 	mux.HandleFunc("GET "+CallbackPath, s.battlenetCallback)
+	if s.DiscordKey != nil {
+		mux.HandleFunc("POST "+EventsPath, s.discordEvents)
+	}
 	return requestLog(mux)
 }
 
