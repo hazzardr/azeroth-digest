@@ -16,6 +16,7 @@ import (
 	"syscall"
 	"time"
 
+	"azeroth-digest/internal/addon"
 	"azeroth-digest/internal/blizzard"
 	"azeroth-digest/internal/db"
 	"azeroth-digest/internal/digest"
@@ -55,9 +56,22 @@ type ServeCommand struct {
 	// MetricsAddr serves /metrics on a listener of its own, so it stays off whatever exposes the main one.
 	MetricsAddr string `env:"AZDG_METRICS_ADDR" help:"host:port to serve Prometheus /metrics on. Empty: off."`
 
+	// AddonTokens turns on the addon's data file download; each name=token is one person's sync.
+	AddonTokens string `env:"AZDG_ADDON_TOKENS" help:"name=token,... allowed addon data; empty: off." hidden:""`
+	// addonClients is AddonTokens, parsed by AfterApply.
+	addonClients []addon.Client
+
 	Region       string `default:"us" enum:"us,eu,kr,tw" env:"AZDG_REGION" help:"API region to scrape."`
 	Ruleset      []int  `default:"1"                                       help:"Ruleset IDs to scrape."`
 	ScrapeMinute int    `default:"20"                                      help:"Minute past each hour to scrape."`
+}
+
+// AfterApply checks AZDG_ADDON_TOKENS as the command line is read. It's parsed here, not by kong, because kong
+// quotes a bad value in its error, and this one holds tokens.
+func (s *ServeCommand) AfterApply() error {
+	var err error
+	s.addonClients, err = addon.ParseTokens(s.AddonTokens)
+	return err
 }
 
 func (s *ServeCommand) Run() error {
@@ -123,9 +137,10 @@ func (s *ServeCommand) Run() error {
 	}
 	slog.InfoContext(ctx, "startup checks passed")
 
+	addonData := addonServer(ctx, s.addonClients, &trends.Analyzer{DB: sqlDB, Region: string(region)}, baseURL)
 	routes := &web.Server{
 		InstallURL: bot.InstallURL(), Checks: checks, Linker: linker, OnLinked: bot.NotifyLinked,
-		DiscordKey: bot.PublicKey(), OnInstalled: bot.Welcome,
+		DiscordKey: bot.PublicKey(), OnInstalled: bot.Welcome, AddonData: addonData.Handler(),
 	}
 	servers, served := startHTTP(ctx, ln, routes.Routes(), sqlDB)
 	slog.InfoContext(ctx, "http listening", slog.String("addr", ln.http.Addr().String()),
@@ -134,7 +149,9 @@ func (s *ServeCommand) Run() error {
 	scraper := &pricing.Scraper{Client: client, DB: sqlDB}
 	var wg sync.WaitGroup
 	wg.Go(func() {
-		pricing.Hourly(ctx, s.ScrapeMinute, func(ctx context.Context) { hourly(ctx, scraper, linker, catalog, s.Ruleset) })
+		pricing.Hourly(ctx, s.ScrapeMinute, func(ctx context.Context) {
+			hourly(ctx, scraper, linker, catalog, s.Ruleset, addonData)
+		})
 	})
 	// Digest DMs at 9 AM and 6 PM New York time, for whoever has them scheduled.
 	digests := &digest.Sender{
@@ -216,10 +233,36 @@ func startHTTP(ctx context.Context, ln listeners, routes http.Handler, sqlDB *sq
 	return servers, served
 }
 
+// addonServer is the addon data download for AZDG_ADDON_TOKENS' clients, or nil (downloads off) for none.
+func addonServer(ctx context.Context, clients []addon.Client, analyzer *trends.Analyzer, baseURL string) *addon.Server {
+	if len(clients) == 0 {
+		return nil
+	}
+	names := make([]string, len(clients))
+	for i, c := range clients {
+		names[i] = c.Name
+	}
+	metrics.StartAddonClients(names)
+	slog.InfoContext(ctx, "addon data download on", slog.String("url", baseURL+addon.DataPath),
+		slog.Any("clients", names))
+	return &addon.Server{Analyzer: analyzer, Clients: clients}
+}
+
+// buildAddonData builds the addon's data file after a scrape, when downloads are on. A failure keeps serving the
+// last build, and the next hour tries again.
+func buildAddonData(ctx context.Context, s *addon.Server) {
+	if s == nil {
+		return
+	}
+	if err := s.Build(ctx, time.Now()); err != nil && ctx.Err() == nil {
+		slog.WarnContext(ctx, "build addon data", slog.Any("err", err))
+	}
+}
+
 // hourly is the work after each auction house publication. Every step keeps going after a failure, which it
 // logs, and the next hour retries.
 func hourly(ctx context.Context, scraper *pricing.Scraper, linker *link.Linker, catalog *gamedata.Catalog,
-	rulesets []int,
+	rulesets []int, addonData *addon.Server,
 ) {
 	_ = scraper.ScrapeRulesets(ctx, rulesets, nil) // each AH's failure is already logged
 	// Keep characters' professions current: those in someone's digest, and those with none yet.
@@ -240,6 +283,8 @@ func hourly(ctx context.Context, scraper *pricing.Scraper, linker *link.Linker, 
 	if _, err := scraper.RollUp(ctx); err != nil && ctx.Err() == nil {
 		slog.WarnContext(ctx, "roll up prices", slog.Any("err", err))
 	}
+	// The addon's data file, from the new snapshot and summaries.
+	buildAddonData(ctx, addonData)
 }
 
 // shutdown stops the HTTP servers, giving requests in flight shutdownTimeout, and waits for the scrape to stop.

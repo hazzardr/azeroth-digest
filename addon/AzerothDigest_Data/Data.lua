@@ -1,0 +1,3 @@
+-- Azeroth Digest price history goes here. This placeholder sets nothing:
+-- `azeroth-digest addon sync` replaces it with the bot's latest file, and the
+-- game reads it at login or /reload.

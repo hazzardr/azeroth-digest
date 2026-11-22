@@ -1,0 +1,12 @@
+## Interface: 16001
+## Title: Azeroth Digest
+## Notes: Price history and trends from the Azeroth Digest bot in your tooltips, and item groups.
+## Author: Azeroth Digest
+## Version: 0.1.0
+## SavedVariables: AzerothDigestDB
+## OptionalDeps: AzerothDigest_Data, DaylightUI
+
+Core.lua
+Groups.lua
+Tooltip.lua
+Daylight.lua

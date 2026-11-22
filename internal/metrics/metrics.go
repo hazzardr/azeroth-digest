@@ -4,6 +4,8 @@
 //
 // Nothing here is per user: the bot is public, so a Discord ID label would grow without bound. Who ran what is
 // in the log, one line per interaction.
+// The one exception is the addon data download's client label: its values are the names in AZDG_ADDON_TOKENS,
+// which the operator hands out, so they stay few.
 package metrics
 
 import (
@@ -108,6 +110,61 @@ var GearSold = factory.NewCounter(prometheus.CounterOpts{
 	Help: "Estimated crafted gear sold, over every auction house: a lower bound.",
 })
 
+// Addon data download results, for AddonDownloads' result label.
+const (
+	AddonOK           = "ok"           // sent the file
+	AddonNotModified  = "not_modified" // the client has it already (304)
+	AddonUnauthorized = "unauthorized" // no token, or an unknown one (401)
+	AddonUnavailable  = "unavailable"  // no file built yet (503)
+)
+
+// AddonUnknownClient is AddonDownloads' client label for a request whose token matched no name.
+const AddonUnknownClient = "unknown"
+
+// AddonDownloads counts requests for the addon's data file by client (the token's name in AZDG_ADDON_TOKENS) and
+// result.
+var AddonDownloads = factory.NewCounterVec(prometheus.CounterOpts{
+	Name: "azdg_addon_downloads_total",
+	Help: "Addon data file requests, by client (token name, or unknown) and result.",
+}, []string{"client", resultLabel})
+
+// Addon data file build results, for AddonExports' result label.
+const (
+	ExportOK     = "ok"
+	ExportFailed = "failed"
+)
+
+// AddonExports counts builds of the addon's data file by result.
+var AddonExports = factory.NewCounterVec(prometheus.CounterOpts{
+	Name: "azdg_addon_exports_total",
+	Help: "Builds of the addon data file, by result.",
+}, []string{resultLabel})
+
+// AddonExportTime is when the addon data file being served was built, and AddonExportItems how many items it has.
+var (
+	AddonExportTime = factory.NewGauge(prometheus.GaugeOpts{
+		Name: "azdg_addon_export_timestamp_seconds",
+		Help: "When the addon data file being served was built; 0 for none yet.",
+	})
+	AddonExportItems = factory.NewGauge(prometheus.GaugeOpts{
+		Name: "azdg_addon_export_items",
+		Help: "Items in the addon data file being served, over every market.",
+	})
+)
+
+// StartAddonClients starts each client's download series at 0, so a client that never pulls still has a series
+// for an alert to find.
+func StartAddonClients(names []string) {
+	for _, n := range append(names, AddonUnknownClient) {
+		for _, r := range []string{AddonOK, AddonNotModified, AddonUnauthorized, AddonUnavailable} {
+			if (n == AddonUnknownClient) != (r == AddonUnauthorized) { // only unknown tokens are refused
+				continue
+			}
+			AddonDownloads.WithLabelValues(n, r)
+		}
+	}
+}
+
 // Start every bounded series at 0, so the first link or digest after a restart shows up in increase().
 func init() {
 	for _, r := range []string{LinkLinked, LinkCancelled, LinkIncomplete, LinkExpired, LinkNoCharacters, LinkFailed} {
@@ -119,6 +176,9 @@ func init() {
 	for _, s := range []string{SalesEstimated, SalesNone} {
 		CommoditySnapshots.WithLabelValues(s)
 		GearSnapshots.WithLabelValues(s)
+	}
+	for _, r := range []string{ExportOK, ExportFailed} {
+		AddonExports.WithLabelValues(r)
 	}
 }
 

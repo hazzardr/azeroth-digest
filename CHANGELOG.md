@@ -6,6 +6,29 @@ Notable changes to azeroth-digest. The format follows
 
 ## [Unreleased]
 
+## [0.12.0] - 2026-11-22
+
+### Added
+
+- An addon for WoW: Forever, in `addon/`: the bot's price history in item
+  tooltips (7- and 30-day usual prices, trend, sales a day, cheapest and
+  dearest times of day) and item groups, which also show in Daylight UI's
+  bags.
+- `azeroth-digest addon sync` downloads the addon's data into the game's
+  AddOns folder, once or `--every 1h`. Releases now include Windows and macOS
+  builds for it.
+- `azeroth-digest addon export` writes the addon's data file from a local
+  database.
+- `serve` builds the addon's data after each hourly run and serves it at
+  `GET /addon/data.lua` to the tokens in the new `AZDG_ADDON_TOKENS`
+  (`name=token,...`). Unset, there's no download. Each request logs the
+  token's name and the client address, and the new
+  `azdg_addon_downloads_total{client,result}`,
+  `azdg_addon_exports_total{result}`,
+  `azdg_addon_export_timestamp_seconds` and `azdg_addon_export_items`
+  metrics count downloads and builds. Your proxy must pass `/addon/`
+  through.
+
 ## [0.11.0] - 2026-11-18
 
 ### Added
@@ -330,7 +353,8 @@ prices and links each user's characters and professions.
 - **Releases** publish `azeroth-digest_Linux_x86_64.tar.gz` and a checksums
   file to Forgejo.
 
-[Unreleased]: https://code.brihome.me/brian/azeroth-digest/compare/v0.11.0...HEAD
+[Unreleased]: https://code.brihome.me/brian/azeroth-digest/compare/v0.12.0...HEAD
+[0.12.0]: https://code.brihome.me/brian/azeroth-digest/compare/v0.11.0...v0.12.0
 [0.11.0]: https://code.brihome.me/brian/azeroth-digest/compare/v0.10.1...v0.11.0
 [0.10.1]: https://code.brihome.me/brian/azeroth-digest/compare/v0.10.0...v0.10.1
 [0.10.0]: https://code.brihome.me/brian/azeroth-digest/compare/v0.9.0...v0.10.0

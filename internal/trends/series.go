@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
+	"math"
 	"slices"
 	"time"
 
@@ -53,7 +54,9 @@ const (
 // and the average units listed, counting hours or days it wasn't listed as none. OK is false when the window
 // doesn't have enough data: too few hours or days recorded, or the item listed in fewer than half of them.
 type Stat struct {
-	Price  int64
+	Price int64
+	// Mean is the mean of the same hourly or daily prices, rounded to the copper.
+	Mean   int64
 	Supply float64
 	OK     bool
 }
@@ -255,5 +258,10 @@ func summarize(points []point, expected, minExpected int) Stat {
 	}
 	slices.Sort(prices)
 	st.Price, st.OK = prices[(len(prices)-1)/2], true
+	var sum float64
+	for _, p := range prices {
+		sum += float64(p)
+	}
+	st.Mean = int64(math.Round(sum / float64(len(prices))))
 	return st
 }

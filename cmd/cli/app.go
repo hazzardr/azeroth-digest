@@ -6,4 +6,5 @@ type App struct {
 	Pricing  PricingCommand  `cmd:"" help:"Perform pricing actions."`
 	Digest   DigestCommand   `cmd:"" help:"Digest DM actions."`
 	Gamedata GamedataCommand `cmd:"" help:"Static game data: recipes and items."`
+	Addon    AddonCommand    `cmd:"" help:"The in-game addon's price history: download it, or export it."`
 }

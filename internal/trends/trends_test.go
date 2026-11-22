@@ -16,7 +16,10 @@ func TestSummarize(t *testing.T) {
 		expected, min int
 		want          Stat
 	}{
-		{"median of the hours priced, supply over every hour", listed, 6, 6, Stat{Price: 20, Supply: 20.0 / 6, OK: true}},
+		{"median of the hours priced, supply over every hour", listed, 6, 6,
+			Stat{Price: 20, Mean: 20, Supply: 20.0 / 6, OK: true}},
+		{"mean apart from the median", []point{{price(10), 1}, {price(20), 1}, {price(61), 1}}, 3, 3,
+			Stat{Price: 20, Mean: 30, Supply: 1, OK: true}},
 		{"too few hours recorded", listed, 5, 6, Stat{}},
 		{"priced in under half the hours", listed, 8, 6, Stat{Supply: 20.0 / 8}},
 		{"nothing recorded", nil, 0, 0, Stat{}},

@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"time"
 
+	"azeroth-digest/internal/addon"
 	"azeroth-digest/internal/link"
 )
 
@@ -72,6 +73,8 @@ type Server struct {
 	// OnInstalled runs after someone installs the app to their account, e.g. to DM them a welcome. It runs
 	// after the event is answered, with a context of its own. Optional.
 	OnInstalled func(ctx context.Context, discordUserID int64)
+	// AddonData serves GET addon.DataPath, the addon's data file. Nil serves none (404).
+	AddonData http.Handler
 }
 
 // Linker completes Battle.net links; *link.Linker implements it.
@@ -90,6 +93,9 @@ func (s *Server) Routes() http.Handler {
 	mux.HandleFunc("GET "+CallbackPath, s.battlenetCallback)
 	if s.DiscordKey != nil {
 		mux.HandleFunc("POST "+EventsPath, s.discordEvents)
+	}
+	if s.AddonData != nil {
+		mux.Handle("GET "+addon.DataPath, s.AddonData)
 	}
 	return requestLog(mux)
 }

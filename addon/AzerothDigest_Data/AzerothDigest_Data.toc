@@ -1,0 +1,8 @@
+## Interface: 16001
+## Title: Azeroth Digest Data
+## Notes: Price history for Azeroth Digest. Data.lua is replaced by `azeroth-digest addon sync`.
+## Author: Azeroth Digest
+## Version: 1
+## LoadOnDemand: 0
+
+Data.lua

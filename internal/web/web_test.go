@@ -89,3 +89,20 @@ func TestCheckAll(t *testing.T) {
 		t.Errorf("CheckAll with passing checks = %v", err)
 	}
 }
+
+func TestAddonDataRoute(t *testing.T) {
+	get := func(s *web.Server) int {
+		rr := httptest.NewRecorder()
+		s.Routes().ServeHTTP(rr, httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/addon/data.lua", nil))
+		return rr.Code
+	}
+	if code := get(&web.Server{}); code != http.StatusNotFound {
+		t.Errorf("downloads off: %d, want 404", code)
+	}
+	served := &web.Server{AddonData: http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusTeapot)
+	})}
+	if code := get(served); code != http.StatusTeapot {
+		t.Errorf("downloads on: %d, want the addon handler's answer", code)
+	}
+}

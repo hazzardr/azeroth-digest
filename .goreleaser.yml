@@ -14,11 +14,24 @@ builds:
           - CGO_ENABLED=0
       goos:
           - linux
+          - windows
+          - darwin
       goarch:
           - amd64
+          - arm64
+      # The server is linux/amd64. The others are for `azeroth-digest addon
+      # sync` on the computer that plays.
+      ignore:
+          - goos: linux
+            goarch: arm64
+          - goos: windows
+            goarch: arm64
 
 archives:
     - formats: ["tar.gz"]
+      format_overrides:
+          - goos: windows
+            formats: ["zip"]
       # Matches `uname`, e.g. azeroth-digest_Linux_x86_64.tar.gz.
       name_template: >-
           {{ .ProjectName }}_
