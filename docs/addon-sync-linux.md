@@ -78,6 +78,37 @@ AZDG_ADDON_TOKEN=<your token>
 AZDG_ADDONS_DIR="/home/<you>/Games/battlenet/drive_c/Program Files (x86)/World of Warcraft/_forever_/Interface/AddOns"
 ```
 
+To paste the token in without it showing on screen or landing in your shell
+history, write it with `read -s` instead of the editor:
+
+```sh
+read -rsp 'Token: ' token && echo &&
+  printf 'AZDG_ADDON_TOKEN=%s\n' "$token" >> ~/.config/azeroth-digest/addon-sync.env &&
+  unset token
+```
+
+### The token in your shell
+
+The timer reads this file itself: a systemd service doesn't see your shell's
+variables, so an `export` in `~/.bashrc` wouldn't reach it. To run the sync by
+hand as well (to test it, or after changing a setting), load the same file
+into your shell rather than keeping a second copy of the token:
+
+```sh
+set -a; . ~/.config/azeroth-digest/addon-sync.env; set +a
+azeroth-digest addon sync
+```
+
+`set -a` exports every variable the file sets, so the program sees them. To
+have them in every terminal, add that first line to `~/.bashrc` (or
+`~/.zshrc`). In fish, which doesn't read this format, add
+`export (grep -v -e '^#' -e '^$' ~/.config/azeroth-digest/addon-sync.env | string replace -a '"' '')`
+to `~/.config/fish/config.fish`.
+
+Keep the token out of the command line itself (`AZDG_ADDON_TOKEN=... azeroth-digest ...`):
+it ends up in your shell history, and other users on the computer can see a
+running program's command line.
+
 ## 5. The timer
 
 `~/.config/systemd/user/azdg-sync.service`:
