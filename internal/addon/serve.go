@@ -143,6 +143,9 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		label = metrics.AddonUnknownClient
 	}
 	metrics.AddonDownloads.WithLabelValues(label, result).Inc()
+	if result == metrics.AddonOK || result == metrics.AddonNotModified {
+		metrics.AddonLastPull.WithLabelValues(label).SetToCurrentTime()
+	}
 	level := slog.LevelInfo
 	if result == metrics.AddonUnauthorized {
 		level = slog.LevelWarn

@@ -378,6 +378,7 @@ and run `azeroth-digest serve`. They can rely on the following.
   | `azdg_gear_snapshots_total{sales}` | counter | Auctions (gear) snapshots stored: `estimated` (crafted gear's sales worked out from the one before) or `none` |
   | `azdg_estimated_gear_sold_total` | counter | Estimated crafted gear sold, over every auction house |
   | `azdg_addon_downloads_total{client,result}` | counter | Addon data requests: `client` is the token's name, or `unknown` for a refused token; `result` is `ok`, `not_modified` (`304`), `unauthorized` (`401`, only for `unknown`) or `unavailable` (`503`). Every configured name starts at 0 |
+  | `azdg_addon_last_pull_timestamp_seconds{client}` | gauge | When each token's name last pulled the file (`ok` or `not_modified`); absent until its first pull after a start |
   | `azdg_addon_exports_total{result}` | counter | Builds of the addon data file: `ok` or `failed` (the last good one is still served) |
   | `azdg_addon_export_timestamp_seconds` | gauge | When the addon data file being served was built; 0 before the first |
   | `azdg_addon_export_items` | gauge | Items in that file |

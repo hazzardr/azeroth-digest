@@ -128,6 +128,12 @@ var AddonDownloads = factory.NewCounterVec(prometheus.CounterOpts{
 	Help: "Addon data file requests, by client (token name, or unknown) and result.",
 }, []string{"client", resultLabel})
 
+// AddonLastPull is when each client last got the data file or was told it had it (ok or not_modified).
+var AddonLastPull = factory.NewGaugeVec(prometheus.GaugeOpts{
+	Name: "azdg_addon_last_pull_timestamp_seconds",
+	Help: "When each client (token name) last pulled the addon data file, ok or not modified; absent until then.",
+}, []string{"client"})
+
 // Addon data file build results, for AddonExports' result label.
 const (
 	ExportOK     = "ok"

@@ -24,6 +24,7 @@ Notable changes to azeroth-digest. The format follows
   (`name=token,...`). Unset, there's no download. Each request logs the
   token's name and the client address, and the new
   `azdg_addon_downloads_total{client,result}`,
+  `azdg_addon_last_pull_timestamp_seconds{client}`,
   `azdg_addon_exports_total{result}`,
   `azdg_addon_export_timestamp_seconds` and `azdg_addon_export_items`
   metrics count downloads and builds. Your proxy must pass `/addon/`

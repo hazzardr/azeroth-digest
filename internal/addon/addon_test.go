@@ -111,6 +111,12 @@ func TestServeHTTP(t *testing.T) {
 			t.Errorf("%s counted %v, want %v", key, got, want)
 		}
 	}
+	for _, client := range []string{"brian", "alex"} {
+		last := time.Unix(int64(testutil.ToFloat64(metrics.AddonLastPull.WithLabelValues(client))), 0)
+		if time.Since(last) > time.Minute {
+			t.Errorf("%s's last pull = %v, want just now", client, last)
+		}
+	}
 }
 
 func TestSync(t *testing.T) {
