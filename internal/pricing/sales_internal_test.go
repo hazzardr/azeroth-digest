@@ -8,8 +8,14 @@ import (
 	"azeroth-digest/internal/blizzard"
 )
 
+// commodity is a listing with hours left; timed sets its bucket of time left instead.
 func commodity(id int64, item, quantity int, price int64) blizzard.Commodity {
-	return blizzard.Commodity{ID: id, Item: blizzard.Item{ID: item}, Quantity: quantity, UnitPrice: price}
+	return timed(id, item, quantity, price, "LONG")
+}
+
+func timed(id int64, item, quantity int, price int64, timeLeft string) blizzard.Commodity {
+	return blizzard.Commodity{ID: id, Item: blizzard.Item{ID: item}, Quantity: quantity, UnitPrice: price,
+		TimeLeft: timeLeft}
 }
 
 func TestUnitsSoldSweepsCheapestFirst(t *testing.T) {
@@ -87,5 +93,79 @@ func TestCompareNeedsTheSnapshotBefore(t *testing.T) {
 	}
 	if _, ok := compare(113, at, kindCommodities, listing); ok {
 		t.Error("out of order: no estimate")
+	}
+}
+
+// TestUnitsSoldSkipsOnlyWhatCouldHaveExpired: a gone commodity listing counts as sold unless it could have
+// expired by the publication it's gone from. That needs the publication before prev too: a listing new since
+// then was posted after it, for 2 hours at least.
+func TestUnitsSoldSkipsOnlyWhatCouldHaveExpired(t *testing.T) {
+	at := time.Date(2026, 11, 22, 16, 25, 6, 0, time.UTC)
+	before := listCommodities(at.Add(-time.Hour), []blizzard.Commodity{
+		timed(1, 10, 5, 100, "LONG"),   // MEDIUM since: at least 1h left at prev
+		timed(2, 10, 6, 101, "MEDIUM"), // MEDIUM since: may have run out
+		timed(3, 10, 7, 102, "SHORT"),
+	})
+	prev := listCommodities(at, []blizzard.Commodity{
+		timed(1, 10, 5, 100, "MEDIUM"),
+		timed(2, 10, 6, 101, "MEDIUM"),
+		timed(3, 10, 7, 102, "SHORT"),
+		timed(4, 10, 8, 103, "MEDIUM"), // new: a 2-hour post, an hour old at most
+		timed(5, 10, 9, 104, "LONG"),   // still there at cur: ends the run
+	})
+	prev.boundExpiry(before)
+	// The next publication is a few seconds past the hour, as they are.
+	cur := listCommodities(at.Add(time.Hour+5*time.Second), []blizzard.Commodity{timed(5, 10, 9, 104, "LONG")})
+	if got, want := unitsSold(prev, cur), map[int64]int64{10: 5 + 8}; !maps.Equal(got, want) {
+		t.Errorf("unitsSold = %v, want %v: the one that was LONG and the new 2-hour post", got, want)
+	}
+
+	// Without the publication before (the first comparison after a start), every MEDIUM listing may have run out.
+	prev = listCommodities(at, []blizzard.Commodity{timed(1, 10, 5, 100, "MEDIUM"), timed(5, 10, 9, 104, "LONG")})
+	if got := unitsSold(prev, cur); len(got) != 0 {
+		t.Errorf("unitsSold = %v without the publication before, want none", got)
+	}
+}
+
+// TestUnitsSoldSkipsReposts: a gone commodity listing with a new listing of the same size at or below its price
+// in cur was most likely pulled when undercut and posted again: not a sale, and the run goes on past it.
+func TestUnitsSoldSkipsReposts(t *testing.T) {
+	at := time.Date(2026, 11, 22, 16, 25, 6, 0, time.UTC)
+	prev := listCommodities(at, []blizzard.Commodity{
+		commodity(1, 10, 20, 100), // reposted at 95
+		commodity(2, 10, 20, 100), // same size, but only one new listing of 20: sold
+		commodity(3, 10, 7, 110),  // a new 7 at 120 is above it: sold
+		commodity(4, 10, 9, 130),  // still there: ends the run
+	})
+	cur := listCommodities(at.Add(time.Hour), []blizzard.Commodity{
+		commodity(4, 10, 9, 130), commodity(11, 10, 20, 95), commodity(12, 10, 7, 120),
+	})
+	if got, want := unitsSold(prev, cur), map[int64]int64{10: 20 + 7}; !maps.Equal(got, want) {
+		t.Errorf("unitsSold = %v, want %v", got, want)
+	}
+
+	// Gear is one per auction: another seller's cheaper one is no repost.
+	crafted := map[int64]bool{50: true}
+	gearPrev := listGear(at, []blizzard.Auction{auction(1, 50, 100, 1, "LONG"), auction(2, 50, 200, 1, "LONG")}, crafted)
+	gearCur := listGear(at.Add(time.Hour), []blizzard.Auction{auction(2, 50, 200, 1, "LONG"), auction(3, 50, 90, 1,
+		"VERY_LONG")}, crafted)
+	if got, want := unitsSold(gearPrev, gearCur), map[int64]int64{50: 1}; !maps.Equal(got, want) {
+		t.Errorf("gear unitsSold = %v, want %v", got, want)
+	}
+}
+
+// TestCompareCarriesExpiryBounds: compare keeps what each publication said about time left, so the next
+// comparison can tell a listing that just turned MEDIUM from one that's been MEDIUM a while.
+func TestCompareCarriesExpiryBounds(t *testing.T) {
+	s := &Scraper{}
+	at := time.Date(2026, 11, 22, 15, 25, 3, 0, time.UTC)
+	run := func(at time.Time, cs ...blizzard.Commodity) map[int64]int64 {
+		sold, _ := s.compare(1, 113, kindCommodities, listCommodities(at, cs))
+		return sold
+	}
+	run(at, timed(1, 10, 5, 100, "LONG"), timed(2, 10, 6, 100, "VERY_LONG"))
+	run(at.Add(time.Hour+3*time.Second), timed(1, 10, 5, 100, "MEDIUM"), timed(2, 10, 6, 100, "VERY_LONG"))
+	if got := run(at.Add(2*time.Hour+8*time.Second), timed(2, 10, 6, 100, "VERY_LONG")); got[10] != 5 {
+		t.Errorf("sold = %v: want listing 1's 5, which had an hour left at least", got)
 	}
 }

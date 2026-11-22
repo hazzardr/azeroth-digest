@@ -190,11 +190,15 @@ a day, once there are two days of estimates. The API lists only what's for
 sale, so sales are estimated hourly: buyers take the cheapest units first,
 so the run of an item's cheapest listings that disappeared since the last
 snapshot, plus the units taken off the listing that ends the run, is what
-sold. Listings pulled by undercut sellers sit above the run and don't count.
-Units posted and bought within the same hour aren't seen, so it's a lower
-bound. Crafted gear (the plain variant of anything a recipe makes, not
-random-suffix items) is estimated the same way, skipping auctions that went
-with under 2 hours left, which may have expired instead.
+sold. Two kinds of listing in that run are skipped. One that may have expired
+instead: it had under 30 minutes left, or under 2 hours both then and the hour
+before (a 2-hour post, Classic's shortest, still counts in its first hour).
+And, for commodities, one that was most likely undercut and posted again: a
+new listing of the same size turned up at or below its price. Units posted
+and bought within the same hour aren't seen, so it's a lower bound. Crafted
+gear (the plain variant of anything a recipe makes, not random-suffix items)
+is estimated the same way, without the repost check, since gear is one per
+auction.
 
 Each item in the lists links to its page on Wowhead's Forever database. A
 digest that would go past Discord's 4,000-character limit drops the links,

@@ -6,6 +6,24 @@ Notable changes to azeroth-digest. The format follows
 
 ## [Unreleased]
 
+## [0.12.1] - 2026-11-22
+
+### Fixed
+
+- Units sold a day (in the digest, `/timing`, `/flips`, `/plan` and the
+  addon) counted commodity listings that weren't sold: ones that expired
+  near the cheap end of the market, and ones an undercut seller pulled and
+  posted again lower. A listing that may have expired (under 30 minutes
+  left, or under 2 hours both then and the hour before) and, for
+  commodities, one with a new listing of the same size at or below its price
+  no longer count. Crafted gear's estimate uses the same expiry rule, which
+  now counts a 2-hour auction that sells in its first hour. Over four hours
+  of PvP Horde commodities this lowered the estimate by about a quarter.
+  Days already summarized keep their counts, so the 28-day figures settle
+  over the next few weeks. The first comparison after a restart can't tell
+  how long a listing has been near its end, so it skips every one with
+  under 2 hours left.
+
 ## [0.12.0] - 2026-11-22
 
 ### Added
@@ -354,7 +372,8 @@ prices and links each user's characters and professions.
 - **Releases** publish `azeroth-digest_Linux_x86_64.tar.gz` and a checksums
   file to Forgejo.
 
-[Unreleased]: https://code.brihome.me/brian/azeroth-digest/compare/v0.12.0...HEAD
+[Unreleased]: https://code.brihome.me/brian/azeroth-digest/compare/v0.12.1...HEAD
+[0.12.1]: https://code.brihome.me/brian/azeroth-digest/compare/v0.12.0...v0.12.1
 [0.12.0]: https://code.brihome.me/brian/azeroth-digest/compare/v0.11.0...v0.12.0
 [0.11.0]: https://code.brihome.me/brian/azeroth-digest/compare/v0.10.1...v0.11.0
 [0.10.1]: https://code.brihome.me/brian/azeroth-digest/compare/v0.10.0...v0.10.1
