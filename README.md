@@ -224,7 +224,8 @@ AZDG_ADDONS_DIR="<WoW>/_forever_/Interface/AddOns" azeroth-digest addon sync --e
 ```
 
 `--every` keeps it running; without it, it syncs once. The token is your
-name's in the bot's `AZDG_ADDON_TOKENS`. The game reads a new file at login
+name's in the bot's `AZDG_ADDON_TOKENS`. On Linux (Proton or Wine), a systemd
+user timer is tidier: [docs/addon-sync-linux.md](docs/addon-sync-linux.md). The game reads a new file at login
 or `/reload`. `azeroth-digest addon export --out Data.lua` writes the same
 file from a local database.
 
