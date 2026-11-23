@@ -28,9 +28,11 @@ Daylight UI installed it wears Daylight UI's look: its window shell, your
 font, accent color and window opacity, and its buttons and menus.
 
 - **Digest**: what the bot's `/digest` would send you right now, from your
-  download: your most profitable crafts, recipes worth learning, what's
-  worth farming and when to buy or sell. It needs a token from `/addon`
-  (in the bot's DMs) for your sync. Click an item to chart it on Trends.
+  download: when to buy or sell across the top, then your most profitable
+  crafts, recipes worth learning and what's worth farming, each with its
+  key number. Click one to see its figures and 30-day chart on the right;
+  Chart on Trends opens it there. It needs a token from `/addon` (in the
+  bot's DMs) for your sync.
 - **Trends**: a chart of an item's price each day over the last 30, with
   its 30-day median as a line and the last 24 hours as the last point, so
   the gap between them is the 30-day trend. Hover a day for its price.

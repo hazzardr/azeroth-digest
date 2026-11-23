@@ -587,7 +587,8 @@ local function digestLines()
 			local out = {}
 			for i, row in ipairs(w.rows) do
 				local l = row.line
-				out[i] = l.kind == "item" and (l.title .. " | " .. l.line .. " | " .. l.detail) or (l.kind .. ": " .. l.text)
+				out[i] = l.kind == "item" and (l.name .. " | " .. l.value .. (l.trend and " " .. tostring(l.trend) or ""))
+					or (l.kind .. ": " .. l.text)
 			end
 			return out, w
 		end
@@ -633,45 +634,56 @@ local full = {
 		supplyVs = -0.2, supplyWindow = "30 days", sold = 48, stockDays = 0.8 } },
 	tip = { item = 2318, name = "Light Leather", part = 3, tomorrow = false, change = -0.4 },
 }
-boot({ data = withDigest(full) })
+local dns = boot({ data = withDigest(full) })
 slash("")
 lines = digestLines()
+-- the list: each item with its key number (a craft's a day, a recipe's per craft, a material's price and trend)
 local want = {
 	"heading: Your crafts",
-	"1. Barbaric Linen Vest  ·  Tailoring | Profit $90 each  ·  about $315 a day  ·  +$95 vs yesterday  ·  -$20 vs 7 days"
-		.. " | Sells for $400 after the auction house cut  ·  materials $310, making your own Bolt of Linen Cloth  ·  "
-		.. "about 35 sold a day",
+	"Barbaric Linen Vest | $315 a day",
 	"note: Some of your recipes are still being looked up from Battle.net, so they're left out for up to an hour.",
 	"heading: Recipes worth learning",
 	"note: Recipes none of your characters know yet, within reach of your skill, from a trainer or a pattern.",
-	"1. Red Linen Robe  ·  Tailoring | Profit $50 per craft (makes 2) | Sells for $500 after the auction house cut  ·  "
-		.. "materials $450",
+	"Red Linen Robe | $50 a craft",
 	"heading: Worth farming",
-	"1. Light Leather  ·  Skinning | $30 each  ·  +20% vs 30 days | 40 listed  ·  -20% vs 30 days  ·  about 48 sold a "
-		.. "day  ·  under a day of stock",
-	"heading: When to buy and sell",
-	"note: Light Leather is usually 40% cheaper this evening.",
+	"Light Leather | $30 0.2",
 }
 for i, w in ipairs(want) do assert(lines[i] == w, "line " .. i .. ": " .. tostring(lines[i])) end
 assert(#lines == #want, #lines)
+-- each item's figures, for the right side
+local function facts(line)
+	local out = {}
+	for i, f in ipairs(line.facts) do out[i] = f[1] .. "=" .. f[2] .. (f[3] and "(" .. f[3] .. ")" or "") end
+	return table.concat(out, "; ")
+end
+local model = dns.DigestLines(AzerothDigest.GetDigest())
+assert(facts(model[2]) == "Profit=$90 each; A day=about $315; Sells for=$400 after the cut; Materials=$310; "
+	.. "Making your own=Bolt of Linen Cloth; Sold=about 35 a day; Profit vs yesterday=+$95(good); "
+	.. "Profit vs 7 days=-$20(bad)", facts(model[2]))
+assert(facts(model[6]) == "Profit=$50 per craft (makes 2); Sells for=$500 after the cut; Materials=$450", facts(model[6]))
+assert(facts(model[8]) == "Price=$30 each; Price vs 30 days=+20%(good); Listed=40; Listed vs 30 days=-20%; "
+	.. "Sold=about 48 a day; Stock=under a day", facts(model[8]))
 assert(find("Your Azeroth Digest"), "the heading")
 assert(find("PvP Horde auction house  ·  Shuggie: Tailoring, Skinning  ·  as of 10 min ago"), "who and when")
--- clicking an item charts it on the Trends tab, even one not in the list (no 30-day median)
+-- the first item is picked: its figures on the right, its row washed
 local _, dbox = digestLines()
+assert(dbox.rows[2].Selected.shown and find("$90 each", "FontString"):IsVisible(), "the vest, on the right")
+assert(find("Light Leather is usually 40% cheaper this evening.", "FontString"):IsVisible(), "the tip, at the top")
+-- clicking another item shows it on the right, and is kept
+dbox.rows[8].scripts.OnClick(dbox.rows[8])
+assert(dbox.rows[8].Selected.shown and not dbox.rows[2].Selected.shown and AzerothDigestDB.digestTab.item == 2318)
+assert(find("Price vs 30 days", "FontString"):IsVisible())
+-- Chart on Trends opens it there, even an item not in the list (no 30-day median)
 dbox.rows[2].scripts.OnClick(dbox.rows[2])
+click("Chart on Trends")
 assert(AzerothDigestFrame.selectedTab == 2 and AzerothDigestDB.trendsTab.item == 2578)
-assert(find("item 2578", "FontString") or find("No daily prices for this item yet."):IsVisible())
 -- the tip, overnight and tomorrow
 full.tip = { item = 2578, name = "Barbaric Linen Vest", part = 1, tomorrow = true, change = 0.25 }
-boot({ data = withDigest(full) })
-slash("")
-lines = digestLines()
-assert(lines[#lines] == "note: Barbaric Linen Vest usually sells for 25% more tomorrow morning.", lines[#lines])
+dns = boot({ data = withDigest(full) })
+assert(dns.DigestTip(AzerothDigest.GetDigest()) == "Barbaric Linen Vest usually sells for 25% more tomorrow morning.")
 full.tip.part = 0
-boot({ data = withDigest(full) })
-slash("")
-lines = digestLines()
-assert(lines[#lines]:find("more overnight", 1, true), lines[#lines])
+dns = boot({ data = withDigest(full) })
+assert(dns.DigestTip(AzerothDigest.GetDigest()):find("more overnight", 1, true))
 -- nothing crafted or gathered
 boot({ data = withDigest({ state = "ok", characters = {}, crafting = false, gathering = false, pending = false }) })
 slash("")

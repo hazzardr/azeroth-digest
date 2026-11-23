@@ -13,6 +13,13 @@ Notable changes to azeroth-digest. The format follows
   buttons and menus, and the tabs along the title as in its character
   window. Changing your look in Daylight UI repaints the window.
 
+### Changed
+
+- The addon's Digest tab is a list and a detail pane: the time-of-day tip
+  across the top, your crafts, recipes and materials on the left with each
+  one's key number, and the picked item's figures and 30-day chart on the
+  right.
+
 ## [0.13.0] - 2026-11-22
 
 ### Added

@@ -1,15 +1,21 @@
 -- The window's Digest tab, its first: what /digest would send you (your most
 -- profitable crafts, recipes worth learning, what's worth farming and the
--- time-of-day tip), from the digest in your download. Clicking an item
--- charts it on the Trends tab.
+-- time-of-day tip), from the digest in your download.
+--
+-- The tip is a banner at the top. Under it, on the left, the digest's lists:
+-- one row per item with its key number on the right. On the right, the picked
+-- item's figures, its 30-day chart and a button to open it on the Trends tab.
 
 local _, ns = ...
 local AD = ns.AD
 
--- Each line of the tab is one element: a heading, a note, or an item.
-local HEIGHTS = { heading = 30, note = 34, item = 46 }
+-- Each line of the list is one element: a heading, a note, or an item.
+local HEIGHTS = { heading = 30, note = 34, item = 30 }
+local LIST_WIDTH = 470
+local MAX_FACTS = 10 -- a craft has at most 9
 
-local panel, header, sub, box
+local panel, header, sub, tipBanner, box, pane
+local picked -- the list's item shown on the right
 
 local PARTS = { [0] = "night", [1] = "morning", [2] = "afternoon", [3] = "evening" }
 
@@ -27,55 +33,58 @@ end
 
 local function sold(perDay)
 	if perDay < 0.5 then return "rarely sells" end
-	return "about " .. ns.FormatCount(perDay) .. " sold a day"
+	return "about " .. ns.FormatCount(perDay) .. " a day"
 end
 
 local function stock(days)
-	if days < 1 then return "under a day of stock" end
+	if days < 1 then return "under a day" end
 	local n = math.floor(days + 0.5)
-	return ns.FormatCount(days) .. (n == 1 and " day" or " days") .. " of stock"
+	return ns.FormatCount(days) .. (n == 1 and " day" or " days")
 end
 
--- Each compared window's change, " · +30c vs yesterday · ...", by fmt.
+-- The compared windows, by field.
 local VS = { { "vsYesterday", "yesterday" }, { "vsWeek", "7 days" }, { "vsMonth", "30 days" } }
-local function changes(t, fmt)
-	local out = ""
+
+-- An item's figures on the right are { label, value, role }: role colors the
+-- value (a change's "good" or "bad"; nil for the usual).
+local function changeRole(v) return v > 0 and "good" or v < 0 and "bad" or nil end
+
+local function craftItem(c, learnable)
+	local each = "each"
+	if c.makes and c.makes ~= 1 then each = "per craft (makes " .. c.makes .. ")" end
+	local facts = { { "Profit", ns.FormatMoney(c.profit or 0) .. " " .. each } }
+	local value = ns.FormatMoney(c.profit or 0) .. (c.makes and c.makes ~= 1 and " a craft" or " each")
+	if c.perDay and c.perDay > 0 then
+		facts[#facts + 1] = { "A day", "about " .. ns.FormatMoney(c.perDay) }
+		if not learnable then value = ns.FormatMoney(c.perDay) .. " a day" end
+	end
+	facts[#facts + 1] = { "Sells for", ns.FormatMoney(c.sell or 0) .. " after the cut" }
+	facts[#facts + 1] = { "Materials", ns.FormatMoney(c.cost or 0) }
+	if c.made and #c.made > 0 then facts[#facts + 1] = { "Making your own", table.concat(c.made, ", ") } end
+	if c.sold then facts[#facts + 1] = { "Sold", sold(c.sold) } end
 	for _, w in ipairs(VS) do
-		if t[w[1]] then out = out .. "  ·  " .. fmt(t[w[1]]) .. " vs " .. w[2] end
+		local v = c[w[1]]
+		if v then facts[#facts + 1] = { "Profit vs " .. w[2], moneyChange(v), changeRole(v) } end
 	end
-	return out
+	return { kind = "item", id = c.item, name = c.name, about = c.profession, value = value, facts = facts }
 end
 
-local function craftLines(out, crafts)
-	for i, c in ipairs(crafts) do
-		local each = "each"
-		if c.makes and c.makes ~= 1 then each = "per craft (makes " .. c.makes .. ")" end
-		local line = "Profit " .. ns.FormatMoney(c.profit or 0) .. " " .. each
-		if c.perDay and c.perDay > 0 then line = line .. "  ·  about " .. ns.FormatMoney(c.perDay) .. " a day" end
-		local detail = "Sells for " .. ns.FormatMoney(c.sell or 0) .. " after the auction house cut  ·  materials "
-			.. ns.FormatMoney(c.cost or 0)
-		if c.made and #c.made > 0 then detail = detail .. ", making your own " .. table.concat(c.made, " and ") end
-		if c.sold then detail = detail .. "  ·  " .. sold(c.sold) end
-		out[#out + 1] = {
-			kind = "item", id = c.item, name = c.name,
-			title = i .. ". " .. (c.name or "?") .. "  ·  " .. (c.profession or ""),
-			line = line .. changes(c, moneyChange), detail = detail,
-		}
+local function materialItem(m)
+	local facts = { { "Price", ns.FormatMoney(m.price or 0) .. " each" } }
+	local trend
+	for _, w in ipairs(VS) do
+		local v = m[w[1]]
+		if v then
+			facts[#facts + 1] = { "Price vs " .. w[2], ns.FormatTrend(v), changeRole(v) }
+			trend = v -- the longest window's, beside the price in the list
+		end
 	end
-end
-
-local function materialLines(out, materials)
-	for i, m in ipairs(materials) do
-		local detail = ns.FormatCount(m.listed or 0) .. " listed"
-		if m.supplyVs then detail = detail .. "  ·  " .. ns.FormatTrend(m.supplyVs) .. " vs " .. m.supplyWindow end
-		if m.sold then detail = detail .. "  ·  " .. sold(m.sold) end
-		if m.stockDays then detail = detail .. "  ·  " .. stock(m.stockDays) end
-		out[#out + 1] = {
-			kind = "item", id = m.item, name = m.name,
-			title = i .. ". " .. (m.name or "?") .. "  ·  " .. (m.profession or ""),
-			line = ns.FormatMoney(m.price or 0) .. " each" .. changes(m, ns.FormatTrend), detail = detail,
-		}
-	end
+	facts[#facts + 1] = { "Listed", ns.FormatCount(m.listed or 0) }
+	if m.supplyVs then facts[#facts + 1] = { "Listed vs " .. m.supplyWindow, ns.FormatTrend(m.supplyVs) } end
+	if m.sold then facts[#facts + 1] = { "Sold", sold(m.sold) } end
+	if m.stockDays then facts[#facts + 1] = { "Stock", stock(m.stockDays) } end
+	return { kind = "item", id = m.item, name = m.name, about = m.profession, value = ns.FormatMoney(m.price or 0),
+		trend = trend, facts = facts }
 end
 
 -- Why there's no digest to show, when there isn't.
@@ -106,7 +115,8 @@ local function problem(d)
 	return nil
 end
 
--- The digest as the tab's lines, in the digest's order.
+-- The digest as the list's lines, in the digest's order. The tip is
+-- ns.DigestTip's, not a line.
 function ns.DigestLines(d)
 	local out = {}
 	local why = problem(d)
@@ -120,7 +130,7 @@ function ns.DigestLines(d)
 			out[#out + 1] = { kind = "note", text = "Nothing you craft sells for more than its materials right now. "
 				.. "Recipes need their item and materials listed through most of the day to be priced." }
 		end
-		craftLines(out, d.crafts or {})
+		for _, c in ipairs(d.crafts or {}) do out[#out + 1] = craftItem(c) end
 		if d.pending then
 			out[#out + 1] = { kind = "note", text = "Some of your recipes are still being looked up from Battle.net, "
 				.. "so they're left out for up to an hour." }
@@ -130,7 +140,7 @@ function ns.DigestLines(d)
 		out[#out + 1] = { kind = "heading", text = "Recipes worth learning" }
 		out[#out + 1] = { kind = "note", text = "Recipes none of your characters know yet, within reach of your "
 			.. "skill, from a trainer or a pattern." }
-		craftLines(out, d.learnable)
+		for _, c in ipairs(d.learnable) do out[#out + 1] = craftItem(c, true) end
 	end
 	if d.gathering then
 		out[#out + 1] = { kind = "heading", text = "Worth farming" }
@@ -138,87 +148,164 @@ function ns.DigestLines(d)
 			out[#out + 1] = { kind = "note", text = "None of the materials you gather is listed often enough to "
 				.. "follow yet." }
 		end
-		materialLines(out, d.materials or {})
+		for _, m in ipairs(d.materials or {}) do out[#out + 1] = materialItem(m) end
 	end
 	if not d.crafting and not d.gathering and not d.pending then
 		out[#out + 1] = { kind = "note", text = "None of your chosen professions crafts or gathers anything sold on "
 			.. "the auction house. Choose others with /link." }
 	end
-	local t = d.tip
-	if t then
-		local pct = math.floor(math.abs(t.change or 0) * 100 + 0.5)
-		local text = t.change < 0
-			and string.format("%s is usually %d%% cheaper %s.", t.name or "?", pct, upcoming(t.part, t.tomorrow))
-			or string.format("%s usually sells for %d%% more %s.", t.name or "?", pct, upcoming(t.part, t.tomorrow))
-		out[#out + 1] = { kind = "heading", text = "When to buy and sell" }
-		out[#out + 1] = { kind = "note", text = text, id = t.item }
-	end
 	return out
 end
 
+-- The time-of-day tip's words and item, or nil without one.
+function ns.DigestTip(d)
+	local t = d and not problem(d) and d.tip
+	if not t then return nil end
+	local pct = math.floor(math.abs(t.change or 0) * 100 + 0.5)
+	local when = upcoming(t.part, t.tomorrow)
+	if t.change < 0 then
+		return string.format("%s is usually %d%% cheaper %s.", t.name or "?", pct, when), t.item
+	end
+	return string.format("%s usually sells for %d%% more %s.", t.name or "?", pct, when), t.item
+end
+
+-- The list ---------------------------------------------------------------------------
+
+local function settings()
+	AzerothDigestDB.digestTab = AzerothDigestDB.digestTab or {}
+	return AzerothDigestDB.digestTab
+end
+
+local showItem -- the right side, below
+
 local function initLine(row, line)
 	local UI = ns.UI
-	if not row.Title then
+	if not row.Name then
 		row:RegisterForClicks("LeftButtonUp")
+		UI.RowHighlight(row)
+		row.Selected = UI.Selected(row, { 0.25, 0.5, 1, 0.25 })
 		row.Icon = row:CreateTexture(nil, "ARTWORK")
-		row.Icon:SetSize(32, 32)
-		row.Icon:SetPoint("LEFT", 4, 0)
-		row.Title = UI.Text(row, "body", "value")
-		row.Line = UI.Text(row, "small", "text")
-		row.Detail = UI.Text(row, "small", "off")
+		row.Icon:SetSize(22, 22)
+		row.Icon:SetPoint("LEFT", 6, 0)
+		row.Name = UI.Text(row, "body", "value")
+		row.Name:SetPoint("LEFT", row.Icon, "RIGHT", 8, 0)
+		row.Name:SetPoint("RIGHT", row, "RIGHT", -150, 0)
+		row.Value = UI.Text(row, "body", "accent")
+		row.Value:SetPoint("RIGHT", row, "RIGHT", -8, 0)
+		row.Trend = UI.Text(row, "small") -- colored by its sign
+		row.Trend:SetPoint("RIGHT", row.Value, "LEFT", -8, 0)
 		-- a heading, and with Daylight UI a thin line under it, as its own section headings have
 		row.Heading = UI.Text(row, "head", "accent")
 		row.Heading:SetPoint("BOTTOMLEFT", row, "BOTTOMLEFT", 4, 6)
 		row.Rule = UI.Rule(row)
 		row.Rule:SetPoint("BOTTOMLEFT", row, "BOTTOMLEFT", 4, 2)
 		row.Rule:SetPoint("BOTTOMRIGHT", row, "BOTTOMRIGHT", -4, 2)
-		row.Note = UI.Text(row, "body", "text")
-		row.Note:SetPoint("LEFT", row, "LEFT", 4, 0)
-		row.Note:SetPoint("RIGHT", row, "RIGHT", -4, 0)
+		row.Note = UI.Text(row, "small", "text")
+		row.Note:SetPoint("LEFT", row, "LEFT", 6, 0)
+		row.Note:SetPoint("RIGHT", row, "RIGHT", -6, 0)
 		row.Note:SetWordWrap(true)
-		for _, fs in ipairs({ row.Title, row.Line, row.Detail, row.Heading, row.Note }) do
-			fs:SetJustifyH("LEFT")
-			if fs ~= row.Note then fs:SetWordWrap(false) end
-		end
-		row.Highlight = row:CreateTexture(nil, "HIGHLIGHT")
-		row.Highlight:SetAllPoints()
-		UI.Wash(row.Highlight, 0.1, { 1, 1, 1, 0.06 })
+		for _, fs in ipairs({ row.Name, row.Heading, row.Note }) do fs:SetJustifyH("LEFT") end
+		row.Name:SetWordWrap(false)
 		row:SetScript("OnEnter", function(r)
 			if not r.line.id then return end
 			GameTooltip:SetOwner(r, "ANCHOR_RIGHT")
 			GameTooltip:SetItemByID(r.line.id)
-			GameTooltip:AddLine("Click to chart it on the Trends tab", 0.6, 0.6, 0.6)
 			GameTooltip:Show()
 		end)
 		row:SetScript("OnLeave", function() GameTooltip:Hide() end)
 		row:SetScript("OnClick", function(r)
-			if r.line.id then ns.ChartItem(r.line.id) end
+			local link = IsModifierKeyDown() and r.line.id and select(2, C_Item.GetItemInfo(r.line.id))
+			if link then return HandleModifiedItemClick(link) end
+			if r.line.kind == "item" then showItem(r.line) end
 		end)
 	end
 	row.line = line
 	local item, heading = line.kind == "item", line.kind == "heading"
-	for _, part in ipairs({ row.Icon, row.Title, row.Line, row.Detail }) do part:SetShown(item) end
+	for _, part in ipairs({ row.Icon, row.Name, row.Value, row.Trend }) do part:SetShown(item) end
 	row.Heading:SetShown(heading)
 	row.Rule:SetShown(heading)
 	row.Note:SetShown(not item and not heading)
-	row.Highlight:SetShown(line.id ~= nil)
+	row.Selected:SetShown(item and line == picked)
 	if item then
 		row.Icon:SetTexture(C_Item.GetItemIconByID(line.id))
-		row.Title:SetPoint("TOPLEFT", row, "TOPLEFT", 44, -4)
-		row.Title:SetPoint("RIGHT", row, "RIGHT", -4, 0)
-		row.Title:SetText(line.title)
-		row.Line:SetPoint("TOPLEFT", row.Title, "BOTTOMLEFT", 0, -3)
-		row.Line:SetPoint("RIGHT", row, "RIGHT", -4, 0)
-		row.Line:SetText(line.line)
-		row.Detail:SetPoint("TOPLEFT", row.Line, "BOTTOMLEFT", 0, -3)
-		row.Detail:SetPoint("RIGHT", row, "RIGHT", -4, 0)
-		row.Detail:SetText(line.detail)
+		row.Name:SetText(line.name or ("item " .. line.id))
+		row.Value:SetText(line.value)
+		row.Trend:SetText(line.trend and ns.FormatTrend(line.trend) or "")
+		local c = ns.TrendColor(line.trend) or UI.Color("off")
+		row.Trend:SetTextColor(c[1], c[2], c[3])
 	elseif heading then
 		row.Heading:SetText(UI.Caps(line.text))
 	else
 		row.Note:SetText(line.text)
 	end
 end
+
+-- The picked item -------------------------------------------------------------------
+
+-- Fills the right side with one of the list's items, or hides it for nil.
+function showItem(line)
+	picked = line
+	if line then settings().item = line.id end
+	pane:SetShown(line ~= nil)
+	box:SetDataProvider(CreateDataProvider(box.lines or {}), ScrollBoxConstants.RetainScrollPosition)
+	if not line then return end
+	pane.Icon:SetTexture(C_Item.GetItemIconByID(line.id))
+	pane.Name:SetText(line.name or ("item " .. line.id))
+	pane.About:SetText(line.about or "")
+	for i = 1, MAX_FACTS do
+		local fact, row = line.facts[i], pane.facts[i]
+		row.Label:SetShown(fact ~= nil)
+		row.Value:SetShown(fact ~= nil)
+		if fact then
+			row.Label:SetText(fact[1])
+			row.Value:SetText(fact[2])
+			local c = ns.UI.Color(fact[3] or "value")
+			row.Value:SetTextColor(c[1], c[2], c[3])
+		end
+	end
+	local why = ns.ChartProblem()
+	pane.chart:Draw(why and { values = {}, empty = why } or ns.ItemChartSpec(line.id))
+end
+
+local function buildPane(p)
+	local UI = ns.UI
+	pane = CreateFrame("Frame", nil, p)
+	pane:SetPoint("TOPLEFT", box, "TOPRIGHT", 28, 0)
+	pane:SetPoint("BOTTOMRIGHT", p, "BOTTOMRIGHT", -4, 2)
+	pane.Icon = pane:CreateTexture(nil, "ARTWORK")
+	pane.Icon:SetSize(36, 36)
+	pane.Icon:SetPoint("TOPLEFT", pane, "TOPLEFT", 0, -2)
+	pane.Name = UI.Text(pane, "head", "value")
+	pane.Name:SetPoint("TOPLEFT", pane.Icon, "TOPRIGHT", 10, -1)
+	pane.Name:SetPoint("RIGHT", pane, "RIGHT", 0, 0)
+	pane.Name:SetJustifyH("LEFT")
+	pane.Name:SetWordWrap(false)
+	pane.About = UI.Text(pane, "small", "label")
+	pane.About:SetPoint("TOPLEFT", pane.Name, "BOTTOMLEFT", 0, -4)
+
+	-- the figures: a label on the left, its value on the right
+	pane.facts = {}
+	for i = 1, MAX_FACTS do
+		local label, value = UI.Text(pane, "small", "label"), UI.Text(pane, "body")
+		label:SetPoint("TOPLEFT", pane, "TOPLEFT", 0, -50 - (i - 1) * 19)
+		value:SetPoint("RIGHT", pane, "RIGHT", 0, 0)
+		value:SetPoint("TOP", label, "TOP", 0, 0)
+		value:SetJustifyH("RIGHT")
+		pane.facts[i] = { Label = label, Value = value }
+	end
+
+	local chartButton = UI.Button(pane, "Chart on Trends", 130, function()
+		if picked then ns.ChartItem(picked.id) end
+	end)
+	chartButton:SetPoint("BOTTOMRIGHT", pane, "BOTTOMRIGHT", 0, 0)
+	pane.chart = ns.CreateChart(pane)
+	pane.chart.frame:SetPoint("BOTTOMLEFT", pane, "BOTTOMLEFT", 0, 30)
+	pane.chart.frame:SetPoint("BOTTOMRIGHT", pane, "BOTTOMRIGHT", 0, 30)
+	pane.chart.frame:SetHeight(130)
+	pane:Hide()
+end
+
+-- The tab -------------------------------------------------------------------------
 
 local function refresh()
 	if not panel or not panel:IsVisible() then return end
@@ -234,33 +321,68 @@ local function refresh()
 	if #chars > 0 then about[#about + 1] = table.concat(chars, "   ") end
 	if age then about[#about + 1] = "as of " .. ns.FormatAge(age) .. " ago" end
 	sub:SetText(table.concat(about, "  ·  "))
-	box:SetDataProvider(CreateDataProvider(ns.DigestLines(d)), ScrollBoxConstants.RetainScrollPosition)
+
+	local tip, tipItem = ns.DigestTip(d)
+	tipBanner:SetShown(tip ~= nil)
+	tipBanner.Text:SetText(tip or "")
+	tipBanner.item = tipItem
+	box:ClearAllPoints()
+	box:SetPoint("TOPLEFT", panel, "TOPLEFT", 0, tip and -88 or -52)
+	box:SetPoint("BOTTOMLEFT", panel, "BOTTOMLEFT", 0, 2)
+	box:SetWidth(LIST_WIDTH)
+
+	-- the pick: the item picked before if it's still listed, else the first
+	local lines = ns.DigestLines(d)
+	local first, again
+	for _, line in ipairs(lines) do
+		if line.kind == "item" then
+			first = first or line
+			if line.id == settings().item then again = again or line end
+		end
+	end
+	box.lines = lines
+	showItem(again or first)
 end
 
 local function build(p)
+	local UI = ns.UI
 	panel = p
-	header = ns.UI.Text(p, "title", "title")
+	header = UI.Text(p, "title", "title")
 	header:SetPoint("TOPLEFT", p, "TOPLEFT", 6, -4)
-	sub = ns.UI.Text(p, "tiny", "off")
+	sub = UI.Text(p, "tiny", "off")
 	sub:SetPoint("TOPLEFT", header, "BOTTOMLEFT", 0, -4)
 	sub:SetPoint("RIGHT", p, "RIGHT", -6, 0)
 	sub:SetJustifyH("LEFT")
 	sub:SetWordWrap(false)
 
+	-- the tip, across the top: click to chart its item
+	tipBanner = CreateFrame("Button", nil, p)
+	tipBanner:SetPoint("TOPLEFT", p, "TOPLEFT", 0, -52)
+	tipBanner:SetPoint("TOPRIGHT", p, "TOPRIGHT", 0, -52)
+	tipBanner:SetHeight(28)
+	local wash = tipBanner:CreateTexture(nil, "BACKGROUND")
+	wash:SetAllPoints()
+	UI.Wash(wash, 0.12, { 1, 1, 1, 0.06 })
+	tipBanner.Label = UI.Text(tipBanner, "tiny", "accent")
+	tipBanner.Label:SetPoint("LEFT", tipBanner, "LEFT", 10, 0)
+	tipBanner.Label:SetText(UI.Caps("When to buy and sell"))
+	tipBanner.Text = UI.Text(tipBanner, "body", "text")
+	tipBanner.Text:SetPoint("LEFT", tipBanner.Label, "RIGHT", 12, 0)
+	tipBanner:SetScript("OnClick", function(b) if b.item then ns.ChartItem(b.item) end end)
+
 	box = CreateFrame("Frame", nil, p, "WowScrollBoxList")
 	local bar = CreateFrame("EventFrame", nil, p, "MinimalScrollBar")
-	box:SetPoint("TOPLEFT", p, "TOPLEFT", 0, -52)
-	box:SetPoint("BOTTOMRIGHT", p, "BOTTOMRIGHT", -18, 2)
 	bar:SetPoint("TOPLEFT", box, "TOPRIGHT", 6, 0)
 	bar:SetPoint("BOTTOMLEFT", box, "BOTTOMRIGHT", 6, 0)
 	local view = CreateScrollBoxListLinearView()
 	view:SetElementExtentCalculator(function(_, line)
 		-- a long note wraps onto a third line
-		if line.kind == "note" and #line.text > 140 then return 50 end
+		if line.kind == "note" and #line.text > 110 then return 46 end
 		return HEIGHTS[line.kind] or 30
 	end)
 	view:SetElementInitializer("Button", initLine)
 	ScrollUtil.InitScrollBoxListWithScrollBar(box, bar, view)
+	buildPane(p)
 end
 
 ns.AddTab("Digest", { build = build, show = refresh })

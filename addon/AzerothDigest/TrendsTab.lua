@@ -35,16 +35,17 @@ end
 
 local function slotOf(from, t) return math.floor((t - from) / DAY + 0.5) end
 
--- What the chart shows when there's nothing to chart, or nil when there is.
-local function noChart()
+-- What a chart shows when there's nothing to chart, or nil when there is.
+function ns.ChartProblem()
 	local problem = ns.DataProblem()
 	if problem then return problem end
 	if not ns.DailyFrom() then return "The data has no daily prices: the bot needs updating (0.13.0 or newer)." end
 	return nil
 end
 
--- An item's price each day, its last 24 hours, and its 30-day median.
-local function itemSpec(id)
+-- An item's price each day, its last 24 hours, and its 30-day median: a chart's
+-- spec (Chart.lua). The Digest tab charts its picked item with it too.
+function ns.ItemChartSpec(id)
 	local from, stats = ns.DailyFrom(), AD.GetStats(id)
 	local values = {}
 	for _, p in ipairs(AD.GetDailyPrices(id) or {}) do
@@ -115,13 +116,13 @@ end
 local function drawChart()
 	settings().item = picked
 	wholeButton:SetShown(scope ~= nil and picked ~= nil)
-	local problem = noChart()
+	local problem = ns.ChartProblem()
 	if problem then
 		title:SetText("")
 		chart:Draw({ values = {}, empty = problem })
 	elseif picked then
 		title:SetText(itemTitle(picked))
-		chart:Draw(itemSpec(picked))
+		chart:Draw(ns.ItemChartSpec(picked))
 	elseif scope then
 		title:SetText(scope .. ": its items against their 30-day medians")
 		chart:Draw(groupSpec(scope))
