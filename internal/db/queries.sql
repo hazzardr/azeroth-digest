@@ -650,3 +650,27 @@ ON CONFLICT DO NOTHING;
 
 -- name: DeleteRemindersBefore :exec
 DELETE FROM reminder_deliveries WHERE part_at < ?;
+
+-- name: UpsertAddonToken :exec
+-- A user's new addon token, replacing the one they had.
+INSERT INTO addon_tokens (discord_user_id, token_hash, name, created_at)
+VALUES (?, ?, ?, ?)
+ON CONFLICT (discord_user_id) DO UPDATE SET
+    token_hash = excluded.token_hash, name = excluded.name, created_at = excluded.created_at, last_used_at = NULL;
+
+-- name: GetAddonTokenByHash :one
+-- sql.ErrNoRows: no such token.
+SELECT discord_user_id, name FROM addon_tokens WHERE token_hash = ?;
+
+-- name: GetAddonToken :one
+-- sql.ErrNoRows: the user has no token.
+SELECT name, created_at, last_used_at FROM addon_tokens WHERE discord_user_id = ?;
+
+-- name: TouchAddonToken :exec
+UPDATE addon_tokens SET last_used_at = ? WHERE discord_user_id = ?;
+
+-- name: DeleteAddonToken :execrows
+DELETE FROM addon_tokens WHERE discord_user_id = ?;
+
+-- name: ListAddonTokenNames :many
+SELECT name FROM addon_tokens ORDER BY name;

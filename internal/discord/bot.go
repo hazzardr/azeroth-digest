@@ -36,6 +36,8 @@ type Deps struct {
 	// ItemIcon is an item's icon URL, "" for none, for the icons digests show next to items. It's cached, so
 	// Battle.net is asked once per item. Nil shows only icons the bot has already uploaded.
 	ItemIcon func(ctx context.Context, itemID int64) (string, error)
+	// BaseURL is the bot's public URL, which /addon tells users to sync from.
+	BaseURL string
 
 	emoji *itemEmoji // set by NewBot
 }
@@ -54,6 +56,7 @@ func commandList(d *Deps) []SlashCommand {
 		shoppingCommand(d),
 		cratesCommand(d),
 		remindCommand(d),
+		addonCommand(d),
 		helpCommand,
 	}
 }

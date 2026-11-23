@@ -12,6 +12,7 @@ Tooltip.lua
 Window.lua
 ItemTable.lua
 Chart.lua
+DigestTab.lua
 TrendsTab.lua
 GroupsTab.lua
 Daylight.lua

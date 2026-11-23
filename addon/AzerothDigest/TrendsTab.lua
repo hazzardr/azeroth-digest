@@ -14,6 +14,7 @@ local CHART_HEIGHT = 210
 local panel, chart, list, scopeDropdown, title, wholeButton
 local scope  -- the group whose items are listed, or nil for every item
 local picked -- the charted item, or nil for the group as a whole
+local asked  -- an item ns.ChartItem asked for, charted even when it isn't listed
 
 local function settings()
 	AzerothDigestDB.trendsTab = AzerothDigestDB.trendsTab or {}
@@ -138,7 +139,7 @@ local function refresh()
 	-- keep the pick if it's still listed; every item: chart the top one
 	local listed = false
 	for _, id in ipairs(shown) do listed = listed or id == picked end
-	if not listed then picked = nil end
+	if not listed and picked ~= asked then picked = nil end
 	if not picked and not scope then picked = shown[1] end
 	list:Redraw() -- shows the pick
 	scopeDropdown:GenerateMenu()
@@ -153,14 +154,30 @@ local function pick(id)
 end
 
 local function setScope(name)
-	scope, picked = name, nil
+	scope, picked, asked = name, nil, nil
 	refresh()
+end
+
+-- Opens the Trends tab on an item (the Digest tab's items): in the group
+-- being listed if it's in it, else among every item.
+function ns.ChartItem(id)
+	local s = settings()
+	scope = panel and scope or ns.FindGroup(s.scope)
+	if scope then
+		local inScope = false
+		for _, g in ipairs(AD.GroupsOf(id)) do inScope = inScope or g == scope end
+		if not inScope then scope = nil end
+	end
+	picked, asked = id, id
+	s.scope, s.item = scope, id
+	ns.ToggleWindow("Trends")
 end
 
 local function build(p)
 	panel = p
 	scope = ns.FindGroup(settings().scope)
 	picked = settings().item
+	asked = asked or picked
 
 	scopeDropdown = CreateFrame("DropdownButton", nil, p, "WowStyle1DropdownTemplate")
 	scopeDropdown:SetWidth(180)

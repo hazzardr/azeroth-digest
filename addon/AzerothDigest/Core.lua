@@ -208,6 +208,14 @@ function ns.DailyFrom()
 	return market and fieldIndex and fieldIndex.daily and tonumber(market.dailyFrom)
 end
 
+-- Your digest (docs/addon-data.md, "The digest"): what /digest would send
+-- you, from the data your /addon token downloaded. Nil without one: no data,
+-- or a file from a token that belongs to no Discord user.
+function AzerothDigest.GetDigest()
+	local d = data()
+	return d and type(d.digest) == "table" and d.digest or nil
+end
+
 -- Seconds since the bot built the data, or nil without data.
 function AzerothDigest.DataAge()
 	local d = data()

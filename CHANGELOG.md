@@ -6,12 +6,25 @@ Notable changes to azeroth-digest. The format follows
 
 ## [Unreleased]
 
+## [0.13.0] - 2026-11-22
+
 ### Added
 
-- An addon window, opened with `/azdg`, with a Groups tab: make, rename and
-  delete groups, drag items from your bags onto a group to add them, and
-  see each item's medians, trends, sales and listings in a table you can
-  sort.
+- `/addon` makes you a token for the addon's sync, shown once in a message
+  only you see: anyone with a linked Battle.net account can have one.
+  Running it again shows when the token was made and last used;
+  `do:New token` replaces it and `do:Turn off` deletes it, as does
+  unlinking. The bot keeps only each token's SHA-256, and labels its
+  downloads in the log and metrics with your Discord username.
+- An `/addon` token's download carries your digest (what `/digest` would
+  send you), worked out at your first download of each hourly build, for
+  the addon's new Digest tab: your crafts, recipes worth learning, what's
+  worth farming and the time-of-day tip. `addon export --digest-for
+  <Discord user ID>` adds a user's digest to the file it writes.
+- An addon window, opened with `/azdg`, with a Digest tab (your digest; click
+  an item to chart it) and a Groups tab: make, rename and delete groups,
+  drag items from your bags onto a group to add them, and see each item's
+  medians, trends, sales and listings in a table you can sort.
 - The addon window's Trends tab: a chart of an item's price each day over
   the last 30 days against its 30-day median, or of a group's items
   against theirs, and a sortable list of every item (or a group's) to pick
@@ -23,6 +36,10 @@ Notable changes to azeroth-digest. The format follows
 
 ### Changed
 
+- The addon data download is always on: `AZDG_ADDON_TOKENS` is optional,
+  its tokens keep working alongside `/addon`'s (without a digest, as they
+  belong to no Discord user) while syncs move over, and it no longer turns
+  downloads off when empty.
 - `/azdg` on its own opens the addon's window; what it printed (the market
   and how old the data is) is now `/azdg status`.
 - The addon's tooltip shows the trend against 30 days and against 7 days on
@@ -395,7 +412,8 @@ prices and links each user's characters and professions.
 - **Releases** publish `azeroth-digest_Linux_x86_64.tar.gz` and a checksums
   file to Forgejo.
 
-[Unreleased]: https://code.brihome.me/brian/azeroth-digest/compare/v0.12.1...HEAD
+[Unreleased]: https://code.brihome.me/brian/azeroth-digest/compare/v0.13.0...HEAD
+[0.13.0]: https://code.brihome.me/brian/azeroth-digest/compare/v0.12.1...v0.13.0
 [0.12.1]: https://code.brihome.me/brian/azeroth-digest/compare/v0.12.0...v0.12.1
 [0.12.0]: https://code.brihome.me/brian/azeroth-digest/compare/v0.11.0...v0.12.0
 [0.11.0]: https://code.brihome.me/brian/azeroth-digest/compare/v0.10.1...v0.11.0

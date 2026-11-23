@@ -55,7 +55,7 @@ func testServer(t *testing.T) *Server {
 func (s *Server) set(body string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.current = &file{body: []byte(body), etag: `"abc"`, built: time.Unix(1763820000, 0)}
+	s.current = &build{plain: &file{body: []byte(body), etag: `"abc"`, built: time.Unix(1763820000, 0)}}
 }
 
 func get(t *testing.T, h http.Handler, header ...string) *httptest.ResponseRecorder {

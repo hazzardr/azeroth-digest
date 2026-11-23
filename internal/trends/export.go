@@ -180,6 +180,12 @@ func supply(s Stat) *int64 {
 
 // ExportLua writes the markets as the addon's data file (docs/addon-data.md), built at generated.
 func ExportLua(region string, generated time.Time, markets []ExportedMarket) []byte {
+	return ExportLuaWith(region, generated, markets, nil)
+}
+
+// ExportLuaWith is ExportLua with more fields of AzerothDigestData after the markets: extra is their Lua,
+// each line ending in a comma (a user's digest).
+func ExportLuaWith(region string, generated time.Time, markets []ExportedMarket, extra []byte) []byte {
 	var b bytes.Buffer
 	b.WriteString("-- Azeroth Digest price history. Don't edit: `azeroth-digest addon sync` replaces it.\n")
 	b.WriteString("AzerothDigestData = {\n")
@@ -207,7 +213,9 @@ func ExportLua(region string, generated time.Time, markets []ExportedMarket) []b
 		}
 		b.WriteString("      },\n    },\n")
 	}
-	b.WriteString("  },\n}\n")
+	b.WriteString("  },\n")
+	b.Write(extra)
+	b.WriteString("}\n")
 	return b.Bytes()
 }
 

@@ -13,6 +13,7 @@ import (
 	"azeroth-digest/internal/addon"
 	"azeroth-digest/internal/blizzard"
 	"azeroth-digest/internal/db"
+	"azeroth-digest/internal/link"
 	"azeroth-digest/internal/trends"
 )
 
@@ -71,6 +72,8 @@ type AddonExportCommand struct {
 	Region string `default:"us"           enum:"us,eu,kr,tw" env:"AZDG_REGION" help:"API region."`
 	DB     string `default:"data/azdg.db" env:"AZDG_DB" type:"path" help:"SQLite database path."`
 	Out    string `default:"-" help:"File to write; - for standard output."`
+	// DigestFor puts a user's digest in the file, as their /addon token's download has it.
+	DigestFor int64 `help:"Discord user ID whose digest to put in the file, as their download has it."`
 }
 
 func (e *AddonExportCommand) Run() error {
@@ -85,11 +88,19 @@ func (e *AddonExportCommand) Run() error {
 	}
 	defer sqlDB.Close()
 	now := time.Now()
-	markets, err := (&trends.Analyzer{DB: sqlDB, Region: string(region)}).Export(ctx, now)
+	analyzer := &trends.Analyzer{DB: sqlDB, Region: string(region)}
+	markets, err := analyzer.Export(ctx, now)
 	if err != nil {
 		return err
 	}
-	body := trends.ExportLua(string(region), now, markets)
+	var digest []byte
+	if e.DigestFor != 0 {
+		linker := &link.Linker{DB: sqlDB}
+		if digest, err = addon.Digest(ctx, analyzer, linker.Characters, e.DigestFor, now); err != nil {
+			return fmt.Errorf("digest: %w", err)
+		}
+	}
+	body := trends.ExportLuaWith(string(region), now, markets, digest)
 	if e.Out == "-" {
 		_, err = os.Stdout.Write(body)
 		return err

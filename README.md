@@ -215,7 +215,8 @@ Run `mise run sync` after changing a command so Discord picks it up.
 
 `addon/` is an addon for WoW: Forever that shows the bot's price history in
 item tooltips (the usual price over 7 and 30 days, its trend, sales a day and
-the cheapest and dearest times of day) and keeps item groups, which also show
+the cheapest and dearest times of day) and in a window (`/azdg`) with your
+digest, charts of each item's daily prices, and item groups, which also show
 in Daylight UI's bags. See [addon/README.md](addon/README.md).
 
 The game can't download anything, so the computer that plays runs
@@ -227,11 +228,12 @@ AZDG_ADDON_URL=https://<the bot> AZDG_ADDON_TOKEN=<your token> \
 AZDG_ADDONS_DIR="<WoW>/_forever_/Interface/AddOns" azeroth-digest addon sync --every 1h
 ```
 
-`--every` keeps it running; without it, it syncs once. The token is your
-name's in the bot's `AZDG_ADDON_TOKENS`. On Linux (Proton or Wine), a systemd
+`--every` keeps it running; without it, it syncs once. Get the token with
+`/addon` in the bot's DMs; its downloads carry your digest. On Linux (Proton or Wine), a systemd
 user timer is tidier: [docs/addon-sync-linux.md](docs/addon-sync-linux.md). The game reads a new file at login
 or `/reload`. `azeroth-digest addon export --out Data.lua` writes the same
-file from a local database.
+file from a local database (`--digest-for <Discord user ID>` adds that
+user's digest).
 
 ## Deploying
 
@@ -259,7 +261,7 @@ and run `azeroth-digest serve`. They can rely on the following.
   | `PORT` | Default `8080` |
   | `AZDG_REGION` | Default `us` |
   | `AZDG_METRICS_ADDR` | Optional `host:port` for Prometheus `/metrics`, e.g. `127.0.0.1:8081`; empty (the default) serves none |
-  | `AZDG_ADDON_TOKENS` | Optional `name=token,name=token`: who may download the addon's data. Names are lowercase letters, digits, `_` and `-`; tokens at least 24 characters, e.g. `openssl rand -hex 24`. Empty (the default) turns the download off. A bad value stops startup, naming the entry but never its token |
+  | `AZDG_ADDON_TOKENS` | Optional `name=token,name=token`: addon data tokens besides the ones `/addon` makes, without a digest, while syncs move to `/addon`. Names are lowercase letters, digits, `_` and `-`; tokens at least 24 characters. A bad value stops startup, naming the entry but never its token |
 
 - **Serving:** plain HTTP on `AZDG_HOST:PORT`; TLS ends in front of it.
   `GET /` is a public landing page with an **Add to Discord** button (the
@@ -342,14 +344,15 @@ and run `azeroth-digest serve`. They can rely on the following.
   picked up again after it, unless the DM may already have gone out (it
   reached Discord but no answer came back), which is never tried again. The
   zone database is built into the binary.
-- **Addon data:** with `AZDG_ADDON_TOKENS` set, `serve` builds the addon's
-  data file ([docs/addon-data.md](docs/addon-data.md)) after each hourly
-  run and keeps it in memory; the `addon data built` log line gives its
-  size. `GET /addon/data.lua`
-  serves it to `Authorization: Bearer <token>`, with an `ETag` and `304` for
-  an unchanged file; `401` for a missing or unknown token, `503` before the
-  first build, `404` with downloads off. It must be reachable at
-  `AZDG_BASE_URL` + `/addon/data.lua`. Each request logs one line,
+- **Addon data:** `serve` builds the addon's data file
+  ([docs/addon-data.md](docs/addon-data.md)) after each hourly run and keeps
+  it in memory; the `addon data built` log line gives its size.
+  `GET /addon/data.lua` serves it to `Authorization: Bearer <token>`, a
+  token from `/addon` (stored as its SHA-256) or `AZDG_ADDON_TOKENS`, with
+  the token's user's digest added for an `/addon` one, an `ETag` and `304`
+  for an unchanged file; `401` for a missing or unknown token, `503` before
+  the first build or when the token can't be checked. It must be reachable
+  at `AZDG_BASE_URL` + `/addon/data.lua`. Each request logs one line,
   `addon data request`, with the token's name (`unknown` for a refused one),
   the result, the client address (`CF-Connecting-IP`, else the first
   `X-Forwarded-For`, else the connection's) and the user agent; refusals log
@@ -364,9 +367,9 @@ and run `azeroth-digest serve`. They can rely on the following.
 - **Metrics:** with `AZDG_METRICS_ADDR` set, `GET /metrics` on that
   address serves the Prometheus text format. It's a listener of its own, so
   keep it off whatever exposes `PORT`: the counts say how many people use the
-  bot. Nothing is labelled per Discord user (who ran what is in the log); the
-  addon download's `client` is a name from `AZDG_ADDON_TOKENS`, which the
-  operator hands out.
+  bot. Nothing is labelled per Discord user (who ran what is in the log)
+  except the addon download's `client`: an `/addon` token's Discord username
+  when it was made, or a name from `AZDG_ADDON_TOKENS`.
 
   | Metric | Type | What |
   |---|---|---|
@@ -382,7 +385,7 @@ and run `azeroth-digest serve`. They can rely on the following.
   | `azdg_estimated_units_sold_total` | counter | Estimated commodity units sold, over every auction house |
   | `azdg_gear_snapshots_total{sales}` | counter | Auctions (gear) snapshots stored: `estimated` (crafted gear's sales worked out from the one before) or `none` |
   | `azdg_estimated_gear_sold_total` | counter | Estimated crafted gear sold, over every auction house |
-  | `azdg_addon_downloads_total{client,result}` | counter | Addon data requests: `client` is the token's name, or `unknown` for a refused token; `result` is `ok`, `not_modified` (`304`), `unauthorized` (`401`, only for `unknown`) or `unavailable` (`503`). Every configured name starts at 0 |
+  | `azdg_addon_downloads_total{client,result}` | counter | Addon data requests: `client` is the token's name (an `/addon` token's Discord username, or an `AZDG_ADDON_TOKENS` name), or `unknown` for a refused token; `result` is `ok`, `not_modified` (`304`), `unauthorized` (`401`, only for `unknown`) or `unavailable` (`503`). Every known name starts at 0 |
   | `azdg_addon_last_pull_timestamp_seconds{client}` | gauge | When each token's name last pulled the file (`ok` or `not_modified`); absent until its first pull after a start |
   | `azdg_addon_exports_total{result}` | counter | Builds of the addon data file: `ok` or `failed` (the last good one is still served) |
   | `azdg_addon_export_timestamp_seconds` | gauge | When the addon data file being served was built; 0 before the first |

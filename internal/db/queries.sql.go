@@ -54,6 +54,18 @@ func (q *Queries) ClaimReminder(ctx context.Context, arg ClaimReminderParams) (i
 	return result.RowsAffected()
 }
 
+const deleteAddonToken = `-- name: DeleteAddonToken :execrows
+DELETE FROM addon_tokens WHERE discord_user_id = ?
+`
+
+func (q *Queries) DeleteAddonToken(ctx context.Context, discordUserID int64) (int64, error) {
+	result, err := q.db.ExecContext(ctx, deleteAddonToken, discordUserID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
 const deleteCharacterProfessions = `-- name: DeleteCharacterProfessions :exec
 DELETE FROM character_professions
 WHERE region = ? AND character_id = ?
@@ -245,6 +257,41 @@ func (q *Queries) FirstSnapshot(ctx context.Context, arg FirstSnapshotParams) (t
 	var last_modified time.Time
 	err := row.Scan(&last_modified)
 	return last_modified, err
+}
+
+const getAddonToken = `-- name: GetAddonToken :one
+SELECT name, created_at, last_used_at FROM addon_tokens WHERE discord_user_id = ?
+`
+
+type GetAddonTokenRow struct {
+	Name       string
+	CreatedAt  time.Time
+	LastUsedAt sql.NullTime
+}
+
+// sql.ErrNoRows: the user has no token.
+func (q *Queries) GetAddonToken(ctx context.Context, discordUserID int64) (GetAddonTokenRow, error) {
+	row := q.db.QueryRowContext(ctx, getAddonToken, discordUserID)
+	var i GetAddonTokenRow
+	err := row.Scan(&i.Name, &i.CreatedAt, &i.LastUsedAt)
+	return i, err
+}
+
+const getAddonTokenByHash = `-- name: GetAddonTokenByHash :one
+SELECT discord_user_id, name FROM addon_tokens WHERE token_hash = ?
+`
+
+type GetAddonTokenByHashRow struct {
+	DiscordUserID int64
+	Name          string
+}
+
+// sql.ErrNoRows: no such token.
+func (q *Queries) GetAddonTokenByHash(ctx context.Context, tokenHash []byte) (GetAddonTokenByHashRow, error) {
+	row := q.db.QueryRowContext(ctx, getAddonTokenByHash, tokenHash)
+	var i GetAddonTokenByHashRow
+	err := row.Scan(&i.DiscordUserID, &i.Name)
+	return i, err
 }
 
 const getDigestSchedule = `-- name: GetDigestSchedule :one
@@ -841,6 +888,33 @@ func (q *Queries) LatestSnapshotTime(ctx context.Context, arg LatestSnapshotTime
 	var last_modified time.Time
 	err := row.Scan(&last_modified)
 	return last_modified, err
+}
+
+const listAddonTokenNames = `-- name: ListAddonTokenNames :many
+SELECT name FROM addon_tokens ORDER BY name
+`
+
+func (q *Queries) ListAddonTokenNames(ctx context.Context) ([]string, error) {
+	rows, err := q.db.QueryContext(ctx, listAddonTokenNames)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []string
+	for rows.Next() {
+		var name string
+		if err := rows.Scan(&name); err != nil {
+			return nil, err
+		}
+		items = append(items, name)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const listCharacterProfessions = `-- name: ListCharacterProfessions :many
@@ -2453,6 +2527,20 @@ func (q *Queries) TakeLinkState(ctx context.Context, stateHash []byte) (TakeLink
 	return i, err
 }
 
+const touchAddonToken = `-- name: TouchAddonToken :exec
+UPDATE addon_tokens SET last_used_at = ? WHERE discord_user_id = ?
+`
+
+type TouchAddonTokenParams struct {
+	LastUsedAt    sql.NullTime
+	DiscordUserID int64
+}
+
+func (q *Queries) TouchAddonToken(ctx context.Context, arg TouchAddonTokenParams) error {
+	_, err := q.db.ExecContext(ctx, touchAddonToken, arg.LastUsedAt, arg.DiscordUserID)
+	return err
+}
+
 const touchCharacter = `-- name: TouchCharacter :exec
 UPDATE characters
 SET updated_at = ?
@@ -2501,6 +2589,31 @@ type UpdateCharacterRulesetParams struct {
 
 func (q *Queries) UpdateCharacterRuleset(ctx context.Context, arg UpdateCharacterRulesetParams) error {
 	_, err := q.db.ExecContext(ctx, updateCharacterRuleset, arg.RulesetID, arg.Region, arg.CharacterID)
+	return err
+}
+
+const upsertAddonToken = `-- name: UpsertAddonToken :exec
+INSERT INTO addon_tokens (discord_user_id, token_hash, name, created_at)
+VALUES (?, ?, ?, ?)
+ON CONFLICT (discord_user_id) DO UPDATE SET
+    token_hash = excluded.token_hash, name = excluded.name, created_at = excluded.created_at, last_used_at = NULL
+`
+
+type UpsertAddonTokenParams struct {
+	DiscordUserID int64
+	TokenHash     []byte
+	Name          string
+	CreatedAt     time.Time
+}
+
+// A user's new addon token, replacing the one they had.
+func (q *Queries) UpsertAddonToken(ctx context.Context, arg UpsertAddonTokenParams) error {
+	_, err := q.db.ExecContext(ctx, upsertAddonToken,
+		arg.DiscordUserID,
+		arg.TokenHash,
+		arg.Name,
+		arg.CreatedAt,
+	)
 	return err
 }
 

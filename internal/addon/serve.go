@@ -1,11 +1,13 @@
 // Package addon is the bot's side of the in-game addon: building its data file (docs/addon-data.md) after each
-// scrape, serving it to `azeroth-digest addon sync` behind named tokens, and that sync itself.
+// scrape, serving it to `azeroth-digest addon sync` behind tokens from /addon (or AZDG_ADDON_TOKENS), with
+// each /addon user's digest in theirs, and that sync itself.
 package addon
 
 import (
 	"context"
 	"crypto/sha256"
 	"crypto/subtle"
+	"database/sql"
 	"encoding/hex"
 	"fmt"
 	"log/slog"
@@ -16,6 +18,7 @@ import (
 	"sync"
 	"time"
 
+	"azeroth-digest/internal/link"
 	"azeroth-digest/internal/metrics"
 	"azeroth-digest/internal/trends"
 )
@@ -68,20 +71,40 @@ func ParseTokens(s string) ([]Client, error) {
 	return clients, nil
 }
 
-// file is one build of the data file.
+// file is one user's data file, or the one without a digest, from one build.
 type file struct {
 	body  []byte
 	etag  string
 	built time.Time
 }
 
-// Server builds the data file and serves the newest build.
+func newFile(body []byte, built time.Time) *file {
+	sum := sha256.Sum256(body)
+	return &file{body: body, etag: `"` + hex.EncodeToString(sum[:16]) + `"`, built: built}
+}
+
+// build is one hourly build: the markets, and the file without a digest.
+type build struct {
+	markets []trends.ExportedMarket
+	plain   *file
+}
+
+// Server builds the data file and serves the newest build: the markets to everyone, and with them each /addon
+// user's digest, worked out the first time they download a build.
 type Server struct {
 	Analyzer *trends.Analyzer
-	Clients  []Client
+	// DB holds /addon's tokens; nil takes AZDG_ADDON_TOKENS' only.
+	DB *sql.DB
+	// Clients are AZDG_ADDON_TOKENS' names. They belong to no Discord user, so their file has no digest.
+	Clients []Client
+	// Characters are a user's linked characters, for their digest.
+	Characters func(ctx context.Context, discordUserID int64) ([]link.Character, error)
 
 	mu      sync.RWMutex
-	current *file
+	current *build
+
+	digestMu sync.Mutex
+	digests  map[int64]*file // each user's file from current
 }
 
 // Build makes the data file from the database and serves it from now on. A failed build keeps the last one.
@@ -92,11 +115,9 @@ func (s *Server) Build(ctx context.Context, now time.Time) error {
 		metrics.AddonExports.WithLabelValues(metrics.ExportFailed).Inc()
 		return fmt.Errorf("build addon data: %w", err)
 	}
-	body := trends.ExportLua(s.Analyzer.Region, now, markets)
-	sum := sha256.Sum256(body)
-	f := &file{body: body, etag: `"` + hex.EncodeToString(sum[:16]) + `"`, built: now}
+	b := &build{markets: markets, plain: newFile(trends.ExportLua(s.Analyzer.Region, now, markets), now)}
 	s.mu.Lock()
-	s.current = f
+	s.current = b
 	s.mu.Unlock()
 
 	items := 0
@@ -106,9 +127,51 @@ func (s *Server) Build(ctx context.Context, now time.Time) error {
 	metrics.AddonExports.WithLabelValues(metrics.ExportOK).Inc()
 	metrics.AddonExportTime.Set(float64(now.Unix()))
 	metrics.AddonExportItems.Set(float64(items))
-	slog.InfoContext(ctx, "addon data built", slog.Int("items", items), slog.Int("bytes", len(body)),
+	slog.InfoContext(ctx, "addon data built", slog.Int("items", items), slog.Int("bytes", len(b.plain.body)),
 		slog.Duration("took", time.Since(start)))
 	return nil
+}
+
+// userFile is the build with the user's digest in it, worked out once a build. If the digest can't be worked
+// out, the file goes without it: the markets are worth having anyway, and the next build tries again.
+func (s *Server) userFile(ctx context.Context, b *build, discordUserID int64) *file {
+	s.digestMu.Lock()
+	defer s.digestMu.Unlock()
+	if f := s.digests[discordUserID]; f != nil && f.built.Equal(b.plain.built) {
+		return f
+	}
+	digest, err := s.digest(ctx, discordUserID, b.plain.built)
+	if err != nil {
+		slog.WarnContext(ctx, "addon digest", slog.Int64("discord_user_id", discordUserID), slog.Any("err", err))
+		return b.plain
+	}
+	f := newFile(trends.ExportLuaWith(s.Analyzer.Region, b.plain.built, b.markets, digest), b.plain.built)
+	if s.digests == nil {
+		s.digests = map[int64]*file{}
+	}
+	s.digests[discordUserID] = f
+	return f
+}
+
+func (s *Server) digest(ctx context.Context, discordUserID int64, now time.Time) ([]byte, error) {
+	return Digest(ctx, s.Analyzer, s.Characters, discordUserID, now)
+}
+
+// Digest is the user's digest table (DigestLua), as /digest would work it out at now.
+func Digest(ctx context.Context, analyzer *trends.Analyzer,
+	characters func(context.Context, int64) ([]link.Character, error), discordUserID int64, now time.Time,
+) ([]byte, error) {
+	chars, err := characters(ctx, discordUserID)
+	if err != nil {
+		return nil, err
+	}
+	var report trends.Report
+	if DigestState(chars, trends.Report{Followed: true, History: true}) == DigestOK {
+		if report, err = analyzer.Report(ctx, discordUserID, chars, now); err != nil {
+			return nil, fmt.Errorf("work out trends: %w", err)
+		}
+	}
+	return DigestLua(chars, report), nil
 }
 
 // Handler is the server as a route, or nil (no route) for a nil server: downloads off.
@@ -119,11 +182,17 @@ func (s *Server) Handler() http.Handler {
 	return s
 }
 
-// client is the name whose token the request carries, or "" for none.
-func (s *Server) client(r *http.Request) string {
+// who is whose token a request carries: an AZDG_ADDON_TOKENS name (user 0), or a /addon user.
+type who struct {
+	name   string // "" for none
+	userID int64
+}
+
+// client is whose token the request carries.
+func (s *Server) client(r *http.Request) (who, error) {
 	token, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
 	if !ok || token == "" {
-		return ""
+		return who{}, nil
 	}
 	name := ""
 	for _, c := range s.Clients { // every one compared, in constant time, so timing says nothing
@@ -131,14 +200,29 @@ func (s *Server) client(r *http.Request) string {
 			name = c.Name
 		}
 	}
-	return name
+	if name != "" || s.DB == nil {
+		return who{name: name}, nil
+	}
+	userID, name, ok, err := issued(r.Context(), s.DB, token, time.Now())
+	if err != nil || !ok {
+		return who{}, err
+	}
+	return who{name: name, userID: userID}, nil
 }
 
 // ServeHTTP answers GET DataPath. Each request is one log line with the client, its address and the result.
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	name := s.client(r)
-	result := s.serve(w, r, name)
-	label := name
+	c, err := s.client(r)
+	var result string
+	if err != nil {
+		slog.ErrorContext(r.Context(), "addon token", slog.Any("err", err))
+		w.Header().Set("Retry-After", "300")
+		http.Error(w, "try again later", http.StatusServiceUnavailable)
+		result = metrics.AddonUnavailable
+	} else {
+		result = s.serve(w, r, c)
+	}
+	label := c.name
 	if label == "" {
 		label = metrics.AddonUnknownClient
 	}
@@ -155,19 +239,23 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		slog.String("user_agent", r.UserAgent()))
 }
 
-func (s *Server) serve(w http.ResponseWriter, r *http.Request, name string) string {
-	if name == "" {
+func (s *Server) serve(w http.ResponseWriter, r *http.Request, c who) string {
+	if c.name == "" {
 		w.Header().Set("WWW-Authenticate", `Bearer realm="azeroth-digest addon"`)
 		http.Error(w, "unauthorized", http.StatusUnauthorized)
 		return metrics.AddonUnauthorized
 	}
 	s.mu.RLock()
-	f := s.current
+	b := s.current
 	s.mu.RUnlock()
-	if f == nil {
+	if b == nil {
 		w.Header().Set("Retry-After", "300")
 		http.Error(w, "no addon data yet", http.StatusServiceUnavailable)
 		return metrics.AddonUnavailable
+	}
+	f := b.plain
+	if c.userID != 0 {
+		f = s.userFile(r.Context(), b, c.userID)
 	}
 	w.Header().Set("ETag", f.etag)
 	w.Header().Set("Last-Modified", f.built.UTC().Format(http.TimeFormat))

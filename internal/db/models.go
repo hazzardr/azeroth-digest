@@ -9,6 +9,14 @@ import (
 	"time"
 )
 
+type AddonToken struct {
+	DiscordUserID int64
+	TokenHash     []byte
+	Name          string
+	CreatedAt     time.Time
+	LastUsedAt    sql.NullTime
+}
+
 type Character struct {
 	Region        string
 	CharacterID   int64

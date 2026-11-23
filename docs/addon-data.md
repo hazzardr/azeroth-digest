@@ -25,19 +25,27 @@ sync and says there's no data yet.
 ## Download
 
 `GET /addon/data.lua` on the bot's public URL, with
-`Authorization: Bearer <token>`. Tokens are named, in `AZDG_ADDON_TOKENS`
-(`name=token,name=token`); the name is who's pulling, in the log and the
-metrics.
+`Authorization: Bearer <token>`.
+
+Tokens come from `/addon` in the bot's DMs: anyone with a linked Battle.net
+account can make one, one each, and running it again with `do:New token`
+replaces it. The bot keeps only each token's SHA-256, and the name it logs
+and labels metrics with is the user's Discord username when the token was
+made. Unlinking deletes the token. `AZDG_ADDON_TOKENS` (`name=token,...`)
+still works alongside them while syncs move over, but its files carry no
+digest: those tokens belong to no Discord user.
 
 | Answer | When |
 |---|---|
 | `200` with the file, `Content-Type: text/x-lua; charset=utf-8` and an `ETag` | A good token |
 | `304` | The `If-None-Match` ETag is the file being served |
-| `401` | No token, or one that isn't in `AZDG_ADDON_TOKENS` |
-| `503` | No file yet (the bot has just started and the first export failed) |
-| `404` | `AZDG_ADDON_TOKENS` is empty: downloads are off |
+| `401` | No token, or one that isn't known |
+| `503` | No file yet (the bot has just started and the first export failed), or the token couldn't be checked |
 
 The bot builds the file after each hourly scrape and serves it from memory.
+The markets are the same for everyone; a `/addon` token's file also has its
+user's digest, worked out at their first download of each build, so each
+user's file (and `ETag`) is their own.
 
 ## Format 1
 
@@ -94,3 +102,74 @@ random suffixes).
 
 A market is one auction house, a ruleset and faction. The addon picks the one
 for the player's faction.
+
+## The digest
+
+A `/addon` token's file has one more field after `markets`: `digest`, what
+`/digest` would send that user at the file's `generated` time.
+
+```lua
+  digest = {
+    state = "ok",
+    market = "PvP Horde",
+    characters = {
+      { name = "Shuggie", professions = { "Tailoring", "Skinning" } },
+    },
+    crafting = true,
+    gathering = true,
+    pending = false,
+    crafts = {
+      { item = 2578, name = "Barbaric Linen Vest", recipe = "Barbaric Linen Vest", profession = "Tailoring",
+        makes = 1, profit = 90, sell = 400, cost = 310, perDay = 315, sold = 35,
+        made = { "Bolt of Linen Cloth" }, vsYesterday = 95, vsWeek = 20 },
+    },
+    learnable = {
+    },
+    materials = {
+      { item = 2318, name = "Light Leather", profession = "Skinning", price = 30, listed = 40,
+        vsMonth = 0.2, supplyVs = -0.2, supplyWindow = "30 days", sold = 48, stockDays = 0.8 },
+    },
+    tip = { item = 2318, name = "Light Leather", part = 3, tomorrow = false, change = -0.4 },
+  },
+```
+
+`state` says whether there are lists: `ok`; `unlinked` (no linked
+characters); `noprofessions` (no digest professions chosen with `/link`);
+`unfollowed` (no digest character on a market the bot follows; `unfollowed`
+lists theirs, e.g. `"Normal Alliance"`); `nohistory` (the market's first
+hours). Only `ok` has the lists. An addon shows a state it doesn't know as
+needing an update. `characters` are the digest's characters and their chosen
+professions.
+
+| Field | Meaning |
+|---|---|
+| `crafting`, `gathering` | The user chose a crafting or a gathering profession |
+| `pending` | Some recipes are still being fetched from Battle.net (up to an hour after `/link`), and are left out |
+| `crafts` | Their most profitable crafts, best first; `learnable` the same for recipes none of their characters know, within reach of their skill |
+| `materials` | Gathered materials worth farming, best first |
+| `tip` | An item with a time-of-day pattern coming up, or none |
+
+A craft: `item` and `name` are what it makes, `recipe` and `profession` what
+makes it, `makes` how many a craft makes. `profit` is copper a craft at the
+last 24 hours' prices, `sell` what its items fetch after the auction house
+cut, `cost` its materials the cheapest way, with `made` naming the ones it's
+cheaper to craft yourself. `perDay` is about what it makes a day selling a
+tenth of the market's sales (at most 20), and `sold` units sold a day, both
+once there are sales estimates. `vsYesterday`, `vsWeek` and `vsMonth` are
+the change in `profit` in copper against the 24 hours before, the 7 days and
+the 30 days.
+
+A material: `price` is copper (the last 24 hours), `listed` units listed.
+`vsYesterday`, `vsWeek` and `vsMonth` are the price's change as a fraction
+(0.2 is 20% up); `supplyVs` is the listings' change against the longest of
+those with data, named by `supplyWindow` (`"30 days"`, `"7 days"` or
+`"yesterday"`). `sold` is units sold a day; `stockDays` how long what's
+listed would last at that.
+
+The tip: `part` is the part of the New York day (0 night to 3 evening, as in
+`cheapPart`), `tomorrow` whether it's after midnight, and `change` the price
+against the day's usual: negative is cheaper, a time to buy; positive is
+dearer, a time to sell.
+
+A field without data is left out, and every string is quoted for Lua 5.1:
+UTF-8 as it is, other bytes as decimal escapes.

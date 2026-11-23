@@ -56,8 +56,9 @@ type ServeCommand struct {
 	// MetricsAddr serves /metrics on a listener of its own, so it stays off whatever exposes the main one.
 	MetricsAddr string `env:"AZDG_METRICS_ADDR" help:"host:port to serve Prometheus /metrics on. Empty: off."`
 
-	// AddonTokens turns on the addon's data file download; each name=token is one person's sync.
-	AddonTokens string `env:"AZDG_ADDON_TOKENS" help:"name=token,... allowed addon data; empty: off." hidden:""`
+	// AddonTokens are tokens for the addon's data file download besides /addon's: each name=token is one
+	// person's sync, with no digest in their file. Kept while syncs move to /addon tokens.
+	AddonTokens string `env:"AZDG_ADDON_TOKENS" help:"name=token,... allowed addon data besides /addon's." hidden:""`
 	// addonClients is AddonTokens, parsed by AfterApply.
 	addonClients []addon.Client
 
@@ -115,6 +116,7 @@ func (s *ServeCommand) Run() error {
 	catalog := &gamedata.Catalog{Client: client, DB: sqlDB}
 	bot, err := connectDiscord(ctx, s.DiscordToken, &discord.Deps{
 		Linker: linker, Analyzer: &trends.Analyzer{DB: sqlDB, Region: string(region)}, ItemIcon: catalog.Icon,
+		BaseURL: baseURL,
 	})
 	if err != nil {
 		return err
@@ -137,7 +139,11 @@ func (s *ServeCommand) Run() error {
 	}
 	slog.InfoContext(ctx, "startup checks passed")
 
-	addonData := addonServer(ctx, s.addonClients, &trends.Analyzer{DB: sqlDB, Region: string(region)}, baseURL)
+	addonData := &addon.Server{
+		Analyzer: &trends.Analyzer{DB: sqlDB, Region: string(region)}, DB: sqlDB, Clients: s.addonClients,
+		Characters: linker.Characters,
+	}
+	startAddonMetrics(ctx, sqlDB, s.addonClients, baseURL)
 	routes := &web.Server{
 		InstallURL: bot.InstallURL(), Checks: checks, Linker: linker, OnLinked: bot.NotifyLinked,
 		DiscordKey: bot.PublicKey(), OnInstalled: bot.Welcome, AddonData: addonData.Handler(),
@@ -233,27 +239,25 @@ func startHTTP(ctx context.Context, ln listeners, routes http.Handler, sqlDB *sq
 	return servers, served
 }
 
-// addonServer is the addon data download for AZDG_ADDON_TOKENS' clients, or nil (downloads off) for none.
-func addonServer(ctx context.Context, clients []addon.Client, analyzer *trends.Analyzer, baseURL string) *addon.Server {
-	if len(clients) == 0 {
-		return nil
+// startAddonMetrics starts the download metrics of every client there is: AZDG_ADDON_TOKENS' names and the
+// /addon tokens issued so far (new ones start their own).
+func startAddonMetrics(ctx context.Context, sqlDB *sql.DB, clients []addon.Client, baseURL string) {
+	names := make([]string, 0, len(clients))
+	for _, c := range clients {
+		names = append(names, c.Name)
 	}
-	names := make([]string, len(clients))
-	for i, c := range clients {
-		names[i] = c.Name
+	issued, err := addon.TokenNames(ctx, sqlDB)
+	if err != nil {
+		slog.WarnContext(ctx, "addon tokens", slog.Any("err", err))
 	}
-	metrics.StartAddonClients(names)
+	metrics.StartAddonClients(append(names, issued...))
 	slog.InfoContext(ctx, "addon data download on", slog.String("url", baseURL+addon.DataPath),
-		slog.Any("clients", names))
-	return &addon.Server{Analyzer: analyzer, Clients: clients}
+		slog.Any("env_clients", names), slog.Int("addon_tokens", len(issued)))
 }
 
-// buildAddonData builds the addon's data file after a scrape, when downloads are on. A failure keeps serving the
-// last build, and the next hour tries again.
+// buildAddonData builds the addon's data file after a scrape. A failure keeps serving the last build, and the
+// next hour tries again.
 func buildAddonData(ctx context.Context, s *addon.Server) {
-	if s == nil {
-		return
-	}
 	if err := s.Build(ctx, time.Now()); err != nil && ctx.Err() == nil {
 		slog.WarnContext(ctx, "build addon data", slog.Any("err", err))
 	}

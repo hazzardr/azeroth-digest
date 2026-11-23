@@ -1,7 +1,7 @@
 -- Offline checks of the addon against fake WoW and Daylight UI APIs.
 -- Run from addon/: lua tests/test_addon.lua (or make test).
 local root = (arg and arg[0] or ""):match("^(.*)tests/[^/]*$") or "./"
-local FILES = { "Core.lua", "Groups.lua", "Tooltip.lua", "Window.lua", "ItemTable.lua", "Chart.lua", "TrendsTab.lua",
+local FILES = { "Core.lua", "Groups.lua", "Tooltip.lua", "Window.lua", "ItemTable.lua", "Chart.lua", "DigestTab.lua", "TrendsTab.lua",
 	"GroupsTab.lua", "Daylight.lua" }
 
 local DATA = {
@@ -34,7 +34,7 @@ local env -- what a boot recorded
 -- no-op. env.widgets lists them all, for finding a button by its text.
 -- Capitalized fields the window's code sets on its own frames.
 NOT_METHODS = { Name = true, Count = true, Icon = true, Selected = true, Arrow = true, Text = true, Status = true,
-	Inset = true, Tabs = true, Picked = true }
+	Inset = true, Tabs = true, Picked = true, Title = true, Line = true, Detail = true, Highlight = true }
 
 function widget(kind, parent, template)
 	local w = { kind = kind, parent = parent, template = template, shown = true, scripts = {}, events = {} }
@@ -111,6 +111,7 @@ function fakeUI()
 		local v = {}
 		function v:SetElementExtent() end
 		function v:SetElementInitializer(_, init) self.init = init end
+		function v:SetElementExtentCalculator(fn) self.extent = fn end
 		return v
 	end
 	ScrollUtil = { InitScrollBoxListWithScrollBar = function(box, _, view) box.view = view end }
@@ -349,8 +350,9 @@ boot({ data = DATA, dui = 13, duiTooltips = "rich" })
 slash("window groups")
 assert(AzerothDigestFrame and AzerothDigestFrame:IsShown(), "/azdg window groups opens the window")
 assert(AzerothDigestFrame.Status.text == "PvP Horde auction house, data 10 min old", AzerothDigestFrame.Status.text)
-assert(AzerothDigestFrame.Tabs[1].text == "Trends" and AzerothDigestFrame.Tabs[2].text == "Groups")
-assert(AzerothDigestFrame.numTabs == 2 and AzerothDigestFrame.selectedTab == 2)
+assert(AzerothDigestFrame.Tabs[1].text == "Digest" and AzerothDigestFrame.Tabs[2].text == "Trends")
+assert(AzerothDigestFrame.Tabs[3].text == "Groups" and AzerothDigestFrame.numTabs == 3)
+assert(AzerothDigestFrame.selectedTab == 3)
 assert(find("No groups yet. Make one with New, then drag items from your bags onto it."), "empty, says how to start")
 assert(not find("Rename", "Button").enabled, "nothing to rename")
 -- New, with a name that won't do, then one that will
@@ -458,8 +460,8 @@ slash(""); assert(AzerothDigestFrame.Status.text:find("no data yet", 1, true))
 
 -- 8. the Trends tab
 boot({ data = DATA, saved = { groups = { Herbs = { items = { [2589] = true, [2592] = true } } } } })
-slash("")
-assert(AzerothDigestFrame.selectedTab == 1, "/azdg opens on Trends")
+slash("window trends")
+assert(AzerothDigestFrame.selectedTab == 2, "on Trends")
 local function shown(kind)
 	local out = {}
 	for _, w in ipairs(env.widgets) do
@@ -529,11 +531,107 @@ AzerothDigestDB.groups.Cloth = { items = { [2592] = true } }
 local kept2 = AzerothDigestDB
 kept2.trendsTab.scope, kept2.trendsTab.item = "Cloth", 2592
 boot({ data = DATA, saved = kept2 })
-slash("")
+slash("window trends")
 assert(trendsList() == "2592*" and find("No daily prices for this item yet."):IsVisible())
 -- data without daily prices (an older bot): says so
 boot({ data = DATA, faction = "Alliance" })
-slash("")
+slash("window trends")
 assert(find("The data has no daily prices: the bot needs updating (0.13.0 or newer).", "FontString"):IsVisible())
+
+-- 9. the Digest tab
+local function digestLines()
+	for _, w in ipairs(env.widgets) do
+		if w.view and w.view.extent and w:IsVisible() then
+			local out = {}
+			for i, row in ipairs(w.rows) do
+				local l = row.line
+				out[i] = l.kind == "item" and (l.title .. " | " .. l.line .. " | " .. l.detail) or (l.kind .. ": " .. l.text)
+			end
+			return out, w
+		end
+	end
+end
+-- a file without a digest (an AZDG_ADDON_TOKENS token): says how to get one
+boot({ data = DATA })
+slash("")
+assert(AzerothDigestFrame.selectedTab == 1, "/azdg opens on the Digest tab")
+local lines = digestLines()
+assert(#lines == 1 and lines[1]:find("Get a token with /addon", 1, true), lines[1])
+-- the states that have no lists
+local function withDigest(digest)
+	local d = {}
+	for k, v in pairs(DATA) do d[k] = v end
+	d.digest = digest
+	return d
+end
+for state, says in pairs({
+	unlinked = "Link your Battle.net account with /link", noprofessions = "Choose the professions",
+	nohistory = "Not enough auction house history yet", future = "newer than the addon",
+}) do
+	boot({ data = withDigest({ state = state, market = "PvP Horde", characters = {} }) })
+	slash("")
+	lines = digestLines()
+	assert(#lines == 1 and lines[1]:find(says, 1, true), state .. ": " .. tostring(lines[1]))
+end
+boot({ data = withDigest({ state = "unfollowed", characters = {}, unfollowed = { "Normal Alliance" } }) })
+slash("")
+assert(digestLines()[1] == "note: Trends cover the PvP Alliance and PvP Horde auction house for now, and your digest "
+	.. "characters are on Normal Alliance.", digestLines()[1])
+-- a full digest, in the digest's order
+local full = {
+	state = "ok", market = "PvP Horde", crafting = true, gathering = true, pending = true,
+	characters = { { name = "Shuggie", professions = { "Tailoring", "Skinning" } } },
+	crafts = { { item = 2578, name = "Barbaric Linen Vest", recipe = "Barbaric Linen Vest", profession = "Tailoring",
+		makes = 1, profit = 90, sell = 400, cost = 310, perDay = 315, sold = 35, made = { "Bolt of Linen Cloth" },
+		vsYesterday = 95, vsWeek = -20 } },
+	learnable = { { item = 9000, name = "Red Linen Robe", profession = "Tailoring", makes = 2, profit = 50, sell = 500,
+		cost = 450 } },
+	materials = { { item = 2318, name = "Light Leather", profession = "Skinning", price = 30, listed = 40, vsMonth = 0.2,
+		supplyVs = -0.2, supplyWindow = "30 days", sold = 48, stockDays = 0.8 } },
+	tip = { item = 2318, name = "Light Leather", part = 3, tomorrow = false, change = -0.4 },
+}
+boot({ data = withDigest(full) })
+slash("")
+lines = digestLines()
+local want = {
+	"heading: Your crafts",
+	"1. Barbaric Linen Vest  ·  Tailoring | Profit $90 each  ·  about $315 a day  ·  +$95 vs yesterday  ·  -$20 vs 7 days"
+		.. " | Sells for $400 after the auction house cut  ·  materials $310, making your own Bolt of Linen Cloth  ·  "
+		.. "about 35 sold a day",
+	"note: Some of your recipes are still being looked up from Battle.net, so they're left out for up to an hour.",
+	"heading: Recipes worth learning",
+	"note: Recipes none of your characters know yet, within reach of your skill, from a trainer or a pattern.",
+	"1. Red Linen Robe  ·  Tailoring | Profit $50 per craft (makes 2) | Sells for $500 after the auction house cut  ·  "
+		.. "materials $450",
+	"heading: Worth farming",
+	"1. Light Leather  ·  Skinning | $30 each  ·  +20% vs 30 days | 40 listed  ·  -20% vs 30 days  ·  about 48 sold a "
+		.. "day  ·  under a day of stock",
+	"heading: When to buy and sell",
+	"note: Light Leather is usually 40% cheaper this evening.",
+}
+for i, w in ipairs(want) do assert(lines[i] == w, "line " .. i .. ": " .. tostring(lines[i])) end
+assert(#lines == #want, #lines)
+assert(find("Your Azeroth Digest"), "the heading")
+assert(find("PvP Horde auction house  ·  Shuggie: Tailoring, Skinning  ·  as of 10 min ago"), "who and when")
+-- clicking an item charts it on the Trends tab, even one not in the list (no 30-day median)
+local _, dbox = digestLines()
+dbox.rows[2].scripts.OnClick(dbox.rows[2])
+assert(AzerothDigestFrame.selectedTab == 2 and AzerothDigestDB.trendsTab.item == 2578)
+assert(find("item 2578", "FontString") or find("No daily prices for this item yet."):IsVisible())
+-- the tip, overnight and tomorrow
+full.tip = { item = 2578, name = "Barbaric Linen Vest", part = 1, tomorrow = true, change = 0.25 }
+boot({ data = withDigest(full) })
+slash("")
+lines = digestLines()
+assert(lines[#lines] == "note: Barbaric Linen Vest usually sells for 25% more tomorrow morning.", lines[#lines])
+full.tip.part = 0
+boot({ data = withDigest(full) })
+slash("")
+lines = digestLines()
+assert(lines[#lines]:find("more overnight", 1, true), lines[#lines])
+-- nothing crafted or gathered
+boot({ data = withDigest({ state = "ok", characters = {}, crafting = false, gathering = false, pending = false }) })
+slash("")
+assert(digestLines()[1]:find("None of your chosen professions", 1, true))
 
 io.write("\nALL OK\n")

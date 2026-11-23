@@ -58,6 +58,10 @@ var helpSections = []helpSection{
 		{"remind", "A DM when it's time to buy or sell one of your crafts. `when:Off` stops them."},
 		{"crates", "The cheapest Merchant's Favor right now: which Waylaid Crate to buy and what to fill it with."},
 	}},
+	{"🎮 In the game", []helpEntry{
+		{"addon", "A token for the Azeroth Digest addon's sync, which brings these trends and your digest into " +
+			"WoW. `do:New token` replaces it, `do:Turn off` stops it."},
+	}},
 	{"🛠️ Other", []helpEntry{
 		{"ping", "Check that the bot is up."},
 		{"help", "This list."},

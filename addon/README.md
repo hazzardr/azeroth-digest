@@ -14,7 +14,8 @@ replaces a synced `Data.lua`.
 
 ## Data
 
-The game can't download anything, so `azeroth-digest addon sync` does: it
+The game can't download anything, so `azeroth-digest addon sync` does, with
+the token `/addon` gives you in the bot's DMs: it
 downloads the bot's file into `AzerothDigest_Data/Data.lua` every hour. The
 game reads it at login or `/reload`. The format is in
 [docs/addon-data.md](../docs/addon-data.md); setting the sync up on Linux
@@ -24,6 +25,10 @@ game reads it at login or `/reload`. The format is in
 
 `/azdg` opens it (and closes it again), on the tab it was left on.
 
+- **Digest**: what the bot's `/digest` would send you right now, from your
+  download: your most profitable crafts, recipes worth learning, what's
+  worth farming and when to buy or sell. It needs a token from `/addon`
+  (in the bot's DMs) for your sync. Click an item to chart it on Trends.
 - **Trends**: a chart of an item's price each day over the last 30, with
   its 30-day median as a line and the last 24 hours as the last point, so
   the gap between them is the 30-day trend. Hover a day for its price.
@@ -59,7 +64,9 @@ history or nil: `day`, `week`, `month`, `mean` (copper), `supply`,
 returns one of them (`month` by default). `AzerothDigest.GetDailyPrices(item)`
 returns its price each day over the 30 days before today, oldest first, as
 `{ time = <Unix time the day starts>, price = <copper> }` for each day with a
-price, or nil. `AzerothDigest.DataAge()` and
+price, or nil. `AzerothDigest.GetDigest()` returns your digest (the
+`digest` table in [docs/addon-data.md](../docs/addon-data.md)) or nil.
+`AzerothDigest.DataAge()` and
 `AzerothDigest.MarketName()` say what the data is.
 
 ## Tests
