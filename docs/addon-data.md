@@ -97,8 +97,11 @@ fields but `daily` are one number.
 
 These are the same numbers `/digest`, `/timing` and `/flips` use; the windows
 and their minimums are in `internal/trends`. Items are every commodity and
-crafted item with time-of-day history on the market (the plain variant: no
-random suffixes).
+crafted item with time-of-day history on the market, and every other item
+sold as single auctions (gear no recipe makes, recipes, librams; not grey
+items) with a price on at least 4 of the 30 days before today. Those have
+prices, listings and `daily`, but no `sold`, time of day or `days` (0).
+Gear is the plain variant: no random suffixes.
 
 A market is one auction house, a ruleset and faction. The addon picks the one
 for the player's faction.

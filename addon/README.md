@@ -38,8 +38,8 @@ font, accent color and window opacity, and its buttons and menus.
   the gap between them is the 30-day trend. Hover a day for its price. The
   chart is scaled to the usual prices: a day more than 3 times above or
   below them sits at the edge with an arrow.
-  Under it, every item with 30 days of history (or one group's, picked at
-  the top left) in a table you can sort; click one to chart it. Search
+  Under it, every item with a 30- or 7-day median (or one group's, picked
+  at the top left) in a table you can sort; click one to chart it. Search
   beside the table narrows it to items whose name has the words in it. A group's
   chart, with no item picked, shows how far its items were from their own
   30-day medians each day, averaged, so cheap and dear items count the same.

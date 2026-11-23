@@ -1,6 +1,7 @@
 package trends_test
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -14,6 +15,30 @@ func TestExport(t *testing.T) {
 	exec(t, a.DB, `INSERT INTO item_prices_daily (region, auction_house_id, kind, item_id, bonus_lists, day,
 		min_unit_buyout, median_unit_buyout, quantity, snapshots, day_snapshots)
 		VALUES ('us', 113, 'auctions', 2589, '', '2026-11-20', 999, 999, 40, 12, 12)`)
+	// Gear on its own: a grey one, one with a price on too few days, and one with only a suffixed variant's.
+	exec(t, a.DB, `INSERT INTO items (item_id, name, quality, item_class_id, item_subclass_id, purchase_price,
+		sell_price, binding, fetched_at) VALUES
+		(5000, 'Tattered Cloak', 'POOR', 4, 1, 0, 3, '', '2026-11-07 00:00:00+00:00'),
+		(5001, 'Libram of Rapidity', 'RARE', 9, 0, 0, 0, '', '2026-11-07 00:00:00+00:00')`)
+	for d := 1; d <= 5; d++ {
+		day := now.AddDate(0, 0, -d).Format(time.DateOnly)
+		for _, row := range []struct {
+			id    int64
+			bonus string
+		}{{5000, ""}, {5002, "1017"}, {5003, ""}} {
+			if row.id == 5003 && d > 3 {
+				continue
+			}
+			exec(t, a.DB, fmt.Sprintf(`INSERT INTO item_prices_daily (region, auction_house_id, kind, item_id,
+				bonus_lists, day, min_unit_buyout, median_unit_buyout, quantity, snapshots, day_snapshots)
+				VALUES ('us', 113, 'auctions', %d, '%s', '%s', 900, 900, 1, 24, 24)`, row.id, row.bonus, day))
+		}
+		if d <= 4 { // the libram: on four of the days, enough
+			exec(t, a.DB, fmt.Sprintf(`INSERT INTO item_prices_daily (region, auction_house_id, kind, item_id,
+				bonus_lists, day, min_unit_buyout, median_unit_buyout, quantity, snapshots, day_snapshots)
+				VALUES ('us', 113, 'auctions', 5001, '', '%s', 250000, 250000, 1, 24, 24)`, day))
+		}
+	}
 	markets, err := a.Export(t.Context(), now)
 	if err != nil {
 		t.Fatal(err)
@@ -28,14 +53,16 @@ func TestExport(t *testing.T) {
 	if want := time.Date(2026, 10, 21, 0, 0, 0, 0, time.UTC); !m.DailyFrom.Equal(want) {
 		t.Errorf("daily from = %v, want the 30 days before today, from %v", m.DailyFrom, want)
 	}
-	// Every item with time-of-day history, by ID.
+	// Every item with time-of-day history, and the gear with a price on enough days (the fixture's every item has
+	// five), by ID.
 	var ids []int64
 	byID := map[int64]trends.ExportedItem{}
 	for _, it := range m.Items {
 		ids = append(ids, it.ItemID)
 		byID[it.ItemID] = it
 	}
-	if want := []int64{777, 2320, 2512, 2589, 2728, 2996, 17056}; !equalIDs(ids, want) {
+	if want := []int64{777, 2318, 2320, 2321, 2512, 2578, 2589, 2728, 2996, 5001, 9000, 9001, 17056}; !equalIDs(ids,
+		want) {
 		t.Fatalf("items = %v, want %v", ids, want)
 	}
 
@@ -49,6 +76,11 @@ func TestExport(t *testing.T) {
 	// The quest page has parts but no hourly or daily prices: only its sales and pattern.
 	if got, want := byID[2728].Line(), ",,,,,,48,3,-40,1,25,10,"; got != want {
 		t.Errorf("quest page = %q, want %q", got, want)
+	}
+	// The libram: its daily prices, so a 7-day median; no time of day or sales.
+	daily := strings.Repeat(";", 26) + "250000;250000;250000;250000"
+	if got, want := byID[5001].Line(), ",250000,,,,,,,,,,0,"+daily; got != want {
+		t.Errorf("libram = %q, want %q", got, want)
 	}
 }
 
@@ -113,12 +145,15 @@ func TestStarterGroups(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// Coarse Thread is cloth as well; the feather, arrow and quest page are in no starter group's class.
-	if len(groups) != 1 || groups[0].Name != "Cloth" || !equalIDs(groups[0].Items, []int64{2320, 2589, 2996}) {
-		t.Fatalf("groups = %+v, want Cloth with 2320, 2589 and 2996", groups)
+	// Coarse and Fine Thread are cloth as well, and Light Leather leather; the feather, arrow, quest page and robes
+	// are in no starter group's class.
+	if len(groups) != 2 || groups[0].Name != "Cloth" || !equalIDs(groups[0].Items, []int64{2320, 2321, 2589, 2996}) ||
+		groups[1].Name != "Leather" || !equalIDs(groups[1].Items, []int64{2318}) {
+		t.Fatalf("groups = %+v, want Cloth with 2320, 2321, 2589 and 2996, and Leather with 2318", groups)
 	}
-	if got, want := string(trends.GroupsLua(groups)),
-		"  groups = {\n    { name = \"Cloth\", items = {2320, 2589, 2996} },\n  },\n"; got != want {
+	if got, want := string(trends.GroupsLua(groups)), "  groups = {\n"+
+		"    { name = \"Cloth\", items = {2320, 2321, 2589, 2996} },\n"+
+		"    { name = \"Leather\", items = {2318} },\n  },\n"; got != want {
 		t.Errorf("groups Lua = %q, want %q", got, want)
 	}
 	if trends.GroupsLua(nil) != nil {

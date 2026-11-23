@@ -50,8 +50,14 @@ type ExportedMarket struct {
 	Items     []ExportedItem // by item ID
 }
 
-// Export reads every market's history for the addon: each commodity and crafted item with time-of-day history,
-// with the same numbers the digest, /timing and /flips use.
+// exportGearDays is how many of the 30 days before today an item sold as single auctions (gear that no recipe
+// makes, recipes, librams) needs a price on before it's in the export: as many as a 7-day median needs.
+const exportGearDays = minWeekDays
+
+// Export reads every market's history for the addon, with the same numbers the digest, /timing and /flips use:
+// each commodity and crafted item with time-of-day history, and each other item sold as single auctions with a
+// price on exportGearDays of the last 30 days (its plain variant: no random suffixes), which has prices but no
+// time of day or sales.
 func (a *Analyzer) Export(ctx context.Context, now time.Time) ([]ExportedMarket, error) {
 	q := db.New(a.DB)
 	out := make([]ExportedMarket, 0, len(Markets))
@@ -71,11 +77,10 @@ func (a *Analyzer) exportMarket(ctx context.Context, q *db.Queries, m Market, no
 	if err != nil {
 		return em, err
 	}
-	ids := make([]int64, 0, len(timings))
-	for id := range timings {
-		ids = append(ids, id)
+	ids, err := a.exportIDs(ctx, q, m, now, timings)
+	if err != nil {
+		return em, err
 	}
-	slices.Sort(ids)
 	series, _, rows, _, err := loadSeries(ctx, q, a.Region, m.AuctionHouse, ids, now)
 	if err != nil {
 		return em, err
@@ -99,26 +104,59 @@ func (a *Analyzer) exportMarket(ctx context.Context, q *db.Queries, m Market, no
 
 	em.Items = make([]ExportedItem, 0, len(ids))
 	for _, id := range ids {
-		t, s := timings[id], series[id]
-		it := ExportedItem{ItemID: id, Days: int64(t.Days), Daily: daily[id]}
+		s := series[id]
+		it := ExportedItem{ItemID: id, Daily: daily[id]}
 		it.Day, it.Week, it.Month = statPrice(s[Now]), statPrice(s[Week]), statPrice(s[Month])
 		if s[Month].OK {
 			it.Mean = ptr(s[Month].Mean)
 		}
 		it.Supply, it.SupplyMonth = supply(s[Now]), supply(s[Month])
-		if sold, ok := t.Sales(); ok {
-			it.Sold = ptr(math.Round(sold*10) / 10)
-		}
-		lo, hi := t.Pattern()
-		if lo.OK {
-			it.CheapPart, it.CheapChange = ptr(int64(lo.Part)), ptr(int64(math.Round(lo.Change*100)))
-		}
-		if hi.OK {
-			it.DearPart, it.DearChange = ptr(int64(hi.Part)), ptr(int64(math.Round(hi.Change*100)))
+		if t := timings[id]; t != nil { // none for gear without time-of-day history
+			it.addTiming(t)
 		}
 		em.Items = append(em.Items, it)
 	}
 	return em, nil
+}
+
+// exportIDs are the market's items to export, by ID: those with time-of-day history (timings), and the gear
+// with a price on exportGearDays.
+func (a *Analyzer) exportIDs(ctx context.Context, q *db.Queries, m Market, now time.Time, timings map[int64]*Timing) (
+	[]int64, error,
+) {
+	gear, err := q.ListAuctionItemsWithHistory(ctx, db.ListAuctionItemsWithHistoryParams{
+		Region: a.Region, AuctionHouseID: m.AuctionHouse, SinceDay: monthStart(now).Format(time.DateOnly),
+		MinDays: exportGearDays,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("gear with history: %w", err)
+	}
+	ids := make([]int64, 0, len(timings)+len(gear))
+	for id := range timings {
+		ids = append(ids, id)
+	}
+	for _, id := range gear {
+		if timings[id] == nil {
+			ids = append(ids, id)
+		}
+	}
+	slices.Sort(ids)
+	return ids, nil
+}
+
+// addTiming fills in the item's time-of-day history: its days, sales and pattern.
+func (it *ExportedItem) addTiming(t *Timing) {
+	it.Days = int64(t.Days)
+	if sold, ok := t.Sales(); ok {
+		it.Sold = ptr(math.Round(sold*10) / 10)
+	}
+	lo, hi := t.Pattern()
+	if lo.OK {
+		it.CheapPart, it.CheapChange = ptr(int64(lo.Part)), ptr(int64(math.Round(lo.Change*100)))
+	}
+	if hi.OK {
+		it.DearPart, it.DearChange = ptr(int64(hi.Part)), ptr(int64(math.Round(hi.Change*100)))
+	}
 }
 
 // dailyHistory is the items' price each day over the monthDays days before today (UTC), for the addon's charts,

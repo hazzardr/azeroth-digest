@@ -22,13 +22,14 @@ local function settings()
 	return AzerothDigestDB.trendsTab
 end
 
--- The listed items: the group's, or every item with a 30-day median.
+-- The listed items: the group's, or every item with a 30-day or 7-day median
+-- (gear with a few weeks' history, say).
 local function scopeIDs()
 	if scope then return AD.GroupItems(scope) end
 	local ids = {}
 	for _, id in ipairs(ns.ItemIDs()) do
 		local stats = AD.GetStats(id)
-		if stats and stats.month then ids[#ids + 1] = id end
+		if stats and (stats.month or stats.week) then ids[#ids + 1] = id end
 	end
 	return ids
 end

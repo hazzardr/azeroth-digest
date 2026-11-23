@@ -917,6 +917,56 @@ func (q *Queries) ListAddonTokenNames(ctx context.Context) ([]string, error) {
 	return items, nil
 }
 
+const listAuctionItemsWithHistory = `-- name: ListAuctionItemsWithHistory :many
+SELECT d.item_id
+FROM item_prices_daily d
+LEFT JOIN items i ON i.item_id = d.item_id
+WHERE d.region = ?1 AND d.auction_house_id = ?2
+  AND d.kind = 'auctions' AND d.bonus_lists = '' AND d.snapshots > 0
+  AND d.day >= ?3
+  AND COALESCE(i.quality, '') != 'POOR'
+GROUP BY d.item_id
+HAVING COUNT(DISTINCT d.day) >= CAST(?4 AS INTEGER)
+ORDER BY d.item_id
+`
+
+type ListAuctionItemsWithHistoryParams struct {
+	Region         string
+	AuctionHouseID int64
+	SinceDay       string
+	MinDays        int64
+}
+
+// Items sold as single auctions (gear, recipes and the like) whose plain variant has a daily price on at least
+// min_days days from since_day on one auction house, poor (grey) items left out: the addon export's gear.
+func (q *Queries) ListAuctionItemsWithHistory(ctx context.Context, arg ListAuctionItemsWithHistoryParams) ([]int64, error) {
+	rows, err := q.db.QueryContext(ctx, listAuctionItemsWithHistory,
+		arg.Region,
+		arg.AuctionHouseID,
+		arg.SinceDay,
+		arg.MinDays,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []int64
+	for rows.Next() {
+		var item_id int64
+		if err := rows.Scan(&item_id); err != nil {
+			return nil, err
+		}
+		items = append(items, item_id)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listCharacterProfessions = `-- name: ListCharacterProfessions :many
 SELECT p.character_id, p.profession_id, p.name, p.secondary, p.skill_points, p.max_skill_points
 FROM character_professions p

@@ -464,6 +464,20 @@ WHERE region = sqlc.arg(region) AND auction_house_id = sqlc.arg(auction_house_id
   AND snapshots > 0 -- not items that only sold out
   AND item_id IN (sqlc.slice(item_ids));
 
+-- name: ListAuctionItemsWithHistory :many
+-- Items sold as single auctions (gear, recipes and the like) whose plain variant has a daily price on at least
+-- min_days days from since_day on one auction house, poor (grey) items left out: the addon export's gear.
+SELECT d.item_id
+FROM item_prices_daily d
+LEFT JOIN items i ON i.item_id = d.item_id
+WHERE d.region = sqlc.arg(region) AND d.auction_house_id = sqlc.arg(auction_house_id)
+  AND d.kind = 'auctions' AND d.bonus_lists = '' AND d.snapshots > 0
+  AND d.day >= sqlc.arg(since_day)
+  AND COALESCE(i.quality, '') != 'POOR'
+GROUP BY d.item_id
+HAVING COUNT(DISTINCT d.day) >= CAST(sqlc.arg(min_days) AS INTEGER)
+ORDER BY d.item_id;
+
 -- name: ListUnknownProfessionRecipes :many
 -- Recipes in the given professions that make an item none of the user's characters know, for suggesting
 -- recipes worth learning.
