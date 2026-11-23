@@ -20,8 +20,8 @@ type Market struct {
 // ruleset (every ruleset lists the same 15), so each entry is worked out by hand. Adding a market is adding an
 // entry here.
 //
-// PvP Horde = 113 is unconfirmed: the IDs come in Alliance/Horde/Blackwater groups in ruleset order, and 113 is
-// one of the two busiest Horde houses. Confirm it with a listing at a distinctive price.
+// PvP Horde = 113 is confirmed: a listing posted at a distinctive price in Undercity showed in 113's commodities
+// and no other house's. Find another house the same way.
 var Markets = []Market{
 	{Name: "PvP Horde", Ruleset: 1, Faction: "Horde", AuctionHouse: 113},
 }
