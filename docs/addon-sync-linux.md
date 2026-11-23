@@ -6,15 +6,17 @@ sync is an ordinary Linux program: a systemd user timer runs `azeroth-digest
 addon sync` every hour, and it writes into the game's AddOns folder inside the
 Wine prefix.
 
-You need the bot's URL and your token: your name's entry in the bot's
-`AZDG_ADDON_TOKENS`. To check the bot has downloads on before you start:
+You need the bot's URL and your token: run `/addon` in your DMs with the bot.
+It shows both, once, in a message only you can see; your downloads then
+carry your digest for the addon's Digest tab. To check the bot is answering
+before you start:
 
 ```sh
 curl -s -o /dev/null -w '%{http_code}\n' https://azdg.bricloud.net/addon/data.lua
 ```
 
-`401` means they're on (it wants your token); `404` means the bot has no
-`AZDG_ADDON_TOKENS`.
+`401` means it is (it wants your token); `404` means the URL is wrong, or the
+bot is older than 0.13.0 and has downloads off.
 
 **The commands below are for bash or zsh.** If your shell is fish, type `bash`
 first and run them there (`exit` takes you back): fish doesn't accept
@@ -239,9 +241,9 @@ editing the settings file, nothing: each run reads it afresh.
 | Error | What to do |
 |---|---|
 | `no AzerothDigest_Data folder in ...: install the addon first` | `AZDG_ADDONS_DIR` is wrong, or step 3 wasn't done |
-| `the bot refused the token (401)` | Check `AZDG_ADDON_TOKEN` against your entry in the bot's `AZDG_ADDON_TOKENS`, and that the settings file doesn't set it twice (step 4) |
+| `the bot refused the token (401)` | The token is wrong, was replaced or was deleted (`/addon do:Turn off`, or unlinking), or the settings file sets it twice (step 4). `/addon do:New token` makes a new one |
 | `the bot has no data yet (503)` | The bot just restarted; the next run gets it |
-| `download: 404 Not Found` | The bot has downloads off (`AZDG_ADDON_TOKENS` unset), or `AZDG_ADDON_URL` is wrong |
+| `download: 404 Not Found` | `AZDG_ADDON_URL` is wrong, or the bot is older than 0.13.0 with downloads off |
 | `the answer isn't an addon data file` | Something other than the bot answered: a captive portal, or Cloudflare challenging the request. The old `Data.lua` is kept |
 | `Failed to load environment files` | The settings file's path or permissions (step 4) |
 | `status=203/EXEC` | systemd can't run the program: step 1 didn't install `~/.local/bin/azeroth-digest` |
