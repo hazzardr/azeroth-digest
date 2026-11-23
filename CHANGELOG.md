@@ -6,6 +6,22 @@ Notable changes to azeroth-digest. The format follows
 
 ## [Unreleased]
 
+## [0.16.0] - 2026-11-24
+
+### Added
+
+- The addon data file has gear and other items that sell as single
+  auctions besides crafted gear: drops, BoEs, recipes, librams, with a
+  price on at least 4 of the last 30 days (not grey items, and not random
+  suffixes). They get prices, listings and the daily chart in the addon,
+  but no time of day or sales a day. The file is about three times the
+  size it was.
+
+### Changed
+
+- The addon's Trends tab lists items with a 7-day median too, not only
+  those with a 30-day median.
+
 ## [0.15.0] - 2026-11-24
 
 ### Added
@@ -488,7 +504,8 @@ prices and links each user's characters and professions.
 - **Releases** publish `azeroth-digest_Linux_x86_64.tar.gz` and a checksums
   file to Forgejo.
 
-[Unreleased]: https://code.brihome.me/brian/azeroth-digest/compare/v0.15.0...HEAD
+[Unreleased]: https://code.brihome.me/brian/azeroth-digest/compare/v0.16.0...HEAD
+[0.16.0]: https://code.brihome.me/brian/azeroth-digest/compare/v0.15.0...v0.16.0
 [0.15.0]: https://code.brihome.me/brian/azeroth-digest/compare/v0.14.1...v0.15.0
 [0.14.1]: https://code.brihome.me/brian/azeroth-digest/compare/v0.14.0...v0.14.1
 [0.14.0]: https://code.brihome.me/brian/azeroth-digest/compare/v0.13.0...v0.14.0
