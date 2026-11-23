@@ -106,7 +106,7 @@ end
 function UI.HeaderButton(parent, text)
 	local h = CreateFrame("Button", nil, parent)
 	if API then
-		local fs = UI.Text(h, "small", "label")
+		local fs = UI.Text(h, "tiny", "label") -- the game look's size: the columns fit it
 		h:SetFontString(fs)
 		h:SetScript("OnEnter", function()
 			local c = UI.Color("value")
@@ -222,7 +222,7 @@ end
 function UI.Dropdown(parent, width, spec)
 	local d = {}
 	if API then
-		local b
+		local b, label
 		b = UI.Button(parent, "", width, function()
 			local keys, values = {}, {}
 			for i, item in ipairs(spec.items()) do
@@ -233,10 +233,20 @@ function UI.Dropdown(parent, width, spec)
 				d:Refresh()
 			end, width)
 		end)
-		d.frame = b
+		-- In game, SetText on Daylight UI's button after it's made doesn't show, so the choice is a label of
+		-- ours on it, with a down arrow.
+		label = UI.Text(b, "body", "value")
+		label:SetPoint("LEFT", b, "LEFT", 10, 0)
+		label:SetPoint("RIGHT", b, "RIGHT", -24, 0)
+		label:SetJustifyH("LEFT")
+		label:SetWordWrap(false)
+		local arrow = b:CreateTexture(nil, "OVERLAY")
+		arrow:SetAtlas("auctionhouse-ui-sortarrow", true)
+		arrow:SetPoint("RIGHT", b, "RIGHT", -10, 0)
+		d.frame, d.label = b, label
 		function d.Refresh()
 			for _, item in ipairs(spec.items()) do
-				if item.key == spec.current() then b:SetText(item.label) end
+				if item.key == spec.current() then label:SetText(item.label) end
 			end
 		end
 	else

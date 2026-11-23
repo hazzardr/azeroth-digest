@@ -702,12 +702,13 @@ local herbs = find("Herbs", "FontString").parent
 assert(herbs.Selected.shown and same(herbs.Selected.rgba, env.accent) and herbs.Selected.rgba[4] == 0.18)
 -- Trends: the scope through Daylight UI's menu
 F.tabButtons[2].scripts.OnClick(F.tabButtons[2])
-local scopeButton = find("All items", "Button")
+local scopeLabel = find("All items", "FontString")
+local scopeButton = scopeLabel and scopeLabel.parent
 assert(scopeButton and scopeButton.dui, "the dropdown is a Daylight UI button saying the scope")
 scopeButton.scripts.OnClick(scopeButton)
 assert(env.menu.owner == scopeButton and env.menu.current == "|all" and env.menu.values.Herbs == "Herbs")
 env.menu.pick("Herbs")
-assert(AzerothDigestDB.trendsTab.scope == "Herbs" and scopeButton.text == "Herbs", scopeButton.text)
+assert(AzerothDigestDB.trendsTab.scope == "Herbs" and scopeLabel.text == "Herbs", scopeLabel.text)
 -- the player picks another accent and font: what's made is repainted
 env.accent, env.font = { 0, 0.6, 1 }, "Fonts\\Other.ttf"
 env.duiOn.StyleChanged()
