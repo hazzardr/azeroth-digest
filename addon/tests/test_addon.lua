@@ -2,7 +2,7 @@
 -- Run from addon/: lua tests/test_addon.lua (or make test).
 local root = (arg and arg[0] or ""):match("^(.*)tests/[^/]*$") or "./"
 local FILES = { "Core.lua", "Groups.lua", "Tooltip.lua", "UI.lua", "Window.lua", "ItemTable.lua", "Chart.lua", "DigestTab.lua", "TrendsTab.lua",
-	"GroupsTab.lua", "GroupImport.lua", "Daylight.lua" }
+	"GroupsTab.lua", "GroupImport.lua", "Auction.lua", "Planner.lua", "Daylight.lua" }
 
 local DATA = {
 	format = 1,
@@ -131,7 +131,28 @@ function fakeUI()
 		if env.cursor then return "item", env.cursor end
 	end
 	ClearCursor = function() env.cursor = nil end
-	C_Timer = { After = function(_, fn) fn() end }
+	-- short waits run at once; long ones (the auction house's timeout) when the test says
+	C_Timer = { After = function(delay, fn)
+		if delay < 1 then return fn() end
+		env.timers[#env.timers + 1] = fn
+	end }
+	NUM_BAG_SLOTS = 4
+	C_Container = {
+		GetContainerNumSlots = function(bag) return env.bags[bag] and #env.bags[bag] or 0 end,
+		GetContainerItemInfo = function(bag, slot) return env.bags[bag] and env.bags[bag][slot] or nil end,
+	}
+	Enum = Enum or {}
+	C_AuctionHouse = {
+		MakeItemKey = function(id) return { itemID = id } end,
+		SendSearchQuery = function(key, sorts, separate)
+			env.searches[#env.searches + 1] = { id = key.itemID, sorts = sorts, separate = separate }
+		end,
+		IsThrottledMessageSystemReady = function() return env.throttleReady end,
+		GetNumCommoditySearchResults = function(id) return #(env.commodities[id] or {}) end,
+		GetCommoditySearchResultInfo = function(id, i) return env.commodities[id][i] end,
+		GetNumItemSearchResults = function(key) return #(env.auctions[key.itemID] or {}) end,
+		GetItemSearchResultInfo = function(key, i) return env.auctions[key.itemID][i] end,
+	}
 	HandleModifiedItemClick = function(link) env.linked = link end
 	IsModifierKeyDown = function() return env.modifier end
 	date = os.date
@@ -157,11 +178,13 @@ local function find(text, kind)
 		if w.text == text and (not kind or w.kind == kind) then return w end
 	end
 end
+local function same(a, b) return a[1] == b[1] and a[2] == b[2] and a[3] == b[3] end
 local function click(text, mouse) find(text, "Button").scripts.OnClick(find(text, "Button"), mouse or "LeftButton") end
 local function boot(opts)
 	opts = opts or {}
 	env = { chat = {}, printed = {}, events = {}, postCalls = {}, slash = nil, now = opts.now or 1000600,
-		names = { [2589] = "Linen Cloth" }, requested = {} }
+		names = { [2589] = "Linen Cloth" }, requested = {}, timers = {}, bags = {}, searches = {},
+		throttleReady = true, commodities = {}, auctions = {} }
 	_G.AzerothDigest, _G.AzerothDigestDB, _G.AzerothDigestData = nil, opts.saved, opts.data
 	DEFAULT_CHAT_FRAME = { AddMessage = function(_, t) env.chat[#env.chat + 1] = t end }
 	print = function(t) env.printed[#env.printed + 1] = t end
@@ -182,7 +205,7 @@ local function boot(opts)
 		GetItemInfo = function(id) return env.names[id], "|Hitem:" .. id .. "|h" end,
 		GetItemIconByID = function() return 134400 end,
 		GetItemQualityByID = function() return 1 end }
-	Enum = { TooltipDataType = { Item = 0 } }
+	Enum = { TooltipDataType = { Item = 0 }, AuctionHouseSortOrder = { Price = 0 } }
 	TooltipDataProcessor = { AddTooltipPostCall = function(kind, fn) env.postCalls[kind] = fn end }
 	local function tooltip()
 		local t = { lines = {} }
@@ -624,6 +647,90 @@ assert(env.menu.owner == UIParent and env.menu.keys[1] == "Cloth" and env.menu.v
 env.menu.pick("Cloth")
 assert(AzerothDigestDB.groups.Cloth.items[2589])
 
+-- 7c. the post planner beside the auction house
+-- Every frame that hears an event gets it, as in the game.
+local function fire(event, ...)
+	for _, w in ipairs(env.widgets) do
+		if w.events[event] and w.scripts.OnEvent then w.scripts.OnEvent(w, event, ...) end
+	end
+end
+ns = boot({ data = DATA, saved = { groups = { Herbs = { items = { [2589] = true, [2592] = true } } } } })
+-- the price rule, Linen Cloth: usual is the 7-day median (100), raised to the floor, 90% of the 30-day (126)
+local p = ns.PlanPrice(2589, nil)
+assert(p.usual == 126 and p.floor == 126 and p.cap == 189 and p.price == 126 and not p.hold, p.price)
+assert(ns.PlanPrice(2589, { quantity = 0 }).why == "None listed: the usual price")
+assert(ns.PlanPrice(2589, { cheapest = 150, quantity = 4 }).price == 149, "1c under")
+p = ns.PlanPrice(2589, { cheapest = 120, quantity = 4 })
+assert(p.price == 126 and p.hold, "under the floor: hold, or the usual price")
+assert(ns.PlanPrice(2589, { cheapest = 300, quantity = 4 }).price == 189, "capped")
+assert(ns.PlanPrice(2589, { cheapest = 110, mine = true, quantity = 4 }).price == 110, "yours: the same")
+p = ns.PlanPrice(2592, nil)
+assert(p.usual == 412 and p.floor == 387 and p.cap == 618, "a 7-day median above the floor stays")
+assert(ns.PlanPrice(3820, nil) == nil and ns.PlanPrice(1, nil) == nil, "no history, no plan")
+-- your bags: grouped, unbound items, counted across stacks
+env.bags = { [0] = { { itemID = 2589, stackCount = 20 }, { itemID = 2589, stackCount = 5 }, false,
+	{ itemID = 765, stackCount = 3 } }, [1] = { { itemID = 2592, stackCount = 2 }, { itemID = 2592, isBound = true } } }
+local postable = ns.PostableItems()
+assert(postable[2589] == 25 and postable[2592] == 2 and postable[765] == nil, "grouped and unbound only")
+slash("planner"); assert(said("open the auction house first"))
+-- the auction house opens: the panel beside it
+AuctionHouseFrame = widget("Frame")
+fire("AUCTION_HOUSE_SHOW")
+local planner = AzerothDigestPlanner
+assert(planner and planner:IsShown() and planner.parent == AuctionHouseFrame)
+local plist
+for _, w in ipairs(env.widgets) do if w.template == "WowScrollBoxList" and w.parent == planner then plist = w end end
+local function plannerRow(i) local c = plist.rows[i].cells return c[1].text .. "|" .. c[2].text .. "|" .. c[3].text .. "|" .. c[4].text end
+assert(#plist.rows == 2 and plannerRow(1) == "item 2592|2||$412" and plannerRow(2) == "Linen Cloth|25||$126",
+	plannerRow(1) .. " " .. plannerRow(2))
+assert(find("2 items, 0 scanned", "FontString"))
+-- Scan: one search at a time, waiting for the throttle
+env.throttleReady = false
+click("Scan")
+assert(#env.searches == 0 and plannerRow(1):find("|%.%.%.|") and plannerRow(2):find("|%.%.%.|"), "both waiting")
+env.throttleReady = true
+fire("AUCTION_HOUSE_THROTTLED_SYSTEM_READY")
+assert(#env.searches == 1 and env.searches[1].id == 2592 and env.searches[1].separate == true)
+-- 2592 is an item (its auctions priced by the stack); then Linen Cloth's search goes
+env.auctions[2592] = { { buyoutAmount = 900, quantity = 2 }, { bidAmount = 10, quantity = 1 } }
+fire("ITEM_SEARCH_RESULTS_UPDATED", { itemID = 2592 })
+assert(plannerRow(1) == "item 2592|2|$450|$449", plannerRow(1))
+assert(#env.searches == 2 and env.searches[2].id == 2589)
+-- results for another item don't count for it
+fire("COMMODITY_SEARCH_RESULTS_UPDATED", 765)
+assert(plannerRow(2):find("|%.%.%.|"), "still waiting")
+env.commodities[2589] = { { unitPrice = 150, quantity = 10 }, { unitPrice = 120, quantity = 3, containsOwnerItem = true },
+	{ unitPrice = 120, quantity = 1 } }
+fire("COMMODITY_SEARCH_RESULTS_UPDATED", 2589)
+assert(plannerRow(2) == "Linen Cloth|25|$120 (yours)|$120", plannerRow(2))
+assert(find("2 items, 2 scanned", "FontString"))
+-- Scan again only searches what isn't scanned; a click on a row searches it again, and no answer gives up
+click("Scan"); assert(#env.searches == 2)
+plist.rows[2].scripts.OnClick(plist.rows[2])
+assert(#env.searches == 3 and plannerRow(2):find("|%.%.%.|"))
+for _, fn in ipairs(env.timers) do fn() end
+assert(plannerRow(2) == "Linen Cloth|25|$120 (yours)|$120", "timed out: the last result stays")
+-- under the floor: hold, in the warning color
+env.commodities[2589] = { { unitPrice = 100, quantity = 10 } }
+plist.rows[2].scripts.OnClick(plist.rows[2])
+fire("COMMODITY_SEARCH_RESULTS_UPDATED", 2589)
+assert(plannerRow(2) == "Linen Cloth|25|$100|$126" and same(plist.rows[2].cells[4].color, { 1, 0.6, 0.2 }))
+-- the hover says why, and the bags changing lists them again
+plist.rows[2].scripts.OnEnter(plist.rows[2])
+assert(table.concat(GameTooltip.lines, "|"):find("under your floor: hold", 1, true))
+env.bags[0] = {}
+fire("BAG_UPDATE_DELAYED")
+assert(#plist.rows == 1 and find("1 item, 1 scanned", "FontString"))
+-- closed: it stays closed next time, with a button to open it
+planner:Hide()
+assert(AzerothDigestDB.planner.hidden and find("Planner", "Button"):IsShown())
+fire("AUCTION_HOUSE_CLOSED"); fire("AUCTION_HOUSE_SHOW")
+assert(not planner:IsShown())
+click("Planner")
+assert(planner:IsShown() and not AzerothDigestDB.planner.hidden and not find("Planner", "Button"):IsShown())
+assert(find("1 item, 0 scanned", "FontString"), "a new visit scans again")
+slash("planner"); assert(not planner:IsShown())
+
 -- 8. the Trends tab
 boot({ data = DATA, saved = { groups = { Herbs = { items = { [2589] = true, [2592] = true } } } } })
 slash("window trends")
@@ -850,7 +957,6 @@ slash("")
 assert(digestLines()[1]:find("None of your chosen professions", 1, true))
 
 -- 10. the window in Daylight UI's look
-local function same(a, b) return a[1] == b[1] and a[2] == b[2] and a[3] == b[3] end
 boot({ data = withDigest(full), dui = 13, duiLook = true, saved = { groups = { Herbs = { items = { [2589] = true } } } } })
 slash("")
 local F = AzerothDigestFrame

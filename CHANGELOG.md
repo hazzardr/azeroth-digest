@@ -22,6 +22,11 @@ Notable changes to azeroth-digest. The format follows
   Potions and other kinds of trade goods and consumables, made from the
   items the bot has history for, and your digest's crafts and materials.
   The addon data file has them in a new `groups` field; the format stays 1.
+- A post planner beside the auction house window: the items in your bags
+  that are in your groups, the cheapest listing of each now, and a price to
+  post at from its 7- and 30-day medians (1c under the cheapest, kept
+  between a floor and a cap). It plans only; posting is still by hand.
+  `/azdg planner` shows or hides it.
 
 ### Changed
 

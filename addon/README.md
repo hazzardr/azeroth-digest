@@ -62,6 +62,28 @@ font, accent color and window opacity, and its buttons and menus.
   your digest's crafts or materials. If you have a group of that name, it
   adds the items to it.
 
+## The post planner
+
+When you open the auction house, a panel beside it lists what's in your
+bags and in any of your groups (not bound items), with how many you have
+and a price to post each at. **Scan** finds each one's cheapest listing
+now, one search at a time as the auction house allows; click an item to
+search it again. It only plans: you post by hand for now.
+
+The price comes from the item's history:
+
+- **Usual**: the 7-day median, but never under the floor.
+- **Floor**: 90% of the 30-day median.
+- **Cap**: 150% of the usual price.
+- **Post at**: 1c under the cheapest listing, kept between the floor and the
+  cap. With none listed, it's the usual price. If the cheapest is yours,
+  it's the same price. If the cheapest is under the floor, it's the usual
+  price in orange: you may prefer to hold.
+
+Hover over an item for how its price was picked and when in the day it
+usually sells dearest. Close the panel and it stays closed; the Planner
+button beside the auction house opens it again.
+
 ## Commands
 
 - `/azdg`: open or close the window. `/azdg window <tab>` opens it on a tab.
@@ -73,6 +95,7 @@ font, accent color and window opacity, and its buttons and menus.
 - `/azdg group add <name> <items>`, `/azdg group remove <name> <items>`:
   shift-click the items into the chat line after the name.
 - `/azdg group <name>`: a group's items with their 30-day median and trend.
+- `/azdg planner`: show or hide the post planner, with the auction house open.
 - `/azdg group import [name]`, `/azdg group export <name>`: the window's
   Import and Export.
 

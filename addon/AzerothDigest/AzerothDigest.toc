@@ -17,4 +17,6 @@ DigestTab.lua
 TrendsTab.lua
 GroupsTab.lua
 GroupImport.lua
+Auction.lua
+Planner.lua
 Daylight.lua
