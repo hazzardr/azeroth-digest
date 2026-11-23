@@ -6,6 +6,8 @@ Notable changes to azeroth-digest. The format follows
 
 ## [Unreleased]
 
+## [0.14.0] - 2026-11-23
+
 ### Added
 
 - With Daylight UI installed, the addon window wears its look: Daylight
@@ -466,7 +468,8 @@ prices and links each user's characters and professions.
 - **Releases** publish `azeroth-digest_Linux_x86_64.tar.gz` and a checksums
   file to Forgejo.
 
-[Unreleased]: https://code.brihome.me/brian/azeroth-digest/compare/v0.13.0...HEAD
+[Unreleased]: https://code.brihome.me/brian/azeroth-digest/compare/v0.14.0...HEAD
+[0.14.0]: https://code.brihome.me/brian/azeroth-digest/compare/v0.13.0...v0.14.0
 [0.13.0]: https://code.brihome.me/brian/azeroth-digest/compare/v0.12.1...v0.13.0
 [0.12.1]: https://code.brihome.me/brian/azeroth-digest/compare/v0.12.0...v0.12.1
 [0.12.0]: https://code.brihome.me/brian/azeroth-digest/compare/v0.11.0...v0.12.0
