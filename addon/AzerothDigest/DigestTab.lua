@@ -157,21 +157,32 @@ function ns.DigestLines(d)
 end
 
 local function initLine(row, line)
+	local UI = ns.UI
 	if not row.Title then
 		row:RegisterForClicks("LeftButtonUp")
 		row.Icon = row:CreateTexture(nil, "ARTWORK")
 		row.Icon:SetSize(32, 32)
 		row.Icon:SetPoint("LEFT", 4, 0)
-		row.Title = row:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
-		row.Line = row:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-		row.Detail = row:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
-		for _, fs in ipairs({ row.Title, row.Line, row.Detail }) do
+		row.Title = UI.Text(row, "body", "value")
+		row.Line = UI.Text(row, "small", "text")
+		row.Detail = UI.Text(row, "small", "off")
+		-- a heading, and with Daylight UI a thin line under it, as its own section headings have
+		row.Heading = UI.Text(row, "head", "accent")
+		row.Heading:SetPoint("BOTTOMLEFT", row, "BOTTOMLEFT", 4, 6)
+		row.Rule = UI.Rule(row)
+		row.Rule:SetPoint("BOTTOMLEFT", row, "BOTTOMLEFT", 4, 2)
+		row.Rule:SetPoint("BOTTOMRIGHT", row, "BOTTOMRIGHT", -4, 2)
+		row.Note = UI.Text(row, "body", "text")
+		row.Note:SetPoint("LEFT", row, "LEFT", 4, 0)
+		row.Note:SetPoint("RIGHT", row, "RIGHT", -4, 0)
+		row.Note:SetWordWrap(true)
+		for _, fs in ipairs({ row.Title, row.Line, row.Detail, row.Heading, row.Note }) do
 			fs:SetJustifyH("LEFT")
-			fs:SetWordWrap(false)
+			if fs ~= row.Note then fs:SetWordWrap(false) end
 		end
 		row.Highlight = row:CreateTexture(nil, "HIGHLIGHT")
 		row.Highlight:SetAllPoints()
-		row.Highlight:SetColorTexture(1, 1, 1, 0.06)
+		UI.Wash(row.Highlight, 0.1, { 1, 1, 1, 0.06 })
 		row:SetScript("OnEnter", function(r)
 			if not r.line.id then return end
 			GameTooltip:SetOwner(r, "ANCHOR_RIGHT")
@@ -185,18 +196,16 @@ local function initLine(row, line)
 		end)
 	end
 	row.line = line
-	local item = line.kind == "item"
-	row.Icon:SetShown(item)
-	row.Line:SetShown(item)
-	row.Detail:SetShown(item)
+	local item, heading = line.kind == "item", line.kind == "heading"
+	for _, part in ipairs({ row.Icon, row.Title, row.Line, row.Detail }) do part:SetShown(item) end
+	row.Heading:SetShown(heading)
+	row.Rule:SetShown(heading)
+	row.Note:SetShown(not item and not heading)
 	row.Highlight:SetShown(line.id ~= nil)
-	row.Title:ClearAllPoints()
 	if item then
 		row.Icon:SetTexture(C_Item.GetItemIconByID(line.id))
-		row.Title:SetFontObject(GameFontHighlight)
 		row.Title:SetPoint("TOPLEFT", row, "TOPLEFT", 44, -4)
 		row.Title:SetPoint("RIGHT", row, "RIGHT", -4, 0)
-		row.Title:SetWordWrap(false)
 		row.Title:SetText(line.title)
 		row.Line:SetPoint("TOPLEFT", row.Title, "BOTTOMLEFT", 0, -3)
 		row.Line:SetPoint("RIGHT", row, "RIGHT", -4, 0)
@@ -204,17 +213,10 @@ local function initLine(row, line)
 		row.Detail:SetPoint("TOPLEFT", row.Line, "BOTTOMLEFT", 0, -3)
 		row.Detail:SetPoint("RIGHT", row, "RIGHT", -4, 0)
 		row.Detail:SetText(line.detail)
-	elseif line.kind == "heading" then
-		row.Title:SetFontObject(GameFontNormalLarge)
-		row.Title:SetPoint("BOTTOMLEFT", row, "BOTTOMLEFT", 4, 4)
-		row.Title:SetWordWrap(false)
-		row.Title:SetText(line.text)
+	elseif heading then
+		row.Heading:SetText(UI.Caps(line.text))
 	else
-		row.Title:SetFontObject(GameFontHighlight)
-		row.Title:SetPoint("LEFT", row, "LEFT", 4, 0)
-		row.Title:SetPoint("RIGHT", row, "RIGHT", -4, 0)
-		row.Title:SetWordWrap(true)
-		row.Title:SetText(line.text)
+		row.Note:SetText(line.text)
 	end
 end
 
@@ -237,9 +239,9 @@ end
 
 local function build(p)
 	panel = p
-	header = p:CreateFontString(nil, "OVERLAY", "GameFontNormalHuge")
+	header = ns.UI.Text(p, "title", "title")
 	header:SetPoint("TOPLEFT", p, "TOPLEFT", 6, -4)
-	sub = p:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
+	sub = ns.UI.Text(p, "tiny", "off")
 	sub:SetPoint("TOPLEFT", header, "BOTTOMLEFT", 0, -4)
 	sub:SetPoint("RIGHT", p, "RIGHT", -6, 0)
 	sub:SetJustifyH("LEFT")

@@ -18,8 +18,13 @@ local DAYS = 30
 local NOW = DAYS -- the last 24 hours' slot
 
 local LEFT, BOTTOM, TOP, RIGHT = 100, 18, 10, 16
-local LINE = { 0.4, 0.73, 1 }
-local LEVEL = { 0.75, 0.75, 0.75 }
+
+-- The chart's colors, read at each draw (Daylight UI's look can change): the
+-- prices in the accent, the level lines in the label color, the last 24
+-- hours' dot in the value color.
+local function colors()
+	return ns.UI.Accent({ 0.4, 0.73, 1 }), ns.UI.Color("label", { 0.75, 0.75, 0.75 }), ns.UI.Color("value")
+end
 
 -- "Nov 3" for a slot's day; "Last 24 hours" for the last one.
 function ns.SlotLabel(from, slot)
@@ -66,9 +71,8 @@ function Chart:Dot(x, y, size, color)
 	return dot
 end
 
-function Chart:Label(text, point, x, y, font)
-	local fs = take(self.labels, function() return self.frame:CreateFontString(nil, "OVERLAY") end)
-	fs:SetFontObject(font or GameFontDisableSmall)
+function Chart:Label(text, point, x, y)
+	local fs = take(self.labels, function() return ns.UI.Text(self.frame, "tiny", "off") end)
 	fs:SetText(text)
 	fs:ClearAllPoints()
 	fs:SetPoint(point, self.plot, "BOTTOMLEFT", x, y)
@@ -105,6 +109,7 @@ function Chart:Draw(spec)
 	local w, h = self.plot:GetWidth(), self.plot:GetHeight()
 	if not any or w <= 0 or h <= 0 then return end -- OnSizeChanged draws it once it has a size
 
+	local LINE, LEVEL, NOW_DOT = colors()
 	local lo, hi = range(spec)
 	local function x(slot) return slot / NOW * w end
 	local function y(v) return (v - lo) / (hi - lo) * h end
@@ -138,7 +143,7 @@ function Chart:Draw(spec)
 	for slot = 0, NOW do
 		local v = spec.values[slot]
 		if v then
-			if slot == NOW then self:Dot(x(slot), y(v), 7, { 1, 1, 1 }) else self:Dot(x(slot), y(v), 4, LINE) end
+			if slot == NOW then self:Dot(x(slot), y(v), 7, NOW_DOT) else self:Dot(x(slot), y(v), 4, LINE) end
 		end
 	end
 
@@ -193,7 +198,7 @@ function ns.CreateChart(parent)
 	c.marker:SetColorTexture(1, 1, 1, 0.3)
 	c.marker:SetWidth(1)
 	c.marker:Hide()
-	c.empty = f:CreateFontString(nil, "OVERLAY", "GameFontDisable")
+	c.empty = ns.UI.Text(f, "body", "off")
 	c.empty:SetPoint("CENTER")
 	c.plot:SetScript("OnSizeChanged", function() if c.spec then c:Draw(c.spec) end end)
 	return c

@@ -1,7 +1,7 @@
 -- Offline checks of the addon against fake WoW and Daylight UI APIs.
 -- Run from addon/: lua tests/test_addon.lua (or make test).
 local root = (arg and arg[0] or ""):match("^(.*)tests/[^/]*$") or "./"
-local FILES = { "Core.lua", "Groups.lua", "Tooltip.lua", "Window.lua", "ItemTable.lua", "Chart.lua", "DigestTab.lua", "TrendsTab.lua",
+local FILES = { "Core.lua", "Groups.lua", "Tooltip.lua", "UI.lua", "Window.lua", "ItemTable.lua", "Chart.lua", "DigestTab.lua", "TrendsTab.lua",
 	"GroupsTab.lua", "Daylight.lua" }
 
 local DATA = {
@@ -34,7 +34,8 @@ local env -- what a boot recorded
 -- no-op. env.widgets lists them all, for finding a button by its text.
 -- Capitalized fields the window's code sets on its own frames.
 NOT_METHODS = { Name = true, Count = true, Icon = true, Selected = true, Arrow = true, Text = true, Status = true,
-	Inset = true, Tabs = true, Picked = true, Title = true, Line = true, Detail = true, Highlight = true }
+	Inset = true, Tabs = true, Picked = true, Title = true, Line = true, Detail = true, Highlight = true,
+	Heading = true, Note = true, Rule = true, Underline = true }
 
 function widget(kind, parent, template)
 	local w = { kind = kind, parent = parent, template = template, shown = true, scripts = {}, events = {} }
@@ -50,6 +51,11 @@ function widget(kind, parent, template)
 			if what == "OnEvent" and not self.parent then env.fire = function(...) fn(self, ...) end end
 		end,
 		GetScript = function(self, what) return self.scripts[what] end,
+		HookScript = function(self, what, fn)
+			local before = self.scripts[what]
+			self.scripts[what] = before and function(...) before(...); fn(...) end or fn
+		end,
+		SetColorTexture = function(self, r, g, b, a) self.rgba = { r, g, b, a } end,
 		RegisterEvent = function(self, e) self.events[e] = true; env.events[e] = true end,
 		Show = function(self)
 			local was = self:IsVisible()
@@ -196,6 +202,42 @@ local function boot(opts)
 			RefreshBags = function() env.refreshed = env.refreshed + 1 end,
 			TooltipStyle = opts.duiTooltips ~= nil and function() return opts.duiTooltips or nil end or nil,
 		} }
+		if opts.duiLook then
+			-- the calls for Daylight UI's look: what they made, the accent and font the player has
+			local API = DaylightUI.API
+			env.skinned, env.duiOn, env.accent, env.font = {}, {}, { 1, 0.5, 0 }, "Fonts\\Daylight.ttf"
+			API.Skin = function(f, o) env.skinned[#env.skinned + 1] = { frame = f, opts = o } end
+			API.Text = function(parent, size)
+				local fs = widget("FontString", parent)
+				fs.size, fs.font = size, env.font
+				fs.GetFont = function(self) return self.font, 13, "" end
+				fs.SetFont = function(self, path) self.font = path end
+				return fs
+			end
+			API.Button = function(parent, text)
+				local b = widget("Button", parent)
+				b.dui, b.text = true, text
+				return b
+			end
+			API.Close = function(parent, fn)
+				local b = widget("Button", parent)
+				b.text = "close"
+				b.scripts.OnClick = fn
+				return b
+			end
+			API.Menu = function(owner, keys, values, current, onPick)
+				env.menu = { owner = owner, keys = keys, values = values, current = current, pick = onPick }
+			end
+			API.Colors = function()
+				return { TITLE = { 1, 1, 1 }, VALUE = { 1, 1, 1 }, TEXT = { 0.9, 0.9, 0.9 }, LABEL = { 0.8, 0.7, 0.5 },
+					OFF = { 0.5, 0.5, 0.5 }, GOOD = { 0, 1, 0 }, WARN = { 1, 1, 0 }, BAD = { 1, 0, 0 } }
+			end
+			API.Accent = function() return env.accent[1], env.accent[2], env.accent[3] end
+			API.On = function(event, fn, who)
+				assert(who == "AzerothDigest")
+				env.duiOn[event] = fn
+			end
+		end
 	end
 	if opts.data ~= nil or opts.placeholder then
 		if opts.placeholder then assert(loadfile(root .. "AzerothDigest_Data/Data.lua"))() end
@@ -634,5 +676,42 @@ assert(lines[#lines]:find("more overnight", 1, true), lines[#lines])
 boot({ data = withDigest({ state = "ok", characters = {}, crafting = false, gathering = false, pending = false }) })
 slash("")
 assert(digestLines()[1]:find("None of your chosen professions", 1, true))
+
+-- 10. the window in Daylight UI's look
+local function same(a, b) return a[1] == b[1] and a[2] == b[2] and a[3] == b[3] end
+boot({ data = withDigest(full), dui = 13, duiLook = true, saved = { groups = { Herbs = { items = { [2589] = true } } } } })
+slash("")
+local F = AzerothDigestFrame
+assert(env.skinned[1].frame == F and env.skinned[1].opts.window, "Daylight UI's window shell")
+assert(F.Tabs == nil and #F.tabButtons == 3, "its own tabs, not the game's")
+local function tabOn(i) return F.tabButtons[i].Underline.shown end
+assert(tabOn(1) and not tabOn(2) and same(F.tabButtons[1].Text.color, env.accent), "the open tab: accent, underlined")
+assert(same(F.tabButtons[2].Text.color, { 0.9, 0.9, 0.9 }), "the others: text color")
+assert(same(F.Status.color, { 0.5, 0.5, 0.5 }) and F.Status.size == "tiny", "the status line: tiny, off")
+-- headings in capitals and the accent; a click on a tab opens it
+local _, dbox2 = digestLines()
+assert(dbox2.rows[1].Heading.text == "YOUR CRAFTS" and same(dbox2.rows[1].Heading.color, env.accent),
+	dbox2.rows[1].Heading.text)
+assert(dbox2.rows[1].Rule.shown and not dbox2.rows[2].Rule.shown, "a line under headings only")
+F.tabButtons[3].scripts.OnClick(F.tabButtons[3])
+assert(tabOn(3) and not tabOn(1), "on Groups")
+-- Daylight UI's buttons, with our click added to theirs; the picked group washed in the accent
+assert(find("New", "Button").dui)
+click("New"); assert(env.popup.which == "AZDG_NEW_GROUP", "New still opens the dialog")
+local herbs = find("Herbs", "FontString").parent
+assert(herbs.Selected.shown and same(herbs.Selected.rgba, env.accent) and herbs.Selected.rgba[4] == 0.18)
+-- Trends: the scope through Daylight UI's menu
+F.tabButtons[2].scripts.OnClick(F.tabButtons[2])
+local scopeButton = find("All items", "Button")
+assert(scopeButton and scopeButton.dui, "the dropdown is a Daylight UI button saying the scope")
+scopeButton.scripts.OnClick(scopeButton)
+assert(env.menu.owner == scopeButton and env.menu.current == "|all" and env.menu.values.Herbs == "Herbs")
+env.menu.pick("Herbs")
+assert(AzerothDigestDB.trendsTab.scope == "Herbs" and scopeButton.text == "Herbs", scopeButton.text)
+-- the player picks another accent and font: what's made is repainted
+env.accent, env.font = { 0, 0.6, 1 }, "Fonts\\Other.ttf"
+env.duiOn.StyleChanged()
+assert(same(F.tabButtons[2].Text.color, env.accent) and same(herbs.Selected.rgba, env.accent), "new accent")
+assert(F.Status.font == "Fonts\\Other.ttf" and #env.skinned == 2, "new font, the shell again")
 
 io.write("\nALL OK\n")

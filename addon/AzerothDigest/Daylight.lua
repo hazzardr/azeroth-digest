@@ -5,6 +5,8 @@
 --   * The tooltip lines on Daylight UI's tooltips (Rich or Simple), while its
 --     tooltips are on; the game's tooltip gets them otherwise (Tooltip.lua).
 --   * Each group as a bag group in Daylight UI's bags (Categories view).
+--
+-- The window wears Daylight UI's look through UI.lua.
 
 local _, ns = ...
 

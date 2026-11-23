@@ -33,16 +33,14 @@ end
 
 local function initGroupRow(row, name)
 	if not row.Name then
-		row:SetHighlightTexture("Interface\\QuestFrame\\UI-QuestTitleHighlight", "ADD")
-		row.Selected = row:CreateTexture(nil, "BACKGROUND")
-		row.Selected:SetAllPoints()
-		row.Selected:SetColorTexture(0.25, 0.5, 1, 0.25)
-		row.Name = row:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
+		ns.UI.RowHighlight(row)
+		row.Selected = ns.UI.Selected(row, { 0.25, 0.5, 1, 0.25 })
+		row.Name = ns.UI.Text(row, "body", "value")
 		row.Name:SetPoint("LEFT", 6, 0)
 		row.Name:SetPoint("RIGHT", -34, 0)
 		row.Name:SetJustifyH("LEFT")
 		row.Name:SetWordWrap(false)
-		row.Count = row:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
+		row.Count = ns.UI.Text(row, "small", "off")
 		row.Count:SetPoint("RIGHT", -6, 0)
 		row:SetScript("OnClick", function(self)
 			if GetCursorInfo() == "item" then return ns.DropOnGroup(self.name) end
@@ -145,13 +143,7 @@ end
 
 -- Building -------------------------------------------------------------------------
 
-local function button(parent, text, width, onClick)
-	local b = CreateFrame("Button", nil, parent, "UIPanelButtonTemplate")
-	b:SetSize(width, 22)
-	b:SetText(text)
-	b:SetScript("OnClick", onClick)
-	return b
-end
+local button = ns.UI.Button
 
 local function build(p)
 	panel = p
@@ -185,7 +177,7 @@ local function build(p)
 	items.frame:SetPoint("BOTTOMRIGHT", p, "BOTTOMRIGHT", 0, 2)
 	local itemBox = items.box
 
-	empty = p:CreateFontString(nil, "OVERLAY", "GameFontDisable")
+	empty = ns.UI.Text(p, "body", "off")
 	empty:SetPoint("TOPLEFT", itemBox, "TOPLEFT", 20, -40)
 	empty:SetPoint("TOPRIGHT", itemBox, "TOPRIGHT", -20, -40)
 
@@ -196,8 +188,8 @@ local function build(p)
 	dropZone:SetFrameLevel(itemBox:GetFrameLevel() + 20)
 	local glow = dropZone:CreateTexture(nil, "BACKGROUND")
 	glow:SetAllPoints()
-	glow:SetColorTexture(0.25, 0.5, 1, 0.12)
-	dropZone.Text = dropZone:CreateFontString(nil, "OVERLAY", "GameFontNormalLarge")
+	ns.UI.Wash(glow, 0.12, { 0.25, 0.5, 1, 0.12 })
+	dropZone.Text = ns.UI.Text(dropZone, "head", "label")
 	dropZone.Text:SetPoint("CENTER")
 	dropZone:SetScript("OnReceiveDrag", function() ns.DropOnGroup(selected) end)
 	dropZone:SetScript("OnClick", function() ns.DropOnGroup(selected) end)

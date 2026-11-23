@@ -9,6 +9,7 @@
 Core.lua
 Groups.lua
 Tooltip.lua
+UI.lua
 Window.lua
 ItemTable.lua
 Chart.lua

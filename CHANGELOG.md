@@ -6,6 +6,13 @@ Notable changes to azeroth-digest. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- With Daylight UI installed, the addon window wears its look: Daylight
+  UI's window shell, your font, accent color and window opacity, its
+  buttons and menus, and the tabs along the title as in its character
+  window. Changing your look in Daylight UI repaints the window.
+
 ## [0.13.0] - 2026-11-22
 
 ### Added

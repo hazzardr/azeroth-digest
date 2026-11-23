@@ -28,12 +28,11 @@ local COLUMNS = {
 }
 ns.TABLE_WIDTH = 656 + 24 -- with the scroll bar
 
-ns.UP, ns.DOWN = { 0.3, 0.9, 0.3 }, { 0.95, 0.35, 0.3 }
-
--- A trend's color: green up, red down, nil for none (under half a percent).
+-- A trend's color: good (green) up, bad (red) down, nil for none (under half
+-- a percent).
 function ns.TrendColor(f)
 	local pct = f and math.floor(f * 100 + 0.5) or 0
-	return pct > 0 and ns.UP or pct < 0 and ns.DOWN or nil
+	return pct > 0 and ns.UI.Color("good") or pct < 0 and ns.UI.Color("bad") or nil
 end
 
 local function formatCell(column, stats)
@@ -102,17 +101,15 @@ function Table:InitRow(row, item)
 	local opts = self.opts
 	if not row.cells then
 		row:RegisterForClicks("LeftButtonUp", "RightButtonUp")
-		row:SetHighlightTexture("Interface\\QuestFrame\\UI-QuestTitleHighlight", "ADD")
-		row.Picked = row:CreateTexture(nil, "BACKGROUND")
-		row.Picked:SetAllPoints()
-		row.Picked:SetColorTexture(0.25, 0.5, 1, 0.25)
+		ns.UI.RowHighlight(row)
+		row.Picked = ns.UI.Selected(row, { 0.25, 0.5, 1, 0.25 })
 		row.Icon = row:CreateTexture(nil, "ARTWORK")
 		row.Icon:SetSize(ROW - 4, ROW - 4)
 		row.Icon:SetPoint("LEFT", 2, 0)
 		row.cells = {}
 		local x = 0
 		for i, column in ipairs(COLUMNS) do
-			local fs = row:CreateFontString(nil, "OVERLAY", i == 1 and "GameFontHighlight" or "GameFontHighlightSmall")
+			local fs = ns.UI.Text(row, i == 1 and "body" or "small") -- colored by InitRow
 			fs:SetWordWrap(false)
 			fs:SetJustifyH(i == 1 and "LEFT" or "RIGHT")
 			local left = x + (i == 1 and ROW + 2 or 0)
@@ -145,12 +142,13 @@ function Table:InitRow(row, item)
 	if color and item.name then
 		row.cells[1]:SetTextColor(color.r, color.g, color.b)
 	else
-		row.cells[1]:SetTextColor(0.6, 0.6, 0.6)
+		local off = ns.UI.Color("off")
+		row.cells[1]:SetTextColor(off[1], off[2], off[3])
 	end
 	for i = 2, #COLUMNS do
 		local text, c = formatCell(COLUMNS[i], item.stats)
 		row.cells[i]:SetText(text)
-		local rgb = c or { 1, 1, 1 }
+		local rgb = c or ns.UI.Color("value")
 		row.cells[i]:SetTextColor(rgb[1], rgb[2], rgb[3])
 	end
 end
@@ -206,12 +204,9 @@ function ns.CreateItemTable(parent, opts)
 	t.frame = f
 	local x = 0
 	for i, column in ipairs(COLUMNS) do
-		local h = CreateFrame("Button", nil, f)
+		local h = ns.UI.HeaderButton(f, column.title)
 		h:SetSize(column.width, 20)
 		h:SetPoint("TOPLEFT", f, "TOPLEFT", x, 0)
-		h:SetNormalFontObject(GameFontNormalSmall)
-		h:SetHighlightFontObject(GameFontHighlightSmall)
-		h:SetText(column.title)
 		local text = h:GetFontString()
 		text:ClearAllPoints()
 		h.Arrow = h:CreateTexture(nil, "OVERLAY")

@@ -10,6 +10,7 @@ local DAYS = 30
 local NOW = DAYS -- the chart's last-24-hours slot
 
 local CHART_HEIGHT = 210
+local ALL = "|all" -- the scope dropdown's key for every item: no group's name has a |
 
 local panel, chart, list, scopeDropdown, title, wholeButton
 local scope  -- the group whose items are listed, or nil for every item
@@ -142,7 +143,7 @@ local function refresh()
 	if not listed and picked ~= asked then picked = nil end
 	if not picked and not scope then picked = shown[1] end
 	list:Redraw() -- shows the pick
-	scopeDropdown:GenerateMenu()
+	scopeDropdown:Refresh()
 	drawChart()
 end
 
@@ -179,23 +180,21 @@ local function build(p)
 	picked = settings().item
 	asked = asked or picked
 
-	scopeDropdown = CreateFrame("DropdownButton", nil, p, "WowStyle1DropdownTemplate")
-	scopeDropdown:SetWidth(180)
-	scopeDropdown:SetPoint("TOPLEFT", p, "TOPLEFT", 2, -2)
-	scopeDropdown:SetupMenu(function(_, root)
-		root:CreateRadio("All items", function() return scope == nil end, function() setScope(nil) end)
-		for _, name in ipairs(AD.GroupNames()) do
-			root:CreateRadio(name, function() return scope == name end, function() setScope(name) end)
-		end
-	end)
+	scopeDropdown = ns.UI.Dropdown(p, 180, {
+		items = function()
+			local out = { { key = ALL, label = "All items" } }
+			for _, name in ipairs(AD.GroupNames()) do out[#out + 1] = { key = name, label = name } end
+			return out
+		end,
+		current = function() return scope or ALL end,
+		pick = function(key) setScope(key ~= ALL and key or nil) end,
+	})
+	scopeDropdown.frame:SetPoint("TOPLEFT", p, "TOPLEFT", 2, -2)
 
-	wholeButton = CreateFrame("Button", nil, p, "UIPanelButtonTemplate")
-	wholeButton:SetSize(110, 22)
-	wholeButton:SetText("Whole group")
-	wholeButton:SetPoint("LEFT", scopeDropdown, "RIGHT", 8, 0)
-	wholeButton:SetScript("OnClick", function() pick(nil) end)
+	wholeButton = ns.UI.Button(p, "Whole group", 110, function() pick(nil) end)
+	wholeButton:SetPoint("LEFT", scopeDropdown.frame, "RIGHT", 8, 0)
 
-	title = p:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+	title = ns.UI.Text(p, "body", "label")
 	title:SetPoint("LEFT", wholeButton, "RIGHT", 12, 0)
 	title:SetPoint("RIGHT", p, "RIGHT", -4, 0)
 	title:SetJustifyH("LEFT")

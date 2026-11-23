@@ -23,7 +23,9 @@ game reads it at login or `/reload`. The format is in
 
 ## The window
 
-`/azdg` opens it (and closes it again), on the tab it was left on.
+`/azdg` opens it (and closes it again), on the tab it was left on. With
+Daylight UI installed it wears Daylight UI's look: its window shell, your
+font, accent color and window opacity, and its buttons and menus.
 
 - **Digest**: what the bot's `/digest` would send you right now, from your
   download: your most profitable crafts, recipes worth learning, what's
