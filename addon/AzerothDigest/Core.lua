@@ -41,6 +41,7 @@ end
 local market        -- the market in use (a table from AzerothDigestData.markets)
 local fieldIndex    -- field name -> position in an item's string, for market
 local decoded = {}  -- item ID -> stats table or false (no data), for market
+local dailies = {}  -- item ID -> daily price points or false (none), for market
 
 local function data()
 	local d = _G.AzerothDigestData
@@ -70,7 +71,7 @@ function ns.Markets()
 end
 
 local function useMarket(m)
-	market, fieldIndex, decoded = m, nil, {}
+	market, fieldIndex, decoded, dailies = m, nil, {}, {}
 	if not m then return end
 	fieldIndex = {}
 	if type(m.fields) == "table" then
@@ -124,6 +125,31 @@ local function decode(itemID)
 	return stats or nil
 end
 
+local DAY = 24 * 3600
+
+-- An item's daily field ("1200;;1250", oldest first from the market's
+-- dailyFrom) as points, the first time it's asked for.
+local function decodeDaily(itemID)
+	local cached = dailies[itemID]
+	if cached ~= nil then return cached or nil end
+	local s = market and type(market.items) == "table" and market.items[itemID]
+	local pos = fieldIndex and fieldIndex.daily
+	local from = market and tonumber(market.dailyFrom)
+	local points = {}
+	if type(s) == "string" and pos and from then
+		local field = split(s)[pos] or ""
+		local day = 0
+		for v in (field .. ";"):gmatch("([^;]*);") do
+			local price = tonumber(v)
+			if price then points[#points + 1] = { time = from + day * DAY, price = price } end
+			day = day + 1
+		end
+	end
+	if #points == 0 then points = false end
+	dailies[itemID] = points
+	return points or nil
+end
+
 -- An item ID from an ID, an item link or an item string ("item:2589:...").
 function ns.ItemID(item)
 	if type(item) == "number" then return item end
@@ -155,6 +181,16 @@ end
 function AzerothDigest.GetPrice(item, field)
 	local stats = AzerothDigest.GetStats(item)
 	return stats and stats[field or "month"]
+end
+
+-- An item's price each day over the 30 days before today (UTC), oldest
+-- first, for charts: the daily prices the 7- and 30-day medians come from.
+-- A list of { time = Unix time the day starts, price = copper }, only the
+-- days with a price; nil when there are none. Shared: read it, don't change it.
+function AzerothDigest.GetDailyPrices(item)
+	local id = ns.ItemID(item)
+	if not id or not market then return nil end
+	return decodeDaily(id)
 end
 
 -- Seconds since the bot built the data, or nil without data.

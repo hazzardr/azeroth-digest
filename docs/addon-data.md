@@ -51,11 +51,12 @@ AzerothDigestData = {
     {
       name = "PvP Horde", ruleset = 1, faction = "Horde", auctionHouse = 113,
       latest = 1763817420, -- Unix time of the newest snapshot in it
+      dailyFrom = 1761004800, -- Unix time of the first day in each item's daily
       fields = { "day", "week", "month", "mean", "supply", "supplyMonth", "sold",
-                 "cheapPart", "cheapChange", "dearPart", "dearChange", "days" },
+                 "cheapPart", "cheapChange", "dearPart", "dearChange", "days", "daily" },
       items = {
-        [2589] = "112,118,121,124,3402,3150,840.5,0,-14,3,11,27",
-        [2592] = ",412,430,441,,820,,,,,,0",
+        [2589] = "112,118,121,124,3402,3150,840.5,0,-14,3,11,27,;;;118;120;;...;121",
+        [2592] = ",412,430,441,,820,,,,,,0,",
       },
     },
   },
@@ -69,7 +70,8 @@ reader looks up by name, so adding one doesn't change `format`.
 
 Each item is a string of comma-separated values, in `fields` order; an empty
 value is unknown (too little history). The addon splits an item's string the
-first time it's asked about that item. Every number is plain decimal.
+first time it's asked about that item. Every number is plain decimal. All
+fields but `daily` are one number.
 
 | Field | Meaning |
 |---|---|
@@ -83,6 +85,7 @@ first time it's asked about that item. Every number is plain decimal.
 | `cheapPart`, `dearPart` | The part of the New York day the item is usually cheapest or dearest in, when that's a pattern: 0 night (00:00-06:00), 1 morning, 2 afternoon, 3 evening |
 | `cheapChange`, `dearChange` | Whole percent against the day's usual price: -14 is 14% below |
 | `days` | Days of time-of-day history behind the patterns; always set, 0 for none |
+| `daily` | Copper: the item's price each day (UTC) over the 30 days before today, the daily prices `week` and `month` are the medians of. 30 values separated by `;`, oldest first: the first is the day starting at the market's `dailyFrom`, each next one a day later. A day without a price is empty; the field is empty when no day has one |
 
 These are the same numbers `/digest`, `/timing` and `/flips` use; the windows
 and their minimums are in `internal/trends`. Items are every commodity and

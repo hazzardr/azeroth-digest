@@ -7,6 +7,7 @@ import (
 	"math"
 	"slices"
 	"strconv"
+	"strings"
 	"time"
 
 	"azeroth-digest/internal/db"
@@ -19,8 +20,11 @@ const ExportFormat = 1
 // exportFields are the columns of each item's line, in order. docs/addon-data.md says what each one is.
 var exportFields = []string{
 	"day", "week", "month", "mean", "supply", "supplyMonth", "sold",
-	"cheapPart", "cheapChange", "dearPart", "dearChange", "days",
+	"cheapPart", "cheapChange", "dearPart", "dearChange", "days", "daily",
 }
+
+// dailySep separates the days in an item's daily field, which is one field of the comma-separated line.
+const dailySep = ";"
 
 // ExportedItem is one item's line in the addon data file. A nil field is unknown: too little history.
 type ExportedItem struct {
@@ -31,6 +35,9 @@ type ExportedItem struct {
 	CheapPart, CheapChange *int64
 	DearPart, DearChange   *int64
 	Days                   int64
+	// Daily is the item's price each day of the market's DailyFrom window, oldest first, nil on days without one;
+	// nil altogether when it has none.
+	Daily []*int64
 }
 
 // ExportedMarket is one market's items in the addon data file.
@@ -38,7 +45,9 @@ type ExportedMarket struct {
 	Market
 	// Latest is the newest snapshot behind the items; zero when the market has none.
 	Latest time.Time
-	Items  []ExportedItem // by item ID
+	// DailyFrom is the first of the monthDays days (UTC) the items' Daily prices cover, the 30 before today.
+	DailyFrom time.Time
+	Items     []ExportedItem // by item ID
 }
 
 // Export reads every market's history for the addon: each commodity and crafted item with time-of-day history,
@@ -71,6 +80,11 @@ func (a *Analyzer) exportMarket(ctx context.Context, q *db.Queries, m Market, no
 	if err != nil {
 		return em, err
 	}
+	from, daily, err := loadDailyHistory(ctx, q, a.Region, m.AuctionHouse, ids, now)
+	if err != nil {
+		return em, err
+	}
+	em.DailyFrom = from
 	latest, err := q.LatestMarketSnapshots(ctx, db.LatestMarketSnapshotsParams{
 		Region: a.Region, AuctionHouseID: m.AuctionHouse,
 	})
@@ -86,7 +100,7 @@ func (a *Analyzer) exportMarket(ctx context.Context, q *db.Queries, m Market, no
 	em.Items = make([]ExportedItem, 0, len(ids))
 	for _, id := range ids {
 		t, s := timings[id], series[id]
-		it := ExportedItem{ItemID: id, Days: int64(t.Days)}
+		it := ExportedItem{ItemID: id, Days: int64(t.Days), Daily: daily[id]}
 		it.Day, it.Week, it.Month = statPrice(s[Now]), statPrice(s[Week]), statPrice(s[Month])
 		if s[Month].OK {
 			it.Mean = ptr(s[Month].Mean)
@@ -105,6 +119,44 @@ func (a *Analyzer) exportMarket(ctx context.Context, q *db.Queries, m Market, no
 		em.Items = append(em.Items, it)
 	}
 	return em, nil
+}
+
+// loadDailyHistory reads the items' price each day over the monthDays days before today (UTC), for the addon's
+// charts: the same daily prices (the median of each hour's cheapest buyout) the week and month medians come
+// from. It returns the first of those days, and each item's prices oldest first, nil on a day without one. An
+// item with no price on any of the days isn't in the map.
+func loadDailyHistory(ctx context.Context, q *db.Queries, region string, ah int64, items []int64, now time.Time) (
+	time.Time, map[int64][]*int64, error,
+) {
+	from := now.UTC().Truncate(24*time.Hour).AddDate(0, 0, -monthDays)
+	out := map[int64][]*int64{}
+	if len(items) == 0 {
+		return from, out, nil
+	}
+	rows, err := q.ListDailyPrices(ctx, db.ListDailyPricesParams{
+		Region: region, AuctionHouseID: ah, SinceDay: from.Format(time.DateOnly), ItemIds: items,
+	})
+	if err != nil {
+		return from, nil, fmt.Errorf("list daily prices: %w", err)
+	}
+	for _, r := range rows {
+		if !r.MinUnitBuyout.Valid {
+			continue
+		}
+		day, err := time.Parse(time.DateOnly, r.Day)
+		if err != nil {
+			return from, nil, fmt.Errorf("daily price of %d: day %q: %w", r.ItemID, r.Day, err)
+		}
+		i := int(day.Sub(from) / (24 * time.Hour))
+		if i < 0 || i >= monthDays { // today's, not summarized yet
+			continue
+		}
+		if out[r.ItemID] == nil {
+			out[r.ItemID] = make([]*int64, monthDays)
+		}
+		out[r.ItemID][i] = ptr(r.MinUnitBuyout.Int64)
+	}
+	return from, out, nil
 }
 
 func ptr[T any](v T) *T { return &v }
@@ -139,6 +191,9 @@ func ExportLua(region string, generated time.Time, markets []ExportedMarket) []b
 		if !m.Latest.IsZero() {
 			fmt.Fprintf(&b, "      latest = %d,\n", m.Latest.Unix())
 		}
+		if !m.DailyFrom.IsZero() {
+			fmt.Fprintf(&b, "      dailyFrom = %d,\n", m.DailyFrom.Unix())
+		}
 		b.WriteString("      fields = {")
 		for i, f := range exportFields {
 			if i > 0 {
@@ -162,7 +217,7 @@ func (it ExportedItem) Line() string {
 		intVal(it.Day), intVal(it.Week), intVal(it.Month), intVal(it.Mean),
 		intVal(it.Supply), intVal(it.SupplyMonth), floatVal(it.Sold),
 		intVal(it.CheapPart), intVal(it.CheapChange), intVal(it.DearPart), intVal(it.DearChange),
-		strconv.FormatInt(it.Days, 10),
+		strconv.FormatInt(it.Days, 10), dailyVal(it.Daily),
 	}
 	var b bytes.Buffer
 	for i, v := range vals {
@@ -172,6 +227,15 @@ func (it ExportedItem) Line() string {
 		b.WriteString(v)
 	}
 	return b.String()
+}
+
+// dailyVal is an item's daily prices separated by dailySep, empty for a day without one; "" for none at all.
+func dailyVal(days []*int64) string {
+	vals := make([]string, len(days))
+	for i, v := range days {
+		vals[i] = intVal(v)
+	}
+	return strings.Join(vals, dailySep)
 }
 
 func intVal(v *int64) string {

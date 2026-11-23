@@ -14,12 +14,13 @@ local DATA = {
 		},
 		{
 			name = "PvP Horde", ruleset = 1, faction = "Horde", auctionHouse = 113, latest = 999000,
+			dailyFrom = 86400,
 			fields = { "day", "week", "month", "mean", "supply", "supplyMonth", "sold",
-				"cheapPart", "cheapChange", "dearPart", "dearChange", "days", "futureField" },
+				"cheapPart", "cheapChange", "dearPart", "dearChange", "days", "daily", "futureField" },
 			items = {
-				[2589] = "112,100,140,124,3402,3150,840.5,0,-14,3,11,27,99",
-				[2592] = ",412,430,441,,820,,,,,,",
-				[3820] = ",,,,,,,,,,,",
+				[2589] = "112,100,140,124,3402,3150,840.5,0,-14,3,11,27,130;;150;,99",
+				[2592] = ",412,430,441,,820,,,,,,,",
+				[3820] = ",,,,,,,,,,,,;;",
 			},
 		},
 	},
@@ -232,9 +233,17 @@ assert(AD.GetStats(3820) == nil, "all empty is no data")
 assert(AD.GetStats(1) == nil and AD.GetStats("junk") == nil and AD.GetStats(nil) == nil)
 assert(AD.GetPrice(2589) == 140 and AD.GetPrice(2589, "week") == 100 and AD.GetPrice(1) == nil)
 assert(AD.DataAge() == 600)
+-- daily prices: only the days with one, timed from dailyFrom
+local d = AD.GetDailyPrices(2589)
+assert(#d == 2 and d[1].time == 86400 and d[1].price == 130 and d[2].time == 3 * 86400 and d[2].price == 150)
+assert(AD.GetDailyPrices("item:2589") == d, "by item string, cached")
+assert(s.daily == nil, "daily isn't a number field")
+assert(AD.GetDailyPrices(2592) == nil and AD.GetDailyPrices(3820) == nil, "no days with a price")
+assert(AD.GetDailyPrices(1) == nil and AD.GetDailyPrices(nil) == nil)
 boot({ data = DATA, faction = "Alliance" })
 assert(AzerothDigest.MarketName() == "PvP Alliance" and AzerothDigest.GetPrice(2589, "day") == 1)
 assert(AzerothDigest.GetStats(2589).month == nil)
+assert(AzerothDigest.GetDailyPrices(2589) == nil, "a market without the daily field")
 boot({ data = DATA, faction = "Neutral" })
 assert(AzerothDigest.MarketName() == nil and AzerothDigest.GetStats(2589) == nil)
 slash("status"); assert(said("no market for Neutral"))

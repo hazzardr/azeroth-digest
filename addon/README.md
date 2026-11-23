@@ -49,7 +49,10 @@ game reads it at login or `/reload`. The format is in
 history or nil: `day`, `week`, `month`, `mean` (copper), `supply`,
 `supplyMonth`, `sold`, `cheapPart`, `cheapChange`, `dearPart`, `dearChange`,
 `days`, `trendWeek`, `trendMonth`. `AzerothDigest.GetPrice(item, field)`
-returns one of them (`month` by default). `AzerothDigest.DataAge()` and
+returns one of them (`month` by default). `AzerothDigest.GetDailyPrices(item)`
+returns its price each day over the 30 days before today, oldest first, as
+`{ time = <Unix time the day starts>, price = <copper> }` for each day with a
+price, or nil. `AzerothDigest.DataAge()` and
 `AzerothDigest.MarketName()` say what the data is.
 
 ## Tests

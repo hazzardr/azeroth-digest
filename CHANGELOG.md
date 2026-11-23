@@ -12,6 +12,10 @@ Notable changes to azeroth-digest. The format follows
   delete groups, drag items from your bags onto a group to add them, and
   see each item's medians, trends, sales and listings in a table you can
   sort.
+- The addon's data has each item's price every day over the last 30 days
+  (`daily`, with the market's `dailyFrom`), for charts in the addon.
+  Addons read it with `AzerothDigest.GetDailyPrices(item)`. The data file
+  is still format 1: an older addon ignores the new field.
 
 ### Changed
 
