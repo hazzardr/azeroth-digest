@@ -31,6 +31,10 @@ end
 
 -- The Sell tab's price -----------------------------------------------------------------
 
+-- The hints beside the price are as short as Daylight UI's own ("under half
+-- the usual price"): its form has room for no more, and the line under it
+-- (DaylightSellWhy) says the whole of it.
+--
 -- d is Daylight UI's decision for a Sell row r (r.key, r.itemID, r.classID;
 -- d.unit, d.fresh, d.mine, d.none, d.lowest, d.failed); this changes it in
 -- place, marking d.azdg with why ("none", "floor", "cap") when it does.
@@ -50,13 +54,13 @@ function ns.DaylightSellPrice(r, d, ah)
 	end
 	if d.none then
 		d.unit, d.azdg, d.far = round(b.usual, false), "none", false
-		d.hint = "no one else selling: Azeroth Digest's usual price"
+		d.hint = "no one else selling: AZDG usual"
 	elseif d.unit and d.unit < b.floor then
 		d.unit, d.azdg, d.far = round(b.usual, false), "floor", true
-		d.hint = "under Azeroth Digest's floor: usual price, or hold"
+		d.hint = "under AZDG floor: hold?"
 	elseif d.unit and d.unit > b.cap then
 		d.unit, d.azdg, d.far = round(b.cap, true), "cap", false
-		d.hint = "far above usual: Azeroth Digest's cap"
+		d.hint = "far above usual: AZDG cap"
 	end
 end
 

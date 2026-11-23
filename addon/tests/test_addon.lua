@@ -771,15 +771,18 @@ boot({ data = DATA, dui = 13, ahModule = { SellPage = dlSell, Post = dlPost },
 local r = { key = "2589", itemID = 2589, classID = 7 }
 decided = { fresh = true, none = true, hint = "no price yet: you set it" }
 r.d = dlSell.Decide(r)
-assert(r.d.unit == 126 and r.d.azdg == "none" and r.d.hint:find("Azeroth Digest's usual", 1, true), "no one selling")
+assert(r.d.unit == 126 and r.d.azdg == "none" and r.d.hint == "no one else selling: AZDG usual", "no one selling")
 assert(dlSell.WhyOf(r):find("$126 each: no one else is selling it", 1, true), dlSell.WhyOf(r))
 decided = { fresh = true, lowest = 120, unit = 119, hint = "1c under the cheapest" }
 r.d = dlSell.Decide(r)
-assert(r.d.unit == 126 and r.d.far and r.d.azdg == "floor", "under the floor: the usual price, to hold")
+assert(r.d.unit == 126 and r.d.far and r.d.azdg == "floor" and r.d.hint == "under AZDG floor: hold?",
+	"under the floor: the usual price, to hold")
+
 assert(dlSell.WhyOf(r):find("($120) is under Azeroth Digest's floor ($126", 1, true), dlSell.WhyOf(r))
 decided = { fresh = true, lowest = 400, unit = 399 }
 r.d = dlSell.Decide(r)
-assert(r.d.unit == 189 and r.d.azdg == "cap" and not r.d.far, "far above: the cap")
+assert(r.d.unit == 189 and r.d.azdg == "cap" and not r.d.far and r.d.hint == "far above usual: AZDG cap",
+	"far above: the cap")
 decided = { fresh = true, lowest = 150, unit = 149, hint = "1c under the cheapest" }
 r.d = dlSell.Decide(r)
 assert(r.d.unit == 149 and not r.d.azdg and r.d.hint == "1c under the cheapest", "its undercut stands")
