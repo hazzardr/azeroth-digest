@@ -1,5 +1,6 @@
 -- Item groups: named lists of items, kept in AzerothDigestDB.groups and
--- managed with /azdg group. Daylight.lua shows each one in Daylight UI's bags.
+-- managed with /azdg group or the window's Groups tab (GroupsTab.lua).
+-- Daylight.lua shows each one in Daylight UI's bags.
 --
 --   AzerothDigestDB.groups[name] = { items = { [itemID] = true, ... } }
 
@@ -9,14 +10,19 @@ local AD = ns.AD
 -- Words /azdg group takes, so they can't be group names.
 local RESERVED = { new = true, add = true, remove = true, delete = true }
 
--- Daylight.lua sets this to hear about changes: fn(what, name), what being
--- "new", "delete" or "items".
-ns.OnGroupsChanged = nil
+-- Longest group name: it has to fit a bag group header and the window's list.
+local MAX_NAME = 40
+
+-- Listeners for changes, for Daylight.lua's bag groups and the window:
+-- fn(what, name, old), what being "new", "delete", "rename" (old is the name
+-- it had) or "items".
+local listeners = {}
+function ns.WhenGroupsChanged(fn) listeners[#listeners + 1] = fn end
 
 local function groups() return AzerothDigestDB and AzerothDigestDB.groups or {} end
 
-local function changed(what, name)
-	if ns.OnGroupsChanged then ns.OnGroupsChanged(what, name) end
+local function changed(what, name, old)
+	for _, fn in ipairs(listeners) do fn(what, name, old) end
 end
 
 -- The saved name of a group, matched without case.
@@ -28,6 +34,7 @@ local function find(name)
 	end
 	return nil
 end
+ns.FindGroup = find
 
 -- Every item ID in a chat line (shift-clicked links), in order, once each.
 local function itemIDs(text)
@@ -49,16 +56,85 @@ local function nameAndLinks(rest)
 	return name, at and rest:sub(at) or ""
 end
 
-local function itemName(id)
+-- An item's name, asking the game to load it when it isn't yet (it arrives
+-- with GET_ITEM_INFO_RECEIVED).
+function ns.ItemName(id)
 	local name = C_Item.GetItemNameByID(id)
 	if not name and C_Item.RequestLoadItemDataByID then C_Item.RequestLoadItemDataByID(id) end
-	return name or ("item " .. id)
+	return name
 end
+local function itemName(id) return ns.ItemName(id) or ("item " .. id) end
 
 local function count(t)
 	local n = 0
 	for _ in pairs(t) do n = n + 1 end
 	return n
+end
+
+-- Changing groups ----------------------------------------------------------------
+-- Each returns what it did, or nil and why not, for the commands and the window.
+
+-- A trimmed name that a group can have, or nil and why not. except is the
+-- group being renamed, which may keep its name in other letter case.
+local function validName(name, except)
+	name = (name or ""):gsub("^%s+", ""):gsub("%s+$", "")
+	if name == "" then return nil, "a group needs a name" end
+	if #name > MAX_NAME then return nil, "a group's name can be at most " .. MAX_NAME .. " letters" end
+	if name:find("|", 1, true) then return nil, "a group's name can't have | in it" end
+	if RESERVED[name:lower()] then return nil, "a group can't be called " .. name end
+	local taken = find(name)
+	if taken and taken ~= except then return nil, "there's already a group called " .. taken end
+	return name
+end
+
+function ns.NewGroup(name)
+	local valid, why = validName(name)
+	if not valid then return nil, why end
+	groups()[valid] = { items = {} }
+	changed("new", valid)
+	return valid
+end
+
+function ns.RenameGroup(name, newName)
+	local saved = find(name)
+	if not saved then return nil, "no group called " .. tostring(name) end
+	local valid, why = validName(newName, saved)
+	if not valid then return nil, why end
+	if valid == saved then return saved end
+	local all = groups()
+	all[valid], all[saved] = all[saved], nil
+	changed("rename", valid, saved)
+	return valid
+end
+
+function ns.DeleteGroup(name)
+	local saved = find(name)
+	if not saved then return nil, "no group called " .. tostring(name) end
+	groups()[saved] = nil
+	changed("delete", saved)
+	return saved
+end
+
+-- Adds (or with removing, takes out) item IDs; returns how many changed and
+-- the group's saved name.
+function ns.ChangeGroupItems(name, ids, removing)
+	local saved = find(name)
+	if not saved then return nil, "no group called " .. tostring(name) end
+	local items, n = groups()[saved].items, 0
+	for _, id in ipairs(ids) do
+		if removing and items[id] then
+			items[id], n = nil, n + 1
+		elseif not removing and not items[id] then
+			items[id], n = true, n + 1
+		end
+	end
+	if n > 0 then changed("items", saved) end
+	return n, saved
+end
+
+function ns.GroupSize(name)
+	local saved = find(name)
+	return saved and count(groups()[saved].items) or 0
 end
 
 -- Public: the groups an item is in, sorted, and a group's item IDs.
@@ -85,7 +161,7 @@ end
 function AD.GroupNames()
 	local names = {}
 	for name in pairs(groups()) do names[#names + 1] = name end
-	table.sort(names)
+	table.sort(names, function(a, b) return a:lower() < b:lower() end)
 	return names
 end
 
@@ -93,11 +169,10 @@ end
 
 local function new(name)
 	if name == "" then return ns.Print("/azdg group new <name>") end
-	if RESERVED[name:lower()] then return ns.Print("a group can't be called " .. name) end
-	if find(name) then return ns.Print("there's already a group called " .. find(name)) end
-	groups()[name] = { items = {} }
-	ns.Print("made group " .. name .. ". Add items with /azdg group add " .. name .. " <shift-click items>")
-	changed("new", name)
+	local saved, why = ns.NewGroup(name)
+	if not saved then return ns.Print(why) end
+	ns.Print("made group " .. saved .. ". Add items with /azdg group add " .. saved
+		.. " <shift-click items>, or drag them onto it in /azdg")
 end
 
 local function add(rest, removing)
@@ -107,27 +182,17 @@ local function add(rest, removing)
 		return ns.Print("/azdg group " .. (removing and "remove" or "add")
 			.. " <name> <items>: shift-click the items into the line after the group's name")
 	end
-	local saved = find(name)
-	if not saved then return ns.Print("no group called " .. name) end
-	local items, n = groups()[saved].items, 0
-	for _, id in ipairs(ids) do
-		if removing and items[id] then
-			items[id], n = nil, n + 1
-		elseif not removing and not items[id] then
-			items[id], n = true, n + 1
-		end
-	end
+	local n, saved = ns.ChangeGroupItems(name, ids, removing)
+	if not n then return ns.Print(saved) end
 	ns.Print(string.format("%s %d item%s %s %s (%d in it)", removing and "took" or "added", n, n == 1 and "" or "s",
-		removing and "from" or "to", saved, count(items)))
-	if n > 0 then changed("items", saved) end
+		removing and "from" or "to", saved, ns.GroupSize(saved)))
 end
 
 local function delete(name)
-	local saved = find(name)
-	if not saved then return ns.Print(name == "" and "/azdg group delete <name>" or ("no group called " .. name)) end
-	groups()[saved] = nil
+	if name == "" then return ns.Print("/azdg group delete <name>") end
+	local saved, why = ns.DeleteGroup(name)
+	if not saved then return ns.Print(why) end
 	ns.Print("deleted group " .. saved)
-	changed("delete", saved)
 end
 
 local function list()

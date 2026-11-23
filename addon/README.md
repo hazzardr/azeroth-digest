@@ -2,7 +2,7 @@
 
 The bot's price history in WoW: Forever: what an item usually costs, which
 way it's going, how fast it sells and when in the day it's cheap, in item
-tooltips. What it costs right now is the auction house window's job (Daylight
+tooltips and its own window. What it costs right now is the auction house window's job (Daylight
 UI's), so this addon doesn't show it. Also item groups, which show up in
 Daylight UI's bags.
 
@@ -20,9 +20,21 @@ game reads it at login or `/reload`. The format is in
 [docs/addon-data.md](../docs/addon-data.md); setting the sync up on Linux
 (Proton or Wine) is in [docs/addon-sync-linux.md](../docs/addon-sync-linux.md).
 
+## The window
+
+`/azdg` opens it (and closes it again).
+
+- **Groups**: your groups on the left, and the chosen one's items on the
+  right with their 30- and 7-day medians and trends, sales a day and
+  listings. Click a column's header to sort by it. New, Rename and Delete
+  are under the list. To add an item, drag it from your bags onto the items,
+  or onto a group in the list. Right-click an item to take it out;
+  shift-click links it in chat, as in your bags.
+
 ## Commands
 
-- `/azdg`: the market in use and how old the data is.
+- `/azdg`: open or close the window. `/azdg window <tab>` opens it on a tab.
+- `/azdg status`: the market in use and how old the data is.
 - `/azdg market [name]`: the markets in the data, or use another. By
   default it's the one for your faction.
 - `/azdg groups`: your groups.

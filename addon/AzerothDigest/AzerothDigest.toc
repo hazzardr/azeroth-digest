@@ -9,4 +9,6 @@
 Core.lua
 Groups.lua
 Tooltip.lua
+Window.lua
+GroupsTab.lua
 Daylight.lua

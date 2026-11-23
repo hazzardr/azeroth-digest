@@ -1,7 +1,7 @@
 -- Offline checks of the addon against fake WoW and Daylight UI APIs.
 -- Run from addon/: lua tests/test_addon.lua (or make test).
 local root = (arg and arg[0] or ""):match("^(.*)tests/[^/]*$") or "./"
-local FILES = { "Core.lua", "Groups.lua", "Tooltip.lua", "Daylight.lua" }
+local FILES = { "Core.lua", "Groups.lua", "Tooltip.lua", "Window.lua", "GroupsTab.lua", "Daylight.lua" }
 
 local DATA = {
 	format = 1,
@@ -26,9 +26,119 @@ local DATA = {
 }
 
 local env -- what a boot recorded
+
+-- A fake frame, texture or font string: it keeps what the code sets on it
+-- (text, shown, scripts, events, points) and answers anything else with a
+-- no-op. env.widgets lists them all, for finding a button by its text.
+-- Capitalized fields the window's code sets on its own frames.
+NOT_METHODS = { Name = true, Count = true, Icon = true, Selected = true, Arrow = true, Text = true, Status = true,
+	Inset = true, Tabs = true }
+
+function widget(kind, parent, template)
+	local w = { kind = kind, parent = parent, template = template, shown = true, scripts = {}, events = {} }
+	env.widgets[#env.widgets + 1] = w
+	if parent and template == "PanelTabButtonTemplate" then
+		parent.Tabs = parent.Tabs or {}
+		table.insert(parent.Tabs, w)
+	end
+	local methods = {
+		SetScript = function(self, what, fn)
+			self.scripts[what] = fn
+			-- the loader: the one frame with no parent that hears events
+			if what == "OnEvent" and not self.parent then env.fire = function(...) fn(self, ...) end end
+		end,
+		GetScript = function(self, what) return self.scripts[what] end,
+		RegisterEvent = function(self, e) self.events[e] = true; env.events[e] = true end,
+		Show = function(self)
+			local was = self:IsVisible()
+			self.shown = true
+			if not was and self:IsVisible() and self.scripts.OnShow then self.scripts.OnShow(self) end
+		end,
+		Hide = function(self)
+			local was = self:IsVisible()
+			self.shown = false
+			if was and self.scripts.OnHide then self.scripts.OnHide(self) end
+		end,
+		SetShown = function(self, on) if on then self:Show() else self:Hide() end end,
+		IsShown = function(self) return self.shown end,
+		IsVisible = function(self) return self.shown and (not self.parent or self.parent:IsVisible()) end,
+		SetText = function(self, t) self.text = t end,
+		GetText = function(self) return self.text end,
+		SetID = function(self, id) self.id = id end,
+		GetID = function(self) return self.id end,
+		SetEnabled = function(self, on) self.enabled = on end,
+		GetFrameLevel = function() return 1 end,
+		CreateFontString = function(self) return widget("FontString", self) end,
+		CreateTexture = function(self) return widget("Texture", self) end,
+		GetFontString = function(self)
+			self.fontString = self.fontString or widget("FontString", self)
+			return self.fontString
+		end,
+		SetTextColor = function(self, r, g, b) self.color = { r, g, b } end,
+		SetDataProvider = function(self, provider)
+			-- a ScrollBox: a row for each element, through the view's initializer
+			self.rows = {}
+			for i, element in ipairs(provider.list) do
+				local row = self.pool and self.pool[i] or widget("Button", self)
+				self.pool = self.pool or {}
+				self.pool[i] = row
+				self.view.init(row, element)
+				self.rows[i] = row
+			end
+		end,
+	}
+	-- Methods are capitalized; any other name is a field the code sets, nil until it does.
+	return setmetatable(w, { __index = function(_, k)
+		if methods[k] then return methods[k] end
+		if k:match("^[A-Z]") and not NOT_METHODS[k] then return function() end end
+	end })
+end
+
+-- The game's UI helpers the window uses.
+function fakeUI()
+	UIParent = widget("Frame")
+	UISpecialFrames = {}
+	ButtonFrameTemplate_HidePortrait = function(f) f.Inset = widget("Frame", f) end
+	PanelTemplates_SetNumTabs = function(f, n) f.numTabs = n end
+	PanelTemplates_SetTab = function(f, i) f.selectedTab = i end
+	CreateScrollBoxListLinearView = function()
+		local v = {}
+		function v:SetElementExtent() end
+		function v:SetElementInitializer(_, init) self.init = init end
+		return v
+	end
+	ScrollUtil = { InitScrollBoxListWithScrollBar = function(box, _, view) box.view = view end }
+	CreateDataProvider = function(list) return { list = list } end
+	ScrollBoxConstants = { RetainScrollPosition = true }
+	StaticPopupDialogs = {}
+	StaticPopup_Show = function(which, a1, _, data) env.popup = { which = which, arg = a1, data = data } end
+	GetCursorInfo = function()
+		if env.cursor then return "item", env.cursor end
+	end
+	ClearCursor = function() env.cursor = nil end
+	C_Timer = { After = function(_, fn) fn() end }
+	HandleModifiedItemClick = function(link) env.linked = link end
+	ITEM_QUALITY_COLORS = { [1] = { r = 1, g = 1, b = 1 } }
+	GameFontNormalSmall, GameFontHighlightSmall = {}, {}
+end
+
+-- Accepts the open popup with text typed into it; true when it stays open.
+local function accept(text)
+	local dialog = { data = env.popup.data, GetEditBox = function() return { GetText = function() return text end } end }
+	return StaticPopupDialogs[env.popup.which].OnAccept(dialog, env.popup.data)
+end
+
+-- The window's widget with this text (a button, or a header).
+local function find(text, kind)
+	for _, w in ipairs(env.widgets) do
+		if w.text == text and (not kind or w.kind == kind) then return w end
+	end
+end
+local function click(text, mouse) find(text, "Button").scripts.OnClick(find(text, "Button"), mouse or "LeftButton") end
 local function boot(opts)
 	opts = opts or {}
-	env = { chat = {}, printed = {}, events = {}, postCalls = {}, slash = nil, now = opts.now or 1000600 }
+	env = { chat = {}, printed = {}, events = {}, postCalls = {}, slash = nil, now = opts.now or 1000600,
+		names = { [2589] = "Linen Cloth" }, requested = {} }
 	_G.AzerothDigest, _G.AzerothDigestDB, _G.AzerothDigestData = nil, opts.saved, opts.data
 	DEFAULT_CHAT_FRAME = { AddMessage = function(_, t) env.chat[#env.chat + 1] = t end }
 	print = function(t) env.printed[#env.printed + 1] = t end
@@ -36,21 +146,29 @@ local function boot(opts)
 	time = function() return env.now end
 	issecretvalue = function(v) return type(v) == "table" and v.secret == true end
 	SlashCmdList = {}
-	CreateFrame = function()
-		local f = {}
-		function f:RegisterEvent(e) env.events[e] = true end
-		function f:SetScript(_, fn) env.fire = function(...) fn(f, ...) end end
+	env.widgets = {}
+	CreateFrame = function(kind, name, parent, template)
+		local f = widget(kind, parent, template)
+		if name then _G[name] = f end
 		return f
 	end
+	fakeUI()
 	C_CurrencyInfo = { GetCoinTextureString = function(c) assert(c == math.floor(c)); return "$" .. c end }
-	C_Item = { GetItemNameByID = function(id) return id == 2589 and "Linen Cloth" or nil end,
-		RequestLoadItemDataByID = function() end }
+	C_Item = { GetItemNameByID = function(id) return env.names[id] end,
+		RequestLoadItemDataByID = function(id) env.requested[id] = true end,
+		GetItemInfo = function(id) return env.names[id], "|Hitem:" .. id .. "|h" end,
+		GetItemIconByID = function() return 134400 end,
+		GetItemQualityByID = function() return 1 end }
 	Enum = { TooltipDataType = { Item = 0 } }
 	TooltipDataProcessor = { AddTooltipPostCall = function(kind, fn) env.postCalls[kind] = fn end }
 	local function tooltip()
 		local t = { lines = {} }
 		function t:AddLine(a) self.lines[#self.lines + 1] = a end
 		function t:AddDoubleLine(a, b) self.lines[#self.lines + 1] = a .. "=" .. b end
+		function t:SetOwner() end
+		function t:SetItemByID(id) self.item = id end
+		function t:Show() end
+		function t:Hide() end
 		return t
 	end
 	GameTooltip, ItemRefTooltip, ShoppingTooltip1 = tooltip(), tooltip(), tooltip()
@@ -94,7 +212,7 @@ end
 boot({ placeholder = true })
 assert(AzerothDigestData == nil, "placeholder sets nothing")
 assert(AzerothDigest.GetStats(2589) == nil and AzerothDigest.DataAge() == nil and AzerothDigest.MarketName() == nil)
-slash("")
+slash("status")
 assert(said("no data yet"), "says there's no data")
 assert(tipLines(GameTooltip, 2589) == "", "no tooltip lines without data")
 
@@ -119,10 +237,10 @@ assert(AzerothDigest.MarketName() == "PvP Alliance" and AzerothDigest.GetPrice(2
 assert(AzerothDigest.GetStats(2589).month == nil)
 boot({ data = DATA, faction = "Neutral" })
 assert(AzerothDigest.MarketName() == nil and AzerothDigest.GetStats(2589) == nil)
-slash(""); assert(said("no market for Neutral"))
+slash("status"); assert(said("no market for Neutral"))
 -- a newer format is left alone
 boot({ data = { format = 2, markets = DATA.markets, generated = 1 } })
-assert(AzerothDigest.GetStats(2589) == nil); slash(""); assert(said("format 2"))
+assert(AzerothDigest.GetStats(2589) == nil); slash("status"); assert(said("format 2"))
 
 -- 3. /azdg market
 boot({ data = DATA, saved = { groups = {} } })
@@ -139,7 +257,7 @@ slash("market PvP Horde")
 boot({ data = DATA })
 local t = tipLines(GameTooltip, 2589)
 io.write("game tooltip: ", t, "\n")
-assert(t == "Azeroth Digest | 30-day median=$140 | 7-day median=$100 | Trend=+12% vs 7 days, -20% vs 30 days"
+assert(t == "Azeroth Digest | 30-day median=$140 | 7-day median=$100 | 30-day trend=-20% | 7-day trend=+12%"
 	.. " | Sold a day=~841, 3,402 listed | Cheapest=night ET, -14% | Dearest=evening ET, +11%")
 assert(tipLines(ItemRefTooltip, 2589) ~= "", "item links get them too")
 assert(tipLines(ShoppingTooltip1, 2589) == "", "not the compare tooltips")
@@ -208,5 +326,114 @@ assert(env.tips.item and tipLines(GameTooltip, 2589) == "")
 -- older than 1.7: nothing registered, the game's tooltip
 boot({ data = DATA, dui = 6 })
 assert(next(env.bag) == nil and env.tips.item == nil and tipLines(GameTooltip, 2589) ~= "")
+
+-- 7. the window and its Groups tab
+boot({ data = DATA, dui = 13, duiTooltips = "rich" })
+slash("")
+assert(AzerothDigestFrame and AzerothDigestFrame:IsShown(), "/azdg opens the window")
+assert(AzerothDigestFrame.Status.text == "PvP Horde auction house, data 10 min old", AzerothDigestFrame.Status.text)
+assert(AzerothDigestFrame.Tabs[1].text == "Groups" and AzerothDigestFrame.numTabs == 1)
+assert(find("No groups yet. Make one with New, then drag items from your bags onto it."), "empty, says how to start")
+assert(not find("Rename", "Button").enabled, "nothing to rename")
+-- New, with a name that won't do, then one that will
+click("New"); assert(env.popup.which == "AZDG_NEW_GROUP")
+env.chat = {}
+assert(accept("add") == true and said("can't be called add"), "a bad name keeps the dialog open")
+assert(accept("  Herbs ") == nil and AzerothDigestDB.groups.Herbs and env.bag["g:Herbs"], "made, trimmed, a bag group")
+local function groupRows()
+	local out = {}
+	for _, row in ipairs(find("Herbs", "FontString").parent.parent.rows or {}) do
+		out[#out + 1] = row.Name.text .. "(" .. row.Count.text .. (row.Selected.shown and ",selected" or "") .. ")"
+	end
+	return table.concat(out, " ")
+end
+assert(groupRows() == "Herbs(0,selected)", groupRows())
+assert(find("Nothing in Herbs yet. Drag items from your bags here."))
+assert(find("Rename", "Button").enabled)
+-- dragging items in: the drop zone shows while an item's on the cursor
+env.cursor = 2589
+for _, w in ipairs(env.widgets) do
+	if w.events.CURSOR_CHANGED then w.scripts.OnEvent(w, "CURSOR_CHANGED") end
+end
+local zone = find("Drop to add to Herbs", "FontString").parent
+assert(zone.shown, "drop zone up")
+zone.scripts.OnReceiveDrag(zone)
+assert(env.cursor == nil and AzerothDigestDB.groups.Herbs.items[2589], "dropped in")
+env.cursor = 2592; zone.scripts.OnReceiveDrag(zone)
+env.cursor = 3820; zone.scripts.OnReceiveDrag(zone)
+env.cursor = 2592; zone.scripts.OnReceiveDrag(zone)
+for _, w in ipairs(env.widgets) do
+	if w.events.CURSOR_CHANGED then w.scripts.OnEvent(w, "CURSOR_CHANGED") end
+end
+assert(not zone.shown, "drop zone down once the cursor's empty")
+assert(groupRows() == "Herbs(3,selected)", groupRows())
+-- the items: by name A to Z, the ones without a loaded name last
+local itemBox
+for _, w in ipairs(env.widgets) do
+	if w.view and w.rows and w.rows[1] and w.rows[1].item then itemBox = w end
+end
+local function items()
+	local out = {}
+	for _, row in ipairs(itemBox.rows) do
+		local cells = {}
+		for i, c in ipairs(row.cells) do cells[i] = c.text end
+		out[#out + 1] = table.concat(cells, "/")
+	end
+	return table.concat(out, " ; ")
+end
+assert(items() == "Linen Cloth/$140/$100/-20%/+12%/~841/3,402 ; item 2592/$430/$412//// ; item 3820//////",
+	items())
+assert(env.requested[2592], "asks the game for names it doesn't have")
+-- the name arrives
+env.names[2592] = "Wool Cloth"
+for _, w in ipairs(env.widgets) do
+	if w.events.GET_ITEM_INFO_RECEIVED then w.scripts.OnEvent(w, "GET_ITEM_INFO_RECEIVED") end
+end
+assert(items():find("^Linen Cloth.* ; Wool Cloth/%$430"), items())
+-- sorting: a number column starts biggest first, a second click flips it; no value is last both ways
+click("30-day median")
+assert(items():find("^Wool Cloth.* ; Linen Cloth.* ; item 3820"), items())
+click("30-day median")
+assert(items():find("^Linen Cloth.* ; Wool Cloth.* ; item 3820"), items())
+click("30-day trend")
+assert(items():find("^Linen Cloth.* ; Wool Cloth.* ; item 3820"), "trend: only Linen has one")
+-- the trend's color
+assert(itemBox.rows[1].cells[4].color[1] > 0.9, "down is red")
+-- right-click takes one out; a modified click links it
+local wool
+for _, row in ipairs(itemBox.rows) do if row.item.id == 2592 then wool = row end end
+wool.scripts.OnClick(wool, "LeftButton"); assert(env.linked == "|Hitem:2592|h")
+wool.scripts.OnClick(wool, "RightButton")
+assert(not AzerothDigestDB.groups.Herbs.items[2592] and not items():find("Wool"), items())
+-- a second group, from /azdg while the window's open; dropping onto a group in the list
+slash("group new Cloth")
+assert(groupRows() == "Cloth(0) Herbs(2,selected)", groupRows())
+local clothRow = find("Cloth", "FontString").parent
+env.cursor = 2592; clothRow.scripts.OnReceiveDrag(clothRow)
+assert(AzerothDigestDB.groups.Cloth.items[2592] and groupRows() == "Cloth(1) Herbs(2,selected)", groupRows())
+clothRow.scripts.OnClick(clothRow)
+assert(groupRows() == "Cloth(1,selected) Herbs(2)" and items():find("^Wool Cloth"), groupRows())
+-- rename: the bag group follows, and so does the selection
+click("Rename"); assert(env.popup.which == "AZDG_RENAME_GROUP" and env.popup.data == "Cloth")
+env.chat = {}
+assert(accept("herbs") == true and said("already a group called Herbs"))
+assert(accept("Cloth & Wool") == nil)
+assert(AzerothDigestDB.groups["Cloth & Wool"] and not AzerothDigestDB.groups.Cloth)
+assert(env.bag["g:Cloth & Wool"] and not env.bag["g:Cloth"], "bag group renamed")
+assert(groupRows() == "Cloth & Wool(1,selected) Herbs(2)", groupRows())
+click("Rename"); assert(accept("CLOTH & WOOL") == nil and AzerothDigestDB.groups["CLOTH & WOOL"], "a new letter case is fine")
+-- delete: the next group's picked
+click("Delete"); assert(env.popup.which == "AZDG_DELETE_GROUP" and env.popup.data == "CLOTH & WOOL")
+StaticPopupDialogs.AZDG_DELETE_GROUP.OnAccept(nil, env.popup.data)
+assert(not AzerothDigestDB.groups["CLOTH & WOOL"] and groupRows() == "Herbs(2,selected)", groupRows())
+-- the sort and group survive a reload; the window opens on its tab
+local kept = AzerothDigestDB
+boot({ data = DATA, saved = kept })
+slash("window groups")
+assert(AzerothDigestFrame:IsShown() and kept.groupsTab.sort == "trendMonth" and kept.groupsTab.group == "Herbs")
+slash(""); assert(not AzerothDigestFrame:IsShown(), "/azdg again closes it")
+-- no data: the window says why
+boot({ saved = { groups = {} } })
+slash(""); assert(AzerothDigestFrame.Status.text:find("no data yet", 1, true))
 
 io.write("\nALL OK\n")

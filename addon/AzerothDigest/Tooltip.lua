@@ -17,10 +17,9 @@ function ns.TooltipLines(itemID)
 	if stats then
 		if stats.month then out[#out + 1] = { "30-day median", ns.FormatMoney(stats.month) } end
 		if stats.week then out[#out + 1] = { "7-day median", ns.FormatMoney(stats.week) } end
-		local trends = {}
-		if stats.trendWeek then trends[#trends + 1] = ns.FormatTrend(stats.trendWeek) .. " vs 7 days" end
-		if stats.trendMonth then trends[#trends + 1] = ns.FormatTrend(stats.trendMonth) .. " vs 30 days" end
-		if #trends > 0 then out[#out + 1] = { "Trend", table.concat(trends, ", ") } end
+		-- The last day against each median, one line each like the medians.
+		if stats.trendMonth then out[#out + 1] = { "30-day trend", ns.FormatTrend(stats.trendMonth) } end
+		if stats.trendWeek then out[#out + 1] = { "7-day trend", ns.FormatTrend(stats.trendWeek) } end
 		if stats.sold then
 			local listed = stats.supply and (", " .. ns.FormatCount(stats.supply) .. " listed") or ""
 			out[#out + 1] = { "Sold a day", "~" .. ns.FormatCount(stats.sold) .. listed }

@@ -52,12 +52,15 @@ ns.WhenSaved(function()
 	for name in pairs(AzerothDigestDB.groups) do bagGroup(name) end
 end)
 
-ns.OnGroupsChanged = function(what, name)
+ns.WhenGroupsChanged(function(what, name, old)
 	if what == "new" then
 		bagGroup(name)
 	elseif what == "delete" then
 		me.RemoveBagGroup("g:" .. name)
+	elseif what == "rename" then
+		me.RemoveBagGroup("g:" .. old)
+		bagGroup(name)
 	elseif API.RefreshBags then
 		API.RefreshBags()
 	end
-end
+end)

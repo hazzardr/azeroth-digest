@@ -6,6 +6,21 @@ Notable changes to azeroth-digest. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- An addon window, opened with `/azdg`, with a Groups tab: make, rename and
+  delete groups, drag items from your bags onto a group to add them, and
+  see each item's medians, trends, sales and listings in a table you can
+  sort.
+
+### Changed
+
+- `/azdg` on its own opens the addon's window; what it printed (the market
+  and how old the data is) is now `/azdg status`.
+- The addon's tooltip shows the trend against 30 days and against 7 days on
+  lines of their own ("30-day trend", "7-day trend"), below the medians,
+  instead of both on one "Trend" line.
+
 ## [0.12.1] - 2026-11-22
 
 ### Fixed

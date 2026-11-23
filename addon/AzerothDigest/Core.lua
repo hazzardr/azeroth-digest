@@ -186,6 +186,16 @@ end
 
 ns.commands.help = { fn = help, help = "help - this list" }
 
+ns.commands.status = {
+	help = "status - the market in use and how old the data is",
+	fn = function()
+		local problem = ns.DataProblem()
+		if problem then return ns.Print(problem) end
+		ns.Print(string.format("%s, data %s old. /azdg help for commands.",
+			AzerothDigest.MarketName(), ns.FormatAge(AzerothDigest.DataAge())))
+	end,
+}
+
 ns.commands.market = {
 	help = "market [name] - the market in use, or use another",
 	fn = function(rest)
@@ -218,15 +228,8 @@ local function slash(msg)
 	msg = (msg or ""):gsub("^%s+", ""):gsub("%s+$", "")
 	local word, rest = msg:match("^(%S+)%s*(.*)$")
 	if not word then
-		local age = AzerothDigest.DataAge()
-		local problem = ns.DataProblem()
-		if problem then
-			ns.Print(problem)
-		else
-			ns.Print(string.format("%s, data %s old. /azdg help for commands.",
-				AzerothDigest.MarketName(), ns.FormatAge(age)))
-		end
-		return
+		if ns.ToggleWindow then return ns.ToggleWindow() end
+		return ns.commands.status.fn("")
 	end
 	local cmd = ns.commands[word:lower()]
 	if not cmd then
