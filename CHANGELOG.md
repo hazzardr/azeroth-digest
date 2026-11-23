@@ -29,6 +29,8 @@ Notable changes to azeroth-digest. The format follows
 
 - Items in the addon's Trends and Groups tables could stay "item 1234"
   instead of their name, for any item the game hadn't loaded yet.
+- The addon took a group name of up to 40 letters with accents or other
+  non-English letters as too long: it counted bytes, not letters.
 
 ## [0.13.0] - 2026-11-22
 

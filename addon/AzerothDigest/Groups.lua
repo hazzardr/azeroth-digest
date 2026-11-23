@@ -79,7 +79,11 @@ end
 local function validName(name, except)
 	name = (name or ""):gsub("^%s+", ""):gsub("%s+$", "")
 	if name == "" then return nil, "a group needs a name" end
-	if #name > MAX_NAME then return nil, "a group's name can be at most " .. MAX_NAME .. " letters" end
+	-- Letters, not bytes, as the name dialog's limit counts them: each letter starts with one byte that
+	-- isn't a UTF-8 continuation byte.
+	if select(2, name:gsub("[^\128-\191]", "")) > MAX_NAME then
+		return nil, "a group's name can be at most " .. MAX_NAME .. " letters"
+	end
 	if name:find("|", 1, true) then return nil, "a group's name can't have | in it" end
 	if RESERVED[name:lower()] then return nil, "a group can't be called " .. name end
 	local taken = find(name)
