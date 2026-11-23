@@ -5,6 +5,7 @@
 --   * The tooltip lines on Daylight UI's tooltips (Rich or Simple), while its
 --     tooltips are on; the game's tooltip gets them otherwise (Tooltip.lua).
 --   * Each group as a bag group in Daylight UI's bags (Categories view).
+--   * Our prices on its auction house's Sell tab: DaylightAH.lua.
 --
 -- The window wears Daylight UI's look through UI.lua.
 
@@ -15,6 +16,7 @@ local API = DaylightUI and DaylightUI.API
 if not API or API.major ~= 1 or (API.minor or 0) < 7 then return end
 
 local me = API.For("AzerothDigest")
+ns.daylightMe = me -- DaylightAH.lua's too
 
 -- Tooltips ---------------------------------------------------------------------
 

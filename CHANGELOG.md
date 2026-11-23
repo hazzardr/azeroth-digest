@@ -27,6 +27,10 @@ Notable changes to azeroth-digest. The format follows
   post at from its 7- and 30-day medians (1c under the cheapest, kept
   between a floor and a cap). It plans only; posting is still by hand.
   `/azdg planner` shows or hides it.
+- With Daylight UI's auction house, its Sell tab posts at the same prices:
+  Azeroth Digest's usual price when no one else is selling, the usual price
+  (to hold) when the cheapest is under the floor, and a cap when it's far
+  above. The planner docks beside its window, closed until you open it.
 
 ### Changed
 

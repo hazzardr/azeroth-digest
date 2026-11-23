@@ -4,7 +4,7 @@
 ## Author: Azeroth Digest
 ## Version: 0.1.0
 ## SavedVariables: AzerothDigestDB
-## OptionalDeps: AzerothDigest_Data, DaylightUI
+## OptionalDeps: AzerothDigest_Data, DaylightUI, DaylightUI_AuctionHouse
 
 Core.lua
 Groups.lua
@@ -17,6 +17,8 @@ DigestTab.lua
 TrendsTab.lua
 GroupsTab.lua
 GroupImport.lua
+Pricing.lua
 Auction.lua
 Planner.lua
 Daylight.lua
+DaylightAH.lua

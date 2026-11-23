@@ -3,20 +3,13 @@
 -- its history and its cheapest listing now (Auction.lua). It only plans:
 -- you post by hand for now.
 --
--- The price, for now the same rule for every group:
---   usual    the 7-day median (30-day, then the last day's, without one)
---   floor    90% of the 30-day median (of the usual price without one); the
---            usual price is never under it
---   cap      150% of the usual price
---   post at  1c under the cheapest listing, between the floor and the cap;
---            the usual price when none is listed or the cheapest is under the
---            floor (then it says to hold); the cheapest when it's yours
+-- The price is Pricing.lua's rule. With Daylight UI's auction house, its
+-- Sell tab has the same prices (DaylightAH.lua), so the panel starts closed
+-- beside it.
 
 local _, ns = ...
 local AD = ns.AD
 local UI = ns.UI
-
-local FLOOR, CAP, UNDERCUT = 0.9, 1.5, 1
 
 local WIDTH = 440
 local ROW = ns.ROW
@@ -26,36 +19,6 @@ local COLUMNS = {
 	{ key = "cheapest", title = "Cheapest now", width = 96 },
 	{ key = "price", title = "Post at", width = 96 },
 }
-
--- The price rule --------------------------------------------------------------------
-
--- The plan for an item, given its search result (nil before one): a table of
--- price, usual, floor and cap in copper, why (a line saying how the price
--- was picked) and hold (true when it's better not to post now). Nil without
--- history to price it from.
-function ns.PlanPrice(id, now)
-	local s = AD.GetStats(id)
-	local usual = s and (s.week or s.month or s.day)
-	if not usual then return nil end
-	local floor = math.floor((s.month or usual) * FLOOR)
-	usual = math.max(usual, floor)
-	local plan = { usual = usual, floor = floor, cap = math.floor(usual * CAP) }
-	if not now then
-		plan.price, plan.why = usual, "The usual price: scan for the cheapest listing now"
-	elseif not now.cheapest then
-		plan.price, plan.why = usual, "None listed: the usual price"
-	elseif now.mine then
-		plan.price, plan.why = now.cheapest, "The cheapest is yours: the same price"
-	elseif now.cheapest - UNDERCUT < floor then
-		plan.price, plan.hold = usual, true
-		plan.why = "The cheapest is under your floor: hold, or post at the usual price"
-	elseif now.cheapest - UNDERCUT > plan.cap then
-		plan.price, plan.why = plan.cap, "The cheapest is far above usual: 150% of the usual price"
-	else
-		plan.price, plan.why = now.cheapest - UNDERCUT, "1c under the cheapest"
-	end
-	return plan
-end
 
 -- When in the day an item usually sells dearest, for the planner's tooltip.
 local function timingNote(stats)
@@ -217,50 +180,66 @@ function ns.ScanItems(ids, again)
 	refresh()
 end
 
-local function setShown(on)
-	settings().hidden = not on
+-- The auction house window on screen: Daylight UI's while it's up
+-- (DaylightAH.lua says when; it holds the game's aside, see-through), else
+-- the game's.
+local function host()
+	return ns.DaylightAuctionWindow and ns.DaylightAuctionWindow() or AuctionHouseFrame
+end
+
+local function besideDaylight() return host() ~= AuctionHouseFrame end
+
+-- Whether the panel is wanted beside the window on screen: beside Daylight
+-- UI's, closed until it's opened there (its Sell tab has the same prices);
+-- beside the game's, open until it's closed there.
+local function wanted()
+	local s = settings()
+	if besideDaylight() then return s.daylightOpen == true end
+	return not s.hidden
+end
+
+local function remember(on)
+	if besideDaylight() then settings().daylightOpen = on else settings().hidden = not on end
+end
+
+local quiet = false -- shown or hidden by the addon, not the player
+
+local function show(on)
+	quiet = true
 	panel:SetShown(on)
 	toggle:SetShown(not on)
+	quiet = false
 	if on then refresh() end
 end
 
--- The auction house window on screen: Daylight UI's, which holds the game's
--- aside (shown but see-through) while it's up; else the game's.
-local function host()
-	local daylight = _G.DaylightUIAuctionHouse
-	if type(daylight) == "table" and daylight.IsShown and daylight:IsShown() then return daylight end
-	return AuctionHouseFrame
+local function setShown(on)
+	remember(on)
+	show(on)
 end
 
--- Puts the panel, and the button that opens it, beside the window on screen.
+-- Puts the panel, and the button that opens it, beside the window on
+-- screen, shown or closed as it's wanted there.
 local function dock()
 	local h = host()
 	if not h then return end
-	local strata = h:GetFrameStrata()
 	panel:ClearAllPoints()
 	panel:SetPoint("TOPLEFT", h, "TOPRIGHT", 4, 0)
 	panel:SetPoint("BOTTOMLEFT", h, "BOTTOMRIGHT", 4, 0)
 	toggle:ClearAllPoints()
 	toggle:SetPoint("TOPLEFT", h, "TOPRIGHT", 4, 0)
+	local strata = h:GetFrameStrata()
 	if strata then
 		panel:SetFrameStrata(strata)
 		toggle:SetFrameStrata(strata)
 	end
+	show(wanted())
 end
 
--- Daylight UI's window can show after the auction house opens, and the
--- player can swap it for the game's while it's open: docks again each time.
-local watched
-local function watchDaylight()
-	local daylight = _G.DaylightUIAuctionHouse
-	if watched or type(daylight) ~= "table" or not daylight.HookScript then return end
-	watched = true
-	local function again() if ns.Auction.IsOpen() then dock() end end
-	daylight:HookScript("OnShow", again)
-	daylight:HookScript("OnHide", again)
+-- Docks again: Daylight UI's window shows after the auction house opens,
+-- and the player can swap it for the game's while it's open.
+function ns.DockPlanner()
+	if panel and ns.Auction.IsOpen() then dock() end
 end
-
-local closing = false -- the auction house is closing: the panel goes with it, still wanted next time
 
 local function build()
 	-- Its own window, not the game's auction house frame's child: Daylight UI keeps that frame see-through
@@ -313,10 +292,10 @@ local function build()
 	toggle = UI.Button(UIParent, "Planner", 80, function() setShown(true) end)
 
 	-- Closed by its own close button (the game's look has the template's): it stays closed, the button
-	-- beside the auction house opens it again. Closed with the auction house, it's wanted next time.
+	-- beside the auction house opens it again.
 	panel:SetScript("OnHide", function()
-		if not closing and not panel:IsShown() then
-			settings().hidden = true
+		if not quiet and not panel:IsShown() then
+			remember(false)
 			toggle:Show()
 		end
 	end)
@@ -326,21 +305,17 @@ local function build()
 end
 
 ns.Auction.WhenOpened(function()
-	if not AuctionHouseFrame and not _G.DaylightUIAuctionHouse then return end
+	if not host() then return end
 	if not panel then build() end
-	watchDaylight()
 	results, searching = {}, {}
 	dock()
-	setShown(not settings().hidden)
 end)
 
 ns.Auction.WhenClosed(function()
 	results, searching = {}, {}
 	if not panel then return end
-	closing = true
-	panel:Hide()
+	show(false)
 	toggle:Hide()
-	closing = false
 end)
 
 ns.WhenGroupsChanged(function() refresh() end)

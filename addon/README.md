@@ -84,6 +84,21 @@ Hover over an item for how its price was picked and when in the day it
 usually sells dearest. Close the panel and it stays closed; the Planner
 button beside the auction house opens it again.
 
+### With Daylight UI's auction house
+
+If you sell through Daylight UI's own auction house window, its Sell tab
+gets the same rule once an item's search is back. With no one else selling,
+it uses the usual price from the bot's history. If the cheapest listing is
+under the floor, it posts at the usual price in the warning color (you may
+prefer to hold), and a price far above usual is capped. Otherwise Daylight
+UI's own undercut stands, and the line saying why adds the usual price. You
+still post with its Post button. A price you type yourself is left alone.
+
+Beside Daylight UI's window the planner starts closed, since the Sell tab
+has the same prices; the Planner button opens it, and it remembers that.
+This hooks a function inside Daylight UI, which its updates can change. If
+one does, the Sell tab goes back to its own prices.
+
 ## Commands
 
 - `/azdg`: open or close the window. `/azdg window <tab>` opens it on a tab.

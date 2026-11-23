@@ -2,7 +2,7 @@
 -- Run from addon/: lua tests/test_addon.lua (or make test).
 local root = (arg and arg[0] or ""):match("^(.*)tests/[^/]*$") or "./"
 local FILES = { "Core.lua", "Groups.lua", "Tooltip.lua", "UI.lua", "Window.lua", "ItemTable.lua", "Chart.lua", "DigestTab.lua", "TrendsTab.lua",
-	"GroupsTab.lua", "GroupImport.lua", "Auction.lua", "Planner.lua", "Daylight.lua" }
+	"GroupsTab.lua", "GroupImport.lua", "Pricing.lua", "Auction.lua", "Planner.lua", "Daylight.lua", "DaylightAH.lua" }
 
 local DATA = {
 	format = 1,
@@ -226,13 +226,26 @@ local function boot(opts)
 			AddTooltipLines = function(kind, fn) env.tips[kind] = fn; return {} end,
 			AddBagGroup = function(key, spec) env.bag[key] = spec; return true end,
 			RemoveBagGroup = function(key) env.bag[key] = nil; env.removed[#env.removed + 1] = key; return true end,
+			Wrap = function(tbl, name, fn)
+				local original = tbl[name]
+				tbl[name] = function(...) return fn(original, ...) end
+			end,
 		}
 		DaylightUI = { API = {
 			major = 1, minor = opts.dui,
 			For = function(n) assert(n == "AzerothDigest"); return me end,
 			RefreshBags = function() env.refreshed = env.refreshed + 1 end,
 			TooltipStyle = opts.duiTooltips ~= nil and function() return opts.duiTooltips or nil end or nil,
+			-- a holder over one of Daylight UI's own frames (env.daylightFrames), the same one each time
+			Attach = function(f)
+				if not (env.daylightFrames and env.daylightFrames[f]) then return nil end
+				f.holder = f.holder or widget("Frame", f)
+				return f.holder
+			end,
 		} }
+		DaylightUI.GetModule = function(_, name)
+			if name == "AuctionHouse" and opts.ahModule then return { ns = opts.ahModule } end
+		end
 		if opts.duiLook then
 			-- the calls for Daylight UI's look: what they made, the accent and font the player has
 			local API = DaylightUI.API
@@ -736,18 +749,83 @@ slash("planner"); assert(not planner:IsShown())
 slash("planner")
 fire("AUCTION_HOUSE_CLOSED")
 assert(not planner:IsShown() and not AzerothDigestDB.planner.hidden)
--- Daylight UI's auction house window: docked beside it, and again when it shows or hides
+
+-- 7d. Daylight UI's auction house: our prices on its Sell tab, the planner beside its window
+local decided -- what Daylight UI's own Decide gives, a fresh copy each time
+local dlSell = {
+	Decide = function()
+		local d = {}
+		for k, v in pairs(decided) do d[k] = v end
+		return d
+	end,
+	WhyOf = function() return "Theirs." end,
+	Kind = function(_, classID) return classID == 4 and "item" or "commodity" end,
+}
+local dlPost = { Round = function(c, kind, down)
+	local step = kind == "item" and 100 or 1
+	return (down and math.floor(c / step) or math.ceil(c / step)) * step
+end }
+boot({ data = DATA, dui = 13, ahModule = { SellPage = dlSell, Post = dlPost },
+	saved = { groups = { Herbs = { items = { [2589] = true } } } } })
+-- Linen Cloth: usual 126, floor 126, cap 189
+local r = { key = "2589", itemID = 2589, classID = 7 }
+decided = { fresh = true, none = true, hint = "no price yet: you set it" }
+r.d = dlSell.Decide(r)
+assert(r.d.unit == 126 and r.d.azdg == "none" and r.d.hint:find("Azeroth Digest's usual", 1, true), "no one selling")
+assert(dlSell.WhyOf(r):find("$126 each: no one else is selling it", 1, true), dlSell.WhyOf(r))
+decided = { fresh = true, lowest = 120, unit = 119, hint = "1c under the cheapest" }
+r.d = dlSell.Decide(r)
+assert(r.d.unit == 126 and r.d.far and r.d.azdg == "floor", "under the floor: the usual price, to hold")
+assert(dlSell.WhyOf(r):find("($120) is under Azeroth Digest's floor ($126", 1, true), dlSell.WhyOf(r))
+decided = { fresh = true, lowest = 400, unit = 399 }
+r.d = dlSell.Decide(r)
+assert(r.d.unit == 189 and r.d.azdg == "cap" and not r.d.far, "far above: the cap")
+decided = { fresh = true, lowest = 150, unit = 149, hint = "1c under the cheapest" }
+r.d = dlSell.Decide(r)
+assert(r.d.unit == 149 and not r.d.azdg and r.d.hint == "1c under the cheapest", "its undercut stands")
+assert(dlSell.WhyOf(r) == "Theirs. Azeroth Digest's usual price: $126.", dlSell.WhyOf(r))
+dlSell.edit = { unit = 500 }
+assert(dlSell.WhyOf(r) == "Theirs.", "a typed price is the player's")
+dlSell.edit = nil
+-- left alone: before the search, yours, failed, a random-suffix variant, no history
+for _, case in ipairs({
+	{ r = r, d = { saved = "2 h", unit = 100 }, unit = 100 },
+	{ r = r, d = { fresh = true, mine = true, unit = 100 }, unit = 100 },
+	{ r = r, d = { fresh = true, failed = true } },
+	{ r = { key = "2589:1234", itemID = 2589 }, d = { fresh = true, none = true } },
+	{ r = { key = "3820", itemID = 3820 }, d = { fresh = true, none = true } },
+}) do
+	decided = case.d
+	local d = dlSell.Decide(case.r)
+	assert(d.unit == case.unit and not d.azdg, case.r.key)
+end
+-- gear goes in whole silver, as Daylight UI rounds it
+decided = { fresh = true, none = true }
+assert(dlSell.Decide({ key = "2592", itemID = 2592, classID = 4 }).unit == 500)
+-- the planner: beside Daylight UI's window, closed there until opened; beside the game's when swapped
+env.bags = { [0] = { { itemID = 2589, stackCount = 5 } } }
+AuctionHouseFrame = widget("Frame")
+DaylightUIAuctionHouse = widget("Frame", UIParent)
+env.daylightFrames = { [DaylightUIAuctionHouse] = true }
+fire("AUCTION_HOUSE_SHOW")
+planner = AzerothDigestPlanner
 local function dockedTo() return planner.dockedTo end
 planner.SetPoint = function(self, _, rel) self.dockedTo = rel end
-DaylightUIAuctionHouse = widget("Frame", UIParent)
-DaylightUIAuctionHouse:Hide()
-fire("AUCTION_HOUSE_SHOW")
-assert(planner:IsShown() and dockedTo() == AuctionHouseFrame, "Daylight UI's not up yet: the game's")
-DaylightUIAuctionHouse:Show() -- runs its OnShow, as the game does
-assert(dockedTo() == DaylightUIAuctionHouse, "beside Daylight UI's once it shows")
-DaylightUIAuctionHouse:Hide()
-assert(dockedTo() == AuctionHouseFrame, "swapped for the game's")
+fire("AUCTION_HOUSE_CLOSED"); fire("AUCTION_HOUSE_SHOW")
+assert(dockedTo() == DaylightUIAuctionHouse and not planner:IsShown() and find("Planner", "Button"):IsShown(),
+	"closed beside Daylight UI's: its Sell tab has the prices")
+click("Planner")
+assert(planner:IsShown() and AzerothDigestDB.planner.daylightOpen == true)
+local holder = DaylightUIAuctionHouse.holder
+DaylightUIAuctionHouse:Hide(); holder.scripts.OnHide(holder)
+assert(dockedTo() == AuctionHouseFrame and planner:IsShown(), "swapped for the game's: there, open")
+planner:Hide()
+assert(AzerothDigestDB.planner.hidden and AzerothDigestDB.planner.daylightOpen, "closed beside the game's only")
+DaylightUIAuctionHouse:Show(); holder.scripts.OnShow(holder)
+assert(dockedTo() == DaylightUIAuctionHouse and planner:IsShown(), "back beside Daylight UI's, open there")
 DaylightUIAuctionHouse = nil
+-- without its auction house module: no wrap, and nothing breaks
+boot({ data = DATA, dui = 13 })
 
 -- 8. the Trends tab
 boot({ data = DATA, saved = { groups = { Herbs = { items = { [2589] = true, [2592] = true } } } } })
