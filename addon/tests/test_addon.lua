@@ -677,7 +677,7 @@ slash("planner"); assert(said("open the auction house first"))
 AuctionHouseFrame = widget("Frame")
 fire("AUCTION_HOUSE_SHOW")
 local planner = AzerothDigestPlanner
-assert(planner and planner:IsShown() and planner.parent == AuctionHouseFrame)
+assert(planner and planner:IsShown() and planner.parent == UIParent, "its own window, beside the game's")
 local plist
 for _, w in ipairs(env.widgets) do if w.template == "WowScrollBoxList" and w.parent == planner then plist = w end end
 local function plannerRow(i) local c = plist.rows[i].cells return c[1].text .. "|" .. c[2].text .. "|" .. c[3].text .. "|" .. c[4].text end
@@ -724,12 +724,30 @@ assert(#plist.rows == 1 and find("1 item, 1 scanned", "FontString"))
 -- closed: it stays closed next time, with a button to open it
 planner:Hide()
 assert(AzerothDigestDB.planner.hidden and find("Planner", "Button"):IsShown())
-fire("AUCTION_HOUSE_CLOSED"); fire("AUCTION_HOUSE_SHOW")
-assert(not planner:IsShown())
+fire("AUCTION_HOUSE_CLOSED")
+assert(not planner:IsShown() and not find("Planner", "Button"):IsShown(), "gone with the auction house")
+fire("AUCTION_HOUSE_SHOW")
+assert(not planner:IsShown() and find("Planner", "Button"):IsShown())
 click("Planner")
 assert(planner:IsShown() and not AzerothDigestDB.planner.hidden and not find("Planner", "Button"):IsShown())
 assert(find("1 item, 0 scanned", "FontString"), "a new visit scans again")
 slash("planner"); assert(not planner:IsShown())
+-- closing the auction house doesn't count as closing the panel
+slash("planner")
+fire("AUCTION_HOUSE_CLOSED")
+assert(not planner:IsShown() and not AzerothDigestDB.planner.hidden)
+-- Daylight UI's auction house window: docked beside it, and again when it shows or hides
+local function dockedTo() return planner.dockedTo end
+planner.SetPoint = function(self, _, rel) self.dockedTo = rel end
+DaylightUIAuctionHouse = widget("Frame", UIParent)
+DaylightUIAuctionHouse:Hide()
+fire("AUCTION_HOUSE_SHOW")
+assert(planner:IsShown() and dockedTo() == AuctionHouseFrame, "Daylight UI's not up yet: the game's")
+DaylightUIAuctionHouse:Show() -- runs its OnShow, as the game does
+assert(dockedTo() == DaylightUIAuctionHouse, "beside Daylight UI's once it shows")
+DaylightUIAuctionHouse:Hide()
+assert(dockedTo() == AuctionHouseFrame, "swapped for the game's")
+DaylightUIAuctionHouse = nil
 
 -- 8. the Trends tab
 boot({ data = DATA, saved = { groups = { Herbs = { items = { [2589] = true, [2592] = true } } } } })

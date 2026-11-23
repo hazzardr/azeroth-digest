@@ -224,12 +224,52 @@ local function setShown(on)
 	if on then refresh() end
 end
 
+-- The auction house window on screen: Daylight UI's, which holds the game's
+-- aside (shown but see-through) while it's up; else the game's.
+local function host()
+	local daylight = _G.DaylightUIAuctionHouse
+	if type(daylight) == "table" and daylight.IsShown and daylight:IsShown() then return daylight end
+	return AuctionHouseFrame
+end
+
+-- Puts the panel, and the button that opens it, beside the window on screen.
+local function dock()
+	local h = host()
+	if not h then return end
+	local strata = h:GetFrameStrata()
+	panel:ClearAllPoints()
+	panel:SetPoint("TOPLEFT", h, "TOPRIGHT", 4, 0)
+	panel:SetPoint("BOTTOMLEFT", h, "BOTTOMRIGHT", 4, 0)
+	toggle:ClearAllPoints()
+	toggle:SetPoint("TOPLEFT", h, "TOPRIGHT", 4, 0)
+	if strata then
+		panel:SetFrameStrata(strata)
+		toggle:SetFrameStrata(strata)
+	end
+end
+
+-- Daylight UI's window can show after the auction house opens, and the
+-- player can swap it for the game's while it's open: docks again each time.
+local watched
+local function watchDaylight()
+	local daylight = _G.DaylightUIAuctionHouse
+	if watched or type(daylight) ~= "table" or not daylight.HookScript then return end
+	watched = true
+	local function again() if ns.Auction.IsOpen() then dock() end end
+	daylight:HookScript("OnShow", again)
+	daylight:HookScript("OnHide", again)
+end
+
+local closing = false -- the auction house is closing: the panel goes with it, still wanted next time
+
 local function build()
-	local ah = AuctionHouseFrame
-	panel = CreateFrame("Frame", "AzerothDigestPlanner", ah, not UI.daylight and "BasicFrameTemplateWithInset" or nil)
+	-- Its own window, not the game's auction house frame's child: Daylight UI keeps that frame see-through
+	-- while its own window shows, and a child would be too.
+	panel = CreateFrame("Frame", "AzerothDigestPlanner", UIParent,
+		not UI.daylight and "BasicFrameTemplateWithInset" or nil)
 	panel:SetWidth(WIDTH)
-	panel:SetPoint("TOPLEFT", ah, "TOPRIGHT", 4, 0)
-	panel:SetPoint("BOTTOMLEFT", ah, "BOTTOMRIGHT", 4, 0)
+	panel:SetToplevel(true)
+	panel:EnableMouse(true)
 	local top
 	if UI.daylight then
 		UI.Skin(panel, { window = true })
@@ -270,13 +310,12 @@ local function build()
 	scanButton:SetPoint("BOTTOMRIGHT", panel, "BOTTOMRIGHT", -16, 10)
 
 	-- Shown again from a button beside the auction house window.
-	toggle = UI.Button(ah, "Planner", 80, function() setShown(true) end)
-	toggle:SetPoint("TOPLEFT", ah, "TOPRIGHT", 4, 0)
+	toggle = UI.Button(UIParent, "Planner", 80, function() setShown(true) end)
 
 	-- Closed by its own close button (the game's look has the template's): it stays closed, the button
-	-- beside the auction house opens it again. Hidden with the auction house window, it's still shown.
+	-- beside the auction house opens it again. Closed with the auction house, it's wanted next time.
 	panel:SetScript("OnHide", function()
-		if not panel:IsShown() then
+		if not closing and not panel:IsShown() then
 			settings().hidden = true
 			toggle:Show()
 		end
@@ -287,14 +326,21 @@ local function build()
 end
 
 ns.Auction.WhenOpened(function()
-	if not AuctionHouseFrame then return end
+	if not AuctionHouseFrame and not _G.DaylightUIAuctionHouse then return end
 	if not panel then build() end
+	watchDaylight()
 	results, searching = {}, {}
+	dock()
 	setShown(not settings().hidden)
 end)
 
 ns.Auction.WhenClosed(function()
 	results, searching = {}, {}
+	if not panel then return end
+	closing = true
+	panel:Hide()
+	toggle:Hide()
+	closing = false
 end)
 
 ns.WhenGroupsChanged(function() refresh() end)
