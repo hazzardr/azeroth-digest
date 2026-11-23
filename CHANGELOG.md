@@ -14,6 +14,10 @@ Notable changes to azeroth-digest. The format follows
   window. Changing your look in Daylight UI repaints the window.
 - A search box on the addon's Trends tab, left of its list, finds items by
   name, with a count of how many match.
+- Import and Export on the addon's Groups tab: paste a list of items (item
+  IDs, TSM's `i:2589,i:2592` lists, item links or Wowhead links) into a new
+  or existing group, or copy a group out as TSM's list. `/azdg group import`
+  and `/azdg group export <name>` open them too.
 
 ### Changed
 

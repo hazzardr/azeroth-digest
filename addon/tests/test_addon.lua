@@ -2,7 +2,7 @@
 -- Run from addon/: lua tests/test_addon.lua (or make test).
 local root = (arg and arg[0] or ""):match("^(.*)tests/[^/]*$") or "./"
 local FILES = { "Core.lua", "Groups.lua", "Tooltip.lua", "UI.lua", "Window.lua", "ItemTable.lua", "Chart.lua", "DigestTab.lua", "TrendsTab.lua",
-	"GroupsTab.lua", "Daylight.lua" }
+	"GroupsTab.lua", "GroupImport.lua", "Daylight.lua" }
 
 local DATA = {
 	format = 1,
@@ -415,7 +415,7 @@ assert(AzerothDigestFrame.Status.text == "PvP Horde auction house, data 10 min o
 assert(AzerothDigestFrame.Tabs[1].text == "Digest" and AzerothDigestFrame.Tabs[2].text == "Trends")
 assert(AzerothDigestFrame.Tabs[3].text == "Groups" and AzerothDigestFrame.numTabs == 3)
 assert(AzerothDigestFrame.selectedTab == 3)
-assert(find("No groups yet. Make one with New, then drag items from your bags onto it."), "empty, says how to start")
+assert(find("No groups yet. Make one with New, then drag items from your bags onto it, or Import a list."), "empty, says how to start")
 assert(not find("Rename", "Button").enabled, "nothing to rename")
 -- New, with a name that won't do, then one that will
 click("New"); assert(env.popup.which == "AZDG_NEW_GROUP")
@@ -520,6 +520,71 @@ slash(""); assert(not AzerothDigestFrame:IsShown(), "/azdg again closes it")
 -- no data: the window says why
 boot({ saved = { groups = {} } })
 slash(""); assert(AzerothDigestFrame.Status.text:find("no data yet", 1, true))
+
+-- 7b. importing a pasted list into a group, exporting one
+local ns = boot({ data = DATA, saved = { groups = { Herbs = { items = { [2589] = true } } } } })
+local ids, skipped = ns.ParseItemList("i:2589,i:2592::+12, item:765\n2589 1234;group:Herbs`Classic,p:123 "
+	.. "|cff1eff00|Hitem:2447::::::::1:::::|h[Peace Bloom]|h|r https://www.wowhead.com/classic/item=785/mageroyal "
+	.. "|cnIQ2:|Hitem:2450|h[Briar thorn]|h|r |Hbattlepet:1|h[A Pet]|h 0")
+assert(table.concat(ids, ",") == "2589,2592,765,1234,2447,785,2450", table.concat(ids, ","))
+assert(skipped == 4, "group:, p:, the pet's link and 0: " .. skipped)
+ids, skipped = ns.ParseItemList("")
+assert(#ids == 0 and skipped == 0)
+local text, ok = ns.ImportPreview("herbs", { 2589, 2592, 9999 }, 1)
+assert(text == "3 items, 2 with history on PvP Horde (skipped 1 that aren't items)\nAdds 2 new to Herbs (1 in it now).", text)
+assert(ok == true)
+text, ok = ns.ImportPreview("Cloth", { 2592 }, 0)
+assert(text == "1 item, 1 with history on PvP Horde\nMakes a new group, Cloth." and ok == true, text)
+text, ok = ns.ImportPreview(" ", { 2592 }, 0)
+assert(text:find("A group needs a name.", 1, true) and ok == false, text)
+text, ok = ns.ImportPreview("Cloth", {}, 2)
+assert(text:find("^No items in that") and ok == false, text)
+assert(ns.ImportGroup("Cloth", {}) == nil, "nothing to import")
+-- in the window: paste, name it, Import
+slash("window groups")
+click("Import")
+local box = AzerothDigestGroupText
+assert(box and box:IsShown() and box.Title.text == "Import items" and box.Name.text == "")
+assert(box.Preview.text:find("Paste a list of items above.", 1, true) and box.Import.enabled == false)
+local edit = box.Area.Edit
+edit.text = "i:2592, i:765 i:2589"
+edit.scripts.OnTextChanged(edit)
+assert(box.Preview.text:find("^3 items, 2 with history") and box.Import.enabled == false, "no name yet")
+box.Name.text = "Cloth"
+box.Name.scripts.OnTextChanged(box.Name)
+assert(box.Import.enabled == true and box.Preview.text:find("Makes a new group, Cloth.", 1, true))
+env.chat = {}
+box.Import.scripts.OnClick(box.Import, "LeftButton")
+assert(said("imported 3 new items into Cloth (3 in it)") and not box:IsShown())
+assert(AzerothDigestDB.groups.Cloth.items[765] and AzerothDigestDB.groups.Cloth.items[2592])
+assert(groupRows() == "Cloth(3,selected) Herbs(1)", groupRows())
+-- into a group that's there: only what's new to it; Enter in the name imports too
+slash("group import herbs")
+assert(box:IsShown() and box.Name.text == "herbs" and edit.text == "", "opened with the name, emptied")
+edit.text = "2589\n2592"
+edit.scripts.OnTextChanged(edit)
+assert(box.Preview.text:find("Adds 1 new to Herbs (1 in it now).", 1, true), box.Preview.text)
+box.Name.scripts.OnEnterPressed(box.Name)
+assert(said("imported 1 new item into Herbs (2 in it)") and AzerothDigestDB.groups.Herbs.items[2592])
+-- export: the chosen group as TSM's list
+click("Export")
+assert(box:IsShown() and box.Title.text == "Export Herbs" and edit.text == "i:2589,i:2592", edit.text)
+assert(not box.Import:IsShown() and not box.Name:IsShown())
+-- pasting what was exported gives the same items
+assert(table.concat(ns.ParseItemList(edit.text), ",") == "2589,2592")
+slash("group export cloth"); assert(box.Title.text == "Export Cloth" and edit.text == "i:765,i:2589,i:2592", edit.text)
+slash("group export Nope"); assert(said("no group called Nope"))
+slash("group new import"); assert(said("can't be called import"))
+-- Daylight UI's look: its text box for the name
+ns = boot({ data = DATA, dui = 13, duiLook = true, saved = { groups = {} } })
+ns.ShowGroupText("import", "Mats")
+box = AzerothDigestGroupText
+assert(box.Name.opts.hint == "A new or existing group" and #env.skinned >= 1)
+box.Area.Edit.text = "2589"
+box.Area.Edit.scripts.OnTextChanged(box.Area.Edit)
+box.Name.text = "Mats2"
+box.Name.opts.onChange("Mats2")
+assert(box.Preview.text:find("Makes a new group, Mats2.", 1, true))
 
 -- 8. the Trends tab
 boot({ data = DATA, saved = { groups = { Herbs = { items = { [2589] = true, [2592] = true } } } } })

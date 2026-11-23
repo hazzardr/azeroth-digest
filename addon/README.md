@@ -50,6 +50,14 @@ font, accent color and window opacity, and its buttons and menus.
   or onto a group in the list. Right-click an item to take it out;
   shift-click links it in chat, as in your bags.
 
+  **Import** takes a pasted list of items into a new group, or into one you
+  have (adding only what isn't in it). It reads item IDs, TSM's item lists
+  (`i:2589,i:2592`), item links from chat and Wowhead item links, separated
+  by commas, spaces or lines, and skips anything else, such as TSM's group
+  names. It doesn't read TSM's compressed group export strings, only item
+  lists. **Export** shows the chosen group as TSM's list, to
+  copy into TSM or share.
+
 ## Commands
 
 - `/azdg`: open or close the window. `/azdg window <tab>` opens it on a tab.
@@ -61,6 +69,8 @@ font, accent color and window opacity, and its buttons and menus.
 - `/azdg group add <name> <items>`, `/azdg group remove <name> <items>`:
   shift-click the items into the chat line after the name.
 - `/azdg group <name>`: a group's items with their 30-day median and trend.
+- `/azdg group import [name]`, `/azdg group export <name>`: the window's
+  Import and Export.
 
 ## For other addons
 

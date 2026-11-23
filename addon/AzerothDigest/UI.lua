@@ -233,6 +233,58 @@ function UI.Search(parent, width, hint, onChange)
 	return box
 end
 
+-- A one-line text box of width, hint greyed in it while it's empty (Daylight
+-- UI's only), onChange(text) on each change.
+function UI.Input(parent, width, hint, onChange)
+	local box
+	if API and API.Input then
+		box = API.Input(parent, { hint = hint, onChange = onChange })
+	else
+		box = CreateFrame("EditBox", nil, parent, "InputBoxTemplate")
+		box:SetAutoFocus(false)
+		box:HookScript("OnTextChanged", function(self) onChange(self:GetText() or "") end)
+	end
+	box:SetSize(width, 22)
+	return box
+end
+
+-- A box of many lines to paste into or copy from, on a dark wash, scrolling
+-- when they don't fit: holder.Edit is its edit box, onChange(text) on each
+-- change. Position the holder and give it width; the lines wrap at width.
+function UI.TextArea(parent, width, onChange)
+	local holder = CreateFrame("Frame", nil, parent)
+	holder:SetWidth(width)
+	local bg = holder:CreateTexture(nil, "BACKGROUND")
+	bg:SetAllPoints()
+	bg:SetColorTexture(0, 0, 0, 0.35)
+	local scroll = CreateFrame("ScrollFrame", nil, holder, "UIPanelScrollFrameTemplate")
+	scroll:SetPoint("TOPLEFT", holder, "TOPLEFT", 6, -6)
+	scroll:SetPoint("BOTTOMRIGHT", holder, "BOTTOMRIGHT", -26, 6)
+	local edit = CreateFrame("EditBox", nil, scroll)
+	edit:SetMultiLine(true)
+	edit:SetAutoFocus(false)
+	edit:SetWidth(width - 32)
+	edit:SetFontObject(ChatFontNormal)
+	if API then
+		-- Daylight UI's body font
+		local path, height, flags = API.Text(holder, "body"):GetFont()
+		if path then edit:SetFont(path, height, flags or "") end
+	end
+	scroll:SetScrollChild(edit)
+	edit:SetScript("OnEscapePressed", function(self) self:ClearFocus() end)
+	edit:SetScript("OnTextChanged", function(self) onChange(self:GetText() or "") end)
+	-- keeps the cursor in view as lines are typed or pasted
+	if ScrollingEdit_OnCursorChanged and ScrollingEdit_OnUpdate then
+		edit:SetScript("OnCursorChanged", ScrollingEdit_OnCursorChanged)
+		edit:SetScript("OnUpdate", function(self, elapsed) ScrollingEdit_OnUpdate(self, elapsed, scroll) end)
+	end
+	-- a click anywhere in the box types in it
+	holder:EnableMouse(true)
+	holder:SetScript("OnMouseDown", function() edit:SetFocus() end)
+	holder.Edit = edit
+	return holder
+end
+
 -- A dropdown: spec.items() the { key, label } choices in order, spec.current()
 -- the chosen key, spec.pick(key) on a choice. :Refresh() shows a change made
 -- elsewhere.

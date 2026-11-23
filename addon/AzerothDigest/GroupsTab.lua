@@ -10,7 +10,7 @@ local LIST_WIDTH = 190
 
 local panel           -- the tab's frame, once built
 local selected        -- the chosen group's saved name, or nil
-local groupBox, items, empty, dropZone, renameButton, deleteButton
+local groupBox, items, empty, dropZone, renameButton, deleteButton, exportButton
 
 local function settings()
 	AzerothDigestDB.groupsTab = AzerothDigestDB.groupsTab or {}
@@ -20,7 +20,8 @@ end
 local function refreshItems()
 	items:SetItems(selected and AD.GroupItems(selected) or {})
 	if not selected then
-		empty:SetText(#AD.GroupNames() == 0 and "No groups yet. Make one with New, then drag items from your bags onto it."
+		empty:SetText(#AD.GroupNames() == 0
+			and "No groups yet. Make one with New, then drag items from your bags onto it, or Import a list."
 			or "Pick a group on the left.")
 	elseif #items:Shown() == 0 then
 		empty:SetText("Nothing in " .. selected .. " yet. Drag items from your bags here.")
@@ -62,6 +63,7 @@ local function refreshGroups()
 	groupBox:SetDataProvider(CreateDataProvider(names), ScrollBoxConstants.RetainScrollPosition)
 	renameButton:SetEnabled(selected ~= nil)
 	deleteButton:SetEnabled(selected ~= nil)
+	exportButton:SetEnabled(selected ~= nil)
 end
 
 local function refresh()
@@ -149,9 +151,9 @@ local function build(p)
 	panel = p
 	dialogs()
 
-	-- The group list, with its buttons under it.
+	-- The group list, with two rows of buttons under it.
 	local newButton = button(p, "New", 58, function() StaticPopup_Show("AZDG_NEW_GROUP") end)
-	newButton:SetPoint("BOTTOMLEFT", p, "BOTTOMLEFT", 2, 2)
+	newButton:SetPoint("BOTTOMLEFT", p, "BOTTOMLEFT", 2, 26)
 	renameButton = button(p, "Rename", 64, function()
 		if selected then StaticPopup_Show("AZDG_RENAME_GROUP", selected, nil, selected) end
 	end)
@@ -160,9 +162,15 @@ local function build(p)
 		if selected then StaticPopup_Show("AZDG_DELETE_GROUP", selected, nil, selected) end
 	end)
 	deleteButton:SetPoint("LEFT", renameButton, "RIGHT", 2, 0)
+	local importButton = button(p, "Import", 92, function() ns.ShowGroupText("import") end)
+	importButton:SetPoint("BOTTOMLEFT", p, "BOTTOMLEFT", 2, 2)
+	exportButton = button(p, "Export", 92, function()
+		if selected then ns.ShowGroupText("export", selected) end
+	end)
+	exportButton:SetPoint("LEFT", importButton, "RIGHT", 2, 0)
 	groupBox = ns.ScrollList(p, initGroupRow)
 	groupBox:SetPoint("TOPLEFT", p, "TOPLEFT", 2, -2)
-	groupBox:SetPoint("BOTTOMRIGHT", p, "BOTTOMLEFT", LIST_WIDTH, 30)
+	groupBox:SetPoint("BOTTOMRIGHT", p, "BOTTOMLEFT", LIST_WIDTH, 54)
 
 	-- The chosen group's items.
 	items = ns.CreateItemTable(p, {

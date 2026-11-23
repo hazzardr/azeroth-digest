@@ -8,7 +8,7 @@ local _, ns = ...
 local AD = ns.AD
 
 -- Words /azdg group takes, so they can't be group names.
-local RESERVED = { new = true, add = true, remove = true, delete = true }
+local RESERVED = { new = true, add = true, remove = true, delete = true, import = true, export = true }
 
 -- Longest group name: it has to fit a bag group header and the window's list.
 local MAX_NAME = 40
@@ -64,6 +64,43 @@ function ns.ItemName(id, noLoad)
 	return name
 end
 local function itemName(id) return ns.ItemName(id) or ("item " .. id) end
+
+-- Pasted text's item IDs, in order, once each, and how many of its parts
+-- weren't items. It takes chat item links, Wowhead item URLs ("item=2589"),
+-- TSM's "i:2589" (bonus IDs after it ignored) and "item:2589", and bare IDs,
+-- separated by commas, semicolons, spaces or lines. Anything else (TSM's
+-- "group:" and "p:" pets, words) is skipped.
+function ns.ParseItemList(text)
+	text = (text or ""):gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|cn[%w_]+:", ""):gsub("|r", "")
+	-- links first: their names have spaces
+	text = text:gsub("|H(%a+):(%d*)[^|]*|h.-|h", function(kind, id)
+		return kind == "item" and (" i:" .. id .. " ") or " ? "
+	end)
+	text = text:gsub("[^%s,;]*item=(%d+)[^%s,;]*", " i:%1 ")
+	local ids, seen, skipped = {}, {}, 0
+	for token in text:gmatch("[^%s,;]+") do
+		local id = tonumber(token:match("^i:(%d+)") or token:match("^item:(%d+)") or token:match("^(%d+)$"))
+		if id and id > 0 then
+			if not seen[id] then
+				seen[id] = true
+				ids[#ids + 1] = id
+			end
+		else
+			skipped = skipped + 1
+		end
+	end
+	return ids, skipped
+end
+
+-- A group's items as TSM's list ("i:2589,i:2592"), which TSM's import and
+-- ours read.
+function ns.ExportGroup(name)
+	local saved = find(name)
+	if not saved then return nil, "no group called " .. tostring(name) end
+	local parts = {}
+	for i, id in ipairs(AD.GroupItems(saved)) do parts[i] = "i:" .. id end
+	return table.concat(parts, ","), saved
+end
 
 local function count(t)
 	local n = 0
@@ -134,6 +171,51 @@ function ns.ChangeGroupItems(name, ids, removing)
 	end
 	if n > 0 then changed("items", saved) end
 	return n, saved
+end
+
+-- Adds the items to the group called name, making it when there's none;
+-- returns its saved name and how many were new to it, or nil and why not.
+function ns.ImportGroup(name, ids)
+	if #ids == 0 then return nil, "there are no items to import" end
+	local saved = find(name)
+	if not saved then
+		local why
+		saved, why = ns.NewGroup(name)
+		if not saved then return nil, why end
+	end
+	local n = ns.ChangeGroupItems(saved, ids, false)
+	return saved, n
+end
+
+-- What importing ids (skipped parts that weren't items) into the group
+-- called name would do, in a line or two, and whether it can.
+function ns.ImportPreview(name, ids, skipped)
+	local lines = {}
+	if #ids == 0 then
+		lines[1] = skipped > 0 and "No items in that: paste item IDs, TSM's i:2589 or item links."
+			or "Paste a list of items above."
+	else
+		local known = 0
+		for _, id in ipairs(ids) do
+			if AD.GetStats(id) then known = known + 1 end
+		end
+		local line = string.format("%d item%s", #ids, #ids == 1 and "" or "s")
+		if AD.MarketName() then line = line .. string.format(", %d with history on %s", known, AD.MarketName()) end
+		if skipped > 0 then line = line .. string.format(" (skipped %d that aren't items)", skipped) end
+		lines[1] = line
+	end
+	local saved, ok, why = find(name), true, nil
+	if saved then
+		local new = 0
+		for _, id in ipairs(ids) do
+			if not groups()[saved].items[id] then new = new + 1 end
+		end
+		lines[2] = string.format("Adds %d new to %s (%d in it now).", new, saved, ns.GroupSize(saved))
+	else
+		ok, why = validName(name)
+		lines[2] = ok and ("Makes a new group, " .. ok .. ".") or (why:gsub("^%l", string.upper) .. ".")
+	end
+	return table.concat(lines, "\n"), (ok and #ids > 0) and true or false
 end
 
 function ns.GroupSize(name)
@@ -221,8 +303,18 @@ local function show(name)
 	end
 end
 
+-- The Groups tab's paste box, to import into name or export it.
+local function importExport(name, exporting)
+	if exporting then
+		if name == "" then return ns.Print("/azdg group export <name>") end
+		if not find(name) then return ns.Print("no group called " .. name) end
+	end
+	ns.ToggleWindow("Groups")
+	ns.ShowGroupText(exporting and "export" or "import", name)
+end
+
 ns.commands.group = {
-	help = "group new|add|remove|delete <name> [items], or group <name> to list one",
+	help = "group new|add|remove|delete|import|export <name> [items], or group <name> to list one",
 	fn = function(rest)
 		local word, tail = rest:match("^(%S+)%s*(.*)$")
 		if not word then return list() end
@@ -231,6 +323,8 @@ ns.commands.group = {
 		if word == "add" then return add(tail, false) end
 		if word == "remove" then return add(tail, true) end
 		if word == "delete" then return delete((tail:gsub("%s+$", ""))) end
+		if word == "import" then return importExport((tail:gsub("%s+$", "")), false) end
+		if word == "export" then return importExport((tail:gsub("%s+$", "")), true) end
 		return show((rest:gsub("%s+$", "")))
 	end,
 }

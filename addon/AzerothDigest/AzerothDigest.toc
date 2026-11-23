@@ -16,4 +16,5 @@ Chart.lua
 DigestTab.lua
 TrendsTab.lua
 GroupsTab.lua
+GroupImport.lua
 Daylight.lua
