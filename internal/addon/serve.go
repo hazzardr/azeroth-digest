@@ -147,7 +147,12 @@ func (s *Server) Build(ctx context.Context, now time.Time) error {
 		metrics.AddonExports.WithLabelValues(metrics.ExportFailed).Inc()
 		return fmt.Errorf("build addon data: %w", err)
 	}
-	b := &build{plain: newFile(now, trends.ExportLua(s.Analyzer.Region, now, markets))}
+	groups, err := s.Analyzer.StarterGroups(ctx, markets)
+	if err != nil {
+		metrics.AddonExports.WithLabelValues(metrics.ExportFailed).Inc()
+		return fmt.Errorf("build addon data: %w", err)
+	}
+	b := &build{plain: newFile(now, trends.ExportLuaWith(s.Analyzer.Region, now, markets, trends.GroupsLua(groups)))}
 	s.mu.Lock()
 	s.current = b
 	s.mu.Unlock()

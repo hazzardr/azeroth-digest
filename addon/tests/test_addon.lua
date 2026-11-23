@@ -137,6 +137,12 @@ function fakeUI()
 	date = os.date
 	ITEM_QUALITY_COLORS = { [1] = { r = 1, g = 1, b = 1 } }
 	GameFontNormalSmall, GameFontHighlightSmall = {}, {}
+	MenuUtil = { CreateContextMenu = function(owner, generate)
+		local root = { owner = owner, buttons = {} }
+		function root:CreateButton(label, fn) self.buttons[#self.buttons + 1] = { label = label, fn = fn } end
+		generate(owner, root)
+		env.contextMenu = root
+	end }
 end
 
 -- Accepts the open popup with text typed into it; true when it stays open.
@@ -575,6 +581,32 @@ assert(table.concat(ns.ParseItemList(edit.text), ",") == "2589,2592")
 slash("group export cloth"); assert(box.Title.text == "Export Cloth" and edit.text == "i:765,i:2589,i:2592", edit.text)
 slash("group export Nope"); assert(said("no group called Nope"))
 slash("group new import"); assert(said("can't be called import"))
+-- starter groups: the bot's, then the digest's; picking one makes it or adds to yours
+local withGroups = {}
+for k, v in pairs(DATA) do withGroups[k] = v end
+withGroups.groups = { { name = "Cloth", items = { 2589, 2592 } }, { name = "Herbs", items = { 765 } }, "junk" }
+withGroups.digest = { state = "ok", crafts = { { item = 2996, name = "Bolt of Linen Cloth" } }, materials = {} }
+ns = boot({ data = withGroups, saved = { groups = { Herbs = { items = { [2589] = true } } } } })
+local names = {}
+for _, g in ipairs(ns.StarterChoices()) do names[#names + 1] = g.name .. "=" .. #g.items end
+assert(table.concat(names, " ") == "Cloth=2 Herbs=1 My digest's crafts=1", table.concat(names, " "))
+slash("window groups")
+click("Starter")
+local labels = {}
+for _, b in ipairs(env.contextMenu.buttons) do labels[#labels + 1] = b.label end
+assert(table.concat(labels, ",") == "Cloth (2),Herbs (1),My digest's crafts (1)", table.concat(labels, ","))
+env.chat = {}
+env.contextMenu.buttons[1].fn()
+assert(said("added 2 items to Cloth (2 in it)") and AzerothDigestDB.groups.Cloth.items[2592])
+assert(groupRows() == "Cloth(2,selected) Herbs(1)", groupRows())
+env.contextMenu.buttons[2].fn()
+assert(said("added 1 item to Herbs (2 in it)") and AzerothDigestDB.groups.Herbs.items[765], "merged into yours")
+-- no starter groups in the data: says to sync
+boot({ data = DATA, saved = { groups = {} } })
+slash("window groups")
+env.contextMenu = nil
+click("Starter")
+assert(env.contextMenu == nil and said("no starter groups in the data yet"))
 -- Daylight UI's look: its text box for the name
 ns = boot({ data = DATA, dui = 13, duiLook = true, saved = { groups = {} } })
 ns.ShowGroupText("import", "Mats")
@@ -585,6 +617,12 @@ box.Area.Edit.scripts.OnTextChanged(box.Area.Edit)
 box.Name.text = "Mats2"
 box.Name.opts.onChange("Mats2")
 assert(box.Preview.text:find("Makes a new group, Mats2.", 1, true))
+-- and its menu for the starter groups
+ns = boot({ data = withGroups, dui = 13, duiLook = true, saved = { groups = {} } })
+ns.ShowStarterMenu(UIParent)
+assert(env.menu.owner == UIParent and env.menu.keys[1] == "Cloth" and env.menu.values.Cloth == "Cloth (2)")
+env.menu.pick("Cloth")
+assert(AzerothDigestDB.groups.Cloth.items[2589])
 
 -- 8. the Trends tab
 boot({ data = DATA, saved = { groups = { Herbs = { items = { [2589] = true, [2592] = true } } } } })

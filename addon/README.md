@@ -56,7 +56,11 @@ font, accent color and window opacity, and its buttons and menus.
   by commas, spaces or lines, and skips anything else, such as TSM's group
   names. It doesn't read TSM's compressed group export strings, only item
   lists. **Export** shows the chosen group as TSM's list, to
-  copy into TSM or share.
+  copy into TSM or share. **Starter** makes a group from a list the bot
+  offers (Cloth, Herbs, Metal & Stone, Potions and other kinds of trade
+  goods and consumables, with only the items it has history for), or from
+  your digest's crafts or materials. If you have a group of that name, it
+  adds the items to it.
 
 ## Commands
 

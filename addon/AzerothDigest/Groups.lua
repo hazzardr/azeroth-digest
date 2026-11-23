@@ -218,6 +218,24 @@ function ns.ImportPreview(name, ids, skipped)
 	return table.concat(lines, "\n"), (ok and #ids > 0) and true or false
 end
 
+-- What a new group can start from: the bot's starter groups, then your
+-- digest's crafts and materials. Each is { name, items = { itemID, ... } }.
+function ns.StarterChoices()
+	local out = {}
+	for _, g in ipairs(ns.StarterGroups()) do out[#out + 1] = g end
+	local digest = AD.GetDigest()
+	if digest and digest.state == "ok" then
+		for _, part in ipairs({ { "crafts", "My digest's crafts" }, { "materials", "My digest's materials" } }) do
+			local items = {}
+			for _, it in ipairs(type(digest[part[1]]) == "table" and digest[part[1]] or {}) do
+				if type(it.item) == "number" then items[#items + 1] = it.item end
+			end
+			if #items > 0 then out[#out + 1] = { name = part[2], items = items } end
+		end
+	end
+	return out
+end
+
 function ns.GroupSize(name)
 	local saved = find(name)
 	return saved and count(groups()[saved].items) or 0

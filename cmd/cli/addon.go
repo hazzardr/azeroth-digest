@@ -93,14 +93,20 @@ func (e *AddonExportCommand) Run() error {
 	if err != nil {
 		return err
 	}
-	var digest []byte
+	groups, err := analyzer.StarterGroups(ctx, markets)
+	if err != nil {
+		return err
+	}
+	extra := trends.GroupsLua(groups)
 	if e.DigestFor != 0 {
 		linker := &link.Linker{DB: sqlDB}
-		if digest, err = addon.Digest(ctx, analyzer, linker.Characters, e.DigestFor, now); err != nil {
+		digest, err := addon.Digest(ctx, analyzer, linker.Characters, e.DigestFor, now)
+		if err != nil {
 			return fmt.Errorf("digest: %w", err)
 		}
+		extra = append(extra, digest...)
 	}
-	body := trends.ExportLuaWith(string(region), now, markets, digest)
+	body := trends.ExportLuaWith(string(region), now, markets, extra)
 	if e.Out == "-" {
 		_, err = os.Stdout.Write(body)
 		return err

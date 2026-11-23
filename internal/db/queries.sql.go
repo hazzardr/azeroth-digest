@@ -1475,6 +1475,53 @@ func (q *Queries) ListHourlyPrices(ctx context.Context, arg ListHourlyPricesPara
 	return items, nil
 }
 
+const listItemClasses = `-- name: ListItemClasses :many
+SELECT item_id, item_class_id, item_subclass_id
+FROM items
+WHERE item_class_id IN (/*SLICE:class_ids*/?)
+ORDER BY item_id
+`
+
+type ListItemClassesRow struct {
+	ItemID         int64
+	ItemClassID    int64
+	ItemSubclassID int64
+}
+
+// Known items in some item classes, with their class and subclass, for the addon's starter groups.
+func (q *Queries) ListItemClasses(ctx context.Context, classIds []int64) ([]ListItemClassesRow, error) {
+	query := listItemClasses
+	var queryParams []interface{}
+	if len(classIds) > 0 {
+		for _, v := range classIds {
+			queryParams = append(queryParams, v)
+		}
+		query = strings.Replace(query, "/*SLICE:class_ids*/?", strings.Repeat(",?", len(classIds))[1:], 1)
+	} else {
+		query = strings.Replace(query, "/*SLICE:class_ids*/?", "NULL", 1)
+	}
+	rows, err := q.db.QueryContext(ctx, query, queryParams...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListItemClassesRow
+	for rows.Next() {
+		var i ListItemClassesRow
+		if err := rows.Scan(&i.ItemID, &i.ItemClassID, &i.ItemSubclassID); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listItemPartPrices = `-- name: ListItemPartPrices :many
 SELECT item_id, day, part, min_unit_buyout, p25_unit_buyout, quantity, snapshots, part_snapshots,
        units_sold, sales_snapshots

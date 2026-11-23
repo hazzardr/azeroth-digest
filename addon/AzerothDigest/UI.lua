@@ -334,6 +334,23 @@ function UI.Dropdown(parent, width, spec)
 	return d
 end
 
+-- A menu of choices under owner: items the { key, label } in order,
+-- onPick(key) on a choice. Daylight UI's menu, or the game's.
+function UI.PopupMenu(owner, items, onPick, width)
+	if API then
+		local keys, values = {}, {}
+		for i, item in ipairs(items) do
+			keys[i], values[item.key] = item.key, item.label
+		end
+		return API.Menu(owner, keys, values, nil, onPick, width)
+	end
+	MenuUtil.CreateContextMenu(owner, function(_, root)
+		for _, item in ipairs(items) do
+			root:CreateButton(item.label, function() onPick(item.key) end)
+		end
+	end)
+end
+
 -- Daylight UI's window shell on frame (opts as API.Skin's); nothing without it.
 function UI.Skin(frame, opts)
 	if not API then return end

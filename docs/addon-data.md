@@ -103,6 +103,25 @@ random suffixes).
 A market is one auction house, a ruleset and faction. The addon picks the one
 for the player's faction.
 
+## Starter groups
+
+After `markets`, `groups`: ready-made item groups the addon's Groups tab
+offers under Starter, each a kind of trade good or consumable, in the order
+the addon lists them.
+
+```lua
+  groups = {
+    { name = "Cloth", items = {2589, 2592, 2996} },
+    { name = "Herbs", items = {765, 785, 2447} },
+  },
+```
+
+Each group's `items` are item IDs, smallest first: the items of that kind
+(by the game's item class and subclass) with history on any market in the
+file, so none that Forever doesn't have. A group with no such items is left
+out, and so is the field when there are none. The groups are the same in
+every file.
+
 ## The digest
 
 A `/addon` token's file has one more field after `markets`: `digest`, what

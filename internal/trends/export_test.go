@@ -95,3 +95,33 @@ func TestExportLua(t *testing.T) {
 		t.Error("data file doesn't start with its header line")
 	}
 }
+
+func TestStarterGroups(t *testing.T) {
+	a := partsFixture(t)
+	// Linen and its bolt are cloth (whatever the fixture had them as). Wool Cloth has no history, so it isn't in
+	// the export or a group.
+	exec(t, a.DB, `INSERT OR REPLACE INTO items (item_id, name, quality, item_class_id, item_subclass_id, purchase_price,
+		sell_price, binding, fetched_at) VALUES
+		(2589, 'Linen Cloth', 'COMMON', 7, 5, 0, 13, '', '2026-11-07 00:00:00+00:00'),
+		(2996, 'Bolt of Linen Cloth', 'COMMON', 7, 5, 0, 40, '', '2026-11-07 00:00:00+00:00'),
+		(2592, 'Wool Cloth', 'COMMON', 7, 5, 0, 33, '', '2026-11-07 00:00:00+00:00')`)
+	markets, err := a.Export(t.Context(), now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	groups, err := a.StarterGroups(t.Context(), markets)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Coarse Thread is cloth as well; the feather, arrow and quest page are in no starter group's class.
+	if len(groups) != 1 || groups[0].Name != "Cloth" || !equalIDs(groups[0].Items, []int64{2320, 2589, 2996}) {
+		t.Fatalf("groups = %+v, want Cloth with 2320, 2589 and 2996", groups)
+	}
+	if got, want := string(trends.GroupsLua(groups)),
+		"  groups = {\n    { name = \"Cloth\", items = {2320, 2589, 2996} },\n  },\n"; got != want {
+		t.Errorf("groups Lua = %q, want %q", got, want)
+	}
+	if trends.GroupsLua(nil) != nil {
+		t.Error("no groups should write no field")
+	}
+}

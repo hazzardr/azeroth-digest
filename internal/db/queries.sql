@@ -423,6 +423,13 @@ SELECT item_id, name, binding, purchase_price, item_class_id
 FROM items
 WHERE item_id IN (sqlc.slice(item_ids));
 
+-- name: ListItemClasses :many
+-- Known items in some item classes, with their class and subclass, for the addon's starter groups.
+SELECT item_id, item_class_id, item_subclass_id
+FROM items
+WHERE item_class_id IN (sqlc.slice(class_ids))
+ORDER BY item_id;
+
 -- name: ListMarketSnapshots :many
 -- An auction house's snapshots published since a time, to know how many hours a window should have.
 SELECT kind, last_modified

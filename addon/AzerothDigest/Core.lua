@@ -226,6 +226,17 @@ function AzerothDigest.GetDigest()
 	return d and type(d.digest) == "table" and d.digest or nil
 end
 
+-- The bot's starter groups (docs/addon-data.md, "Starter groups"), each
+-- { name = ..., items = { itemID, ... } }, in its order; none without them.
+function ns.StarterGroups()
+	local d, out = data(), {}
+	if not d or type(d.groups) ~= "table" then return out end
+	for _, g in ipairs(d.groups) do
+		if type(g) == "table" and type(g.name) == "string" and type(g.items) == "table" then out[#out + 1] = g end
+	end
+	return out
+end
+
 -- Seconds since the bot built the data, or nil without data.
 function AzerothDigest.DataAge()
 	local d = data()

@@ -18,6 +18,10 @@ Notable changes to azeroth-digest. The format follows
   IDs, TSM's `i:2589,i:2592` lists, item links or Wowhead links) into a new
   or existing group, or copy a group out as TSM's list. `/azdg group import`
   and `/azdg group export <name>` open them too.
+- Starter groups on the addon's Groups tab: Cloth, Herbs, Metal & Stone,
+  Potions and other kinds of trade goods and consumables, made from the
+  items the bot has history for, and your digest's crafts and materials.
+  The addon data file has them in a new `groups` field; the format stays 1.
 
 ### Changed
 

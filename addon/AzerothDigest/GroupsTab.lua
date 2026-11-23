@@ -87,6 +87,27 @@ function ns.DropOnGroup(name)
 	if n == 0 then ns.Print((ns.ItemName(id) or "That item") .. " is already in " .. saved) end
 end
 
+-- Makes the starter group picked from the menu under owner, or adds its
+-- items to your group of that name.
+function ns.ShowStarterMenu(owner)
+	local choices = ns.StarterChoices()
+	if #choices == 0 then
+		return ns.Print("no starter groups in the data yet: sync it again (azeroth-digest addon sync)")
+	end
+	local items, byKey = {}, {}
+	for i, g in ipairs(choices) do
+		items[i] = { key = g.name, label = string.format("%s (%d)", g.name, #g.items) }
+		byKey[g.name] = g
+	end
+	ns.UI.PopupMenu(owner, items, function(key)
+		local g = byKey[key]
+		local saved, n = ns.ImportGroup(g.name, g.items)
+		if not saved then return ns.Print(n) end
+		ns.Print(string.format("added %d item%s to %s (%d in it)", n, n == 1 and "" or "s", saved, ns.GroupSize(saved)))
+		ns.SelectGroup(saved)
+	end, 220)
+end
+
 -- Dialogs ----------------------------------------------------------------------------
 
 -- Keeps a dialog open (returning true) when the name doesn't work, saying why.
@@ -162,12 +183,15 @@ local function build(p)
 		if selected then StaticPopup_Show("AZDG_DELETE_GROUP", selected, nil, selected) end
 	end)
 	deleteButton:SetPoint("LEFT", renameButton, "RIGHT", 2, 0)
-	local importButton = button(p, "Import", 92, function() ns.ShowGroupText("import") end)
+	local importButton = button(p, "Import", 60, function() ns.ShowGroupText("import") end)
 	importButton:SetPoint("BOTTOMLEFT", p, "BOTTOMLEFT", 2, 2)
-	exportButton = button(p, "Export", 92, function()
+	exportButton = button(p, "Export", 60, function()
 		if selected then ns.ShowGroupText("export", selected) end
 	end)
 	exportButton:SetPoint("LEFT", importButton, "RIGHT", 2, 0)
+	local starterButton
+	starterButton = button(p, "Starter", 62, function() ns.ShowStarterMenu(starterButton) end)
+	starterButton:SetPoint("LEFT", exportButton, "RIGHT", 2, 0)
 	groupBox = ns.ScrollList(p, initGroupRow)
 	groupBox:SetPoint("TOPLEFT", p, "TOPLEFT", 2, -2)
 	groupBox:SetPoint("BOTTOMRIGHT", p, "BOTTOMLEFT", LIST_WIDTH, 54)

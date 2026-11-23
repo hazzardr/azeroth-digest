@@ -141,7 +141,12 @@ func TestServeDigest(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if want := string(trends.ExportLuaWith("us", built, markets, digest)); body != want {
+	groups, err := s.Analyzer.StarterGroups(t.Context(), markets)
+	if err != nil {
+		t.Fatal(err)
+	}
+	extra := append(trends.GroupsLua(groups), digest...)
+	if want := string(trends.ExportLuaWith("us", built, markets, extra)); body != want {
 		t.Errorf("brian's file:\n%s\nwant:\n%s", body, want)
 	}
 	etag := rec.Header().Get("ETag")
