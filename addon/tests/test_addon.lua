@@ -56,6 +56,8 @@ function widget(kind, parent, template)
 			self.scripts[what] = before and function(...) before(...); fn(...) end or fn
 		end,
 		SetColorTexture = function(self, r, g, b, a) self.rgba = { r, g, b, a } end,
+		SetAtlas = function(self, atlas) self.atlas = atlas end,
+		SetTexCoord = function(self, ...) self.texCoord = { ... } end,
 		RegisterEvent = function(self, e) self.events[e] = true; env.events[e] = true end,
 		Show = function(self)
 			local was = self:IsVisible()
@@ -607,6 +609,33 @@ assert(trendsList() == "2592*" and find("No daily prices for this item yet."):Is
 boot({ data = DATA, faction = "Alliance" })
 slash("window trends")
 assert(find("The data has no daily prices: the bot needs updating (0.13.0 or newer).", "FontString"):IsVisible())
+
+-- a day far off the usual (a thin market's one listing): the axis fits the usual prices, and that day sits at the
+-- top edge with an arrow, its price on hover
+local spiky = { "4500" }
+for i = 2, 30 do spiky[i] = tostring(440 + i) end
+boot({ data = { format = 1, generated = 1000000, region = "us", markets = { {
+	name = "PvP Horde", ruleset = 1, faction = "Horde", auctionHouse = 113, latest = 999000, dailyFrom = 86400,
+	fields = { "day", "week", "month", "daily" }, items = { [4338] = "450,450,450," .. table.concat(spiky, ";") },
+} } } })
+slash("window trends")
+local axisTop
+for _, w in ipairs(env.widgets) do
+	if w.kind == "FontString" and w:IsVisible() and (w.text or ""):match("^%$%d+$") then
+		axisTop = math.max(axisTop or 0, tonumber(w.text:sub(2)))
+	end
+end
+assert(axisTop and axisTop < 600, "the axis fits the usual prices: " .. tostring(axisTop))
+local arrows = 0
+for _, w in ipairs(env.widgets) do
+	if w.atlas == "auctionhouse-ui-sortarrow" and w.parent.kind == "Frame" and w:IsVisible() then
+		arrows = arrows + 1
+		assert(w.texCoord[3] == 1, "pointing up")
+	end
+end
+assert(arrows == 1, arrows)
+assert(hover(0) == "Jan 2 | $4500 | Off the chart: it's scaled to the usual prices", hover(0))
+assert(hover(1) == "Jan 3 | $442", hover(1))
 
 -- 9. the Digest tab
 local function digestLines()

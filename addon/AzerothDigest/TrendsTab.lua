@@ -54,7 +54,7 @@ function ns.ItemChartSpec(id)
 	end
 	values[NOW] = stats and stats.day
 	return {
-		from = from, values = values, format = ns.FormatMoney, floor = 0,
+		from = from, values = values, format = ns.FormatMoney, floor = 0, clip = true,
 		baseline = stats and stats.month and { value = stats.month, label = "30-day median" },
 		empty = "No daily prices for this item yet.",
 	}

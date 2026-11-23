@@ -24,6 +24,10 @@ Notable changes to azeroth-digest. The format follows
 - The addon shows no trend for an item whose 7-day or 30-day median is
   under 1 silver: on a price of a few copper, a copper or two is hundreds of
   percent. Those items sort last by trend.
+- An item's chart on the addon's Trends tab is scaled to its usual prices:
+  a day more than 3 times above or below the median of the days shown (a
+  thin market's one listing, say) sits at the chart's edge with an arrow,
+  and its price shows on hover.
 
 ### Fixed
 

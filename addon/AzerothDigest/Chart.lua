@@ -10,6 +10,9 @@
 --   spec.floor      the lowest the axis may go (0 for prices)
 --   spec.detail     fn(slot) -> a grey tooltip line, or nil
 --   spec.empty      what to say when there are no values
+--   spec.clip       for prices: the axis fits the days within CLIP times their
+--                   median, and a day outside that (a thin market's one listing,
+--                   say) sits at the edge with an arrow, its price on hover
 
 local _, ns = ...
 
@@ -18,6 +21,10 @@ local DAYS = 30
 local NOW = DAYS -- the last 24 hours' slot
 
 local LEFT, BOTTOM, TOP, RIGHT = 100, 18, 10, 16
+
+-- How far a price can be from the days' median, times above or below, and
+-- still set a clipped chart's axis.
+local CLIP = 3
 
 -- The chart's colors, read at each draw (Daylight UI's look can change): the
 -- prices in the accent, the level lines in the label color, the last 24
@@ -79,15 +86,31 @@ function Chart:Label(text, point, x, y)
 	return fs
 end
 
--- The value range the axis shows: the values and the level line, with room
--- above and below.
-local function range(spec)
+-- Whether a value sets the axis: every one, or with spec.clip those within
+-- CLIP times the median of the values.
+local function fitter(spec)
+	local all = function() return true end
+	if not spec.clip then return all end
+	local values = {}
+	for slot = 0, NOW do values[#values + 1] = spec.values[slot] end
+	table.sort(values)
+	local mid = values[math.floor((#values + 1) / 2)]
+	if not mid or mid <= 0 then return all end
+	return function(v) return v <= mid * CLIP and v >= mid / CLIP end
+end
+
+-- The value range the axis shows: the values that fit it and the level line,
+-- with room above and below.
+local function range(spec, fits)
 	local lo, hi
 	local function see(v)
 		if v == nil then return end
 		lo, hi = math.min(lo or v, v), math.max(hi or v, v)
 	end
-	for slot = 0, NOW do see(spec.values[slot]) end
+	for slot = 0, NOW do
+		local v = spec.values[slot]
+		if v ~= nil and fits(v) then see(v) end
+	end
 	if spec.baseline then see(spec.baseline.value) end
 	local pad = (hi - lo) * 0.1
 	if pad == 0 then pad = math.max(math.abs(hi) * 0.05, 0.01) end
@@ -96,11 +119,25 @@ local function range(spec)
 	return lo, hi
 end
 
+-- An arrow at a value off the axis, pointing the way it's off: just under the
+-- top edge pointing up, or over the bottom edge pointing down.
+function Chart:Arrow(x, y, up, color)
+	local a = take(self.arrows, function() return self.plot:CreateTexture(nil, "OVERLAY") end)
+	a:SetAtlas("auctionhouse-ui-sortarrow", true)
+	if up then a:SetTexCoord(0, 1, 1, 0) else a:SetTexCoord(0, 1, 0, 1) end
+	a:SetVertexColor(color[1], color[2], color[3])
+	a:ClearAllPoints()
+	if up then a:SetPoint("TOP", self.plot, "BOTTOMLEFT", x, y - 5) else a:SetPoint("BOTTOM", self.plot, "BOTTOMLEFT", x, y + 5) end
+	return a
+end
+
 function Chart:Draw(spec)
 	self.spec = spec
+	self.off = {}
 	release(self.lines)
 	release(self.dots)
 	release(self.labels)
+	release(self.arrows)
 	for _, hit in ipairs(self.hits) do hit:Hide() end
 	self.marker:Hide()
 	local any = false
@@ -110,9 +147,11 @@ function Chart:Draw(spec)
 	if not any or w <= 0 or h <= 0 then return end -- OnSizeChanged draws it once it has a size
 
 	local LINE, LEVEL, NOW_DOT = colors()
-	local lo, hi = range(spec)
+	local fits = fitter(spec)
+	local lo, hi = range(spec, fits)
 	local function x(slot) return slot / NOW * w end
-	local function y(v) return (v - lo) / (hi - lo) * h end
+	-- a value off the axis is drawn at its edge
+	local function y(v) return math.min(math.max((v - lo) / (hi - lo) * h, 0), h) end
 
 	-- the axis: a faint line and a label at the bottom, middle and top
 	for k = 0, 2 do
@@ -144,6 +183,10 @@ function Chart:Draw(spec)
 		local v = spec.values[slot]
 		if v then
 			if slot == NOW then self:Dot(x(slot), y(v), 7, NOW_DOT) else self:Dot(x(slot), y(v), 4, LINE) end
+			if not fits(v) then
+				self.off[slot] = true
+				self:Arrow(x(slot), y(v), v > hi, LINE)
+			end
 		end
 	end
 
@@ -179,6 +222,7 @@ function Chart:Hover(slot, owner)
 	GameTooltip:AddLine(ns.SlotLabel(spec.from, slot), 1, 1, 1)
 	local v = spec.values[slot]
 	GameTooltip:AddLine(v ~= nil and spec.format(v) or "no price that day", 1, 1, 1)
+	if self.off[slot] then GameTooltip:AddLine("Off the chart: it's scaled to the usual prices", 0.6, 0.6, 0.6) end
 	local detail = spec.detail and spec.detail(slot)
 	if detail then GameTooltip:AddLine(detail, 0.6, 0.6, 0.6) end
 	GameTooltip:Show()
@@ -187,7 +231,7 @@ end
 function ns.CreateChart(parent)
 	local f = CreateFrame("Frame", nil, parent)
 	local c = setmetatable({ frame = f, hits = {},
-		lines = { used = 0 }, dots = { used = 0 }, labels = { used = 0 } }, Chart)
+		lines = { used = 0 }, dots = { used = 0 }, labels = { used = 0 }, arrows = { used = 0 }, off = {} }, Chart)
 	local bg = f:CreateTexture(nil, "BACKGROUND")
 	bg:SetAllPoints()
 	bg:SetColorTexture(0, 0, 0, 0.25)
