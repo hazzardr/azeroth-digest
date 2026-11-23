@@ -1,7 +1,8 @@
 -- Offline checks of the addon against fake WoW and Daylight UI APIs.
 -- Run from addon/: lua tests/test_addon.lua (or make test).
 local root = (arg and arg[0] or ""):match("^(.*)tests/[^/]*$") or "./"
-local FILES = { "Core.lua", "Groups.lua", "Tooltip.lua", "Window.lua", "GroupsTab.lua", "Daylight.lua" }
+local FILES = { "Core.lua", "Groups.lua", "Tooltip.lua", "Window.lua", "ItemTable.lua", "Chart.lua", "TrendsTab.lua",
+	"GroupsTab.lua", "Daylight.lua" }
 
 local DATA = {
 	format = 1,
@@ -33,7 +34,7 @@ local env -- what a boot recorded
 -- no-op. env.widgets lists them all, for finding a button by its text.
 -- Capitalized fields the window's code sets on its own frames.
 NOT_METHODS = { Name = true, Count = true, Icon = true, Selected = true, Arrow = true, Text = true, Status = true,
-	Inset = true, Tabs = true }
+	Inset = true, Tabs = true, Picked = true }
 
 function widget(kind, parent, template)
 	local w = { kind = kind, parent = parent, template = template, shown = true, scripts = {}, events = {} }
@@ -71,6 +72,10 @@ function widget(kind, parent, template)
 		GetFrameLevel = function() return 1 end,
 		CreateFontString = function(self) return widget("FontString", self) end,
 		CreateTexture = function(self) return widget("Texture", self) end,
+		CreateLine = function(self) return widget("Line", self) end,
+		GetWidth = function() return 600 end,
+		GetHeight = function() return 180 end,
+		SetupMenu = function(self, fn) self.menu = fn end,
 		GetFontString = function(self)
 			self.fontString = self.fontString or widget("FontString", self)
 			return self.fontString
@@ -119,6 +124,8 @@ function fakeUI()
 	ClearCursor = function() env.cursor = nil end
 	C_Timer = { After = function(_, fn) fn() end }
 	HandleModifiedItemClick = function(link) env.linked = link end
+	IsModifierKeyDown = function() return env.modifier end
+	date = os.date
 	ITEM_QUALITY_COLORS = { [1] = { r = 1, g = 1, b = 1 } }
 	GameFontNormalSmall, GameFontHighlightSmall = {}, {}
 end
@@ -165,6 +172,7 @@ local function boot(opts)
 	local function tooltip()
 		local t = { lines = {} }
 		function t:AddLine(a) self.lines[#self.lines + 1] = a end
+		function t:ClearLines() self.lines = {} end
 		function t:AddDoubleLine(a, b) self.lines[#self.lines + 1] = a .. "=" .. b end
 		function t:SetOwner() end
 		function t:SetItemByID(id) self.item = id end
@@ -338,10 +346,11 @@ assert(next(env.bag) == nil and env.tips.item == nil and tipLines(GameTooltip, 2
 
 -- 7. the window and its Groups tab
 boot({ data = DATA, dui = 13, duiTooltips = "rich" })
-slash("")
-assert(AzerothDigestFrame and AzerothDigestFrame:IsShown(), "/azdg opens the window")
+slash("window groups")
+assert(AzerothDigestFrame and AzerothDigestFrame:IsShown(), "/azdg window groups opens the window")
 assert(AzerothDigestFrame.Status.text == "PvP Horde auction house, data 10 min old", AzerothDigestFrame.Status.text)
-assert(AzerothDigestFrame.Tabs[1].text == "Groups" and AzerothDigestFrame.numTabs == 1)
+assert(AzerothDigestFrame.Tabs[1].text == "Trends" and AzerothDigestFrame.Tabs[2].text == "Groups")
+assert(AzerothDigestFrame.numTabs == 2 and AzerothDigestFrame.selectedTab == 2)
 assert(find("No groups yet. Make one with New, then drag items from your bags onto it."), "empty, says how to start")
 assert(not find("Rename", "Button").enabled, "nothing to rename")
 -- New, with a name that won't do, then one that will
@@ -411,7 +420,9 @@ assert(itemBox.rows[1].cells[4].color[1] > 0.9, "down is red")
 -- right-click takes one out; a modified click links it
 local wool
 for _, row in ipairs(itemBox.rows) do if row.item.id == 2592 then wool = row end end
-wool.scripts.OnClick(wool, "LeftButton"); assert(env.linked == "|Hitem:2592|h")
+wool.scripts.OnClick(wool, "LeftButton"); assert(env.linked == nil, "a plain click doesn't link")
+env.modifier = true; wool.scripts.OnClick(wool, "LeftButton"); env.modifier = nil
+assert(env.linked == "|Hitem:2592|h", "a shift-click links it")
 wool.scripts.OnClick(wool, "RightButton")
 assert(not AzerothDigestDB.groups.Herbs.items[2592] and not items():find("Wool"), items())
 -- a second group, from /azdg while the window's open; dropping onto a group in the list
@@ -444,5 +455,85 @@ slash(""); assert(not AzerothDigestFrame:IsShown(), "/azdg again closes it")
 -- no data: the window says why
 boot({ saved = { groups = {} } })
 slash(""); assert(AzerothDigestFrame.Status.text:find("no data yet", 1, true))
+
+-- 8. the Trends tab
+boot({ data = DATA, saved = { groups = { Herbs = { items = { [2589] = true, [2592] = true } } } } })
+slash("")
+assert(AzerothDigestFrame.selectedTab == 1, "/azdg opens on Trends")
+local function shown(kind)
+	local out = {}
+	for _, w in ipairs(env.widgets) do
+		if w.kind == kind and w:IsVisible() then out[#out + 1] = w end
+	end
+	return out
+end
+local function trendsList()
+	for _, w in ipairs(env.widgets) do
+		if w.view and w:IsVisible() and w.rows then
+			local ids = {}
+			for i, row in ipairs(w.rows) do ids[i] = row.item.id .. (row.Picked.shown and "*" or "") end
+			return table.concat(ids, " "), w
+		end
+	end
+end
+-- every item with a 30-day median, biggest 30-day trend first, no trend last; the top one charted
+assert(trendsList() == "2589* 2592", trendsList())
+local title = find("Linen Cloth  ·  30-day median $140  ·  |cfff2594d-20%|r", "FontString")
+assert(title and title:IsVisible(), "the title names the item, its median and trend")
+assert(find("Last 24 hours", "FontString"):IsVisible() and find("30-day median", "FontString"):IsVisible())
+assert(find("Jan 2", "FontString"):IsVisible(), "dates from dailyFrom")
+-- 3 axis lines and the median; days 0 and 2 have a gap between them, and day 29 none, so nothing joins
+assert(#shown("Line") == 4, #shown("Line"))
+-- hovering a day: its date and price
+local function hover(slot)
+	for _, w in ipairs(env.widgets) do
+		if w.slot == slot and w:IsVisible() then
+			GameTooltip.lines = {}
+			w.scripts.OnEnter(w)
+			return table.concat(GameTooltip.lines, " | ")
+		end
+	end
+end
+assert(hover(2) == "Jan 4 | $150", hover(2))
+assert(hover(1) == "Jan 3 | no price that day", hover(1))
+assert(hover(30) == "Last 24 hours | $112", hover(30))
+-- another item: no daily prices
+local _, box = trendsList()
+box.rows[2].scripts.OnClick(box.rows[2], "LeftButton")
+assert(trendsList() == "2589 2592*" and find("No daily prices for this item yet."):IsVisible())
+assert(AzerothDigestDB.trendsTab.item == 2592)
+-- a group: its items against their medians, averaged
+local dropdown
+for _, w in ipairs(env.widgets) do if w.menu then dropdown = w end end
+local radios = {}
+dropdown.menu(dropdown, { CreateRadio = function(_, text, isSelected, select)
+	radios[text] = { on = isSelected, pick = select }
+end })
+assert(radios["All items"].on() and not radios.Herbs.on())
+radios.Herbs.pick()
+assert(trendsList() == "2589 2592", "Herbs' items, none picked")
+assert(find("Herbs: its items against their 30-day medians"):IsVisible())
+assert(hover(0) == "Jan 2 | -7% | the average of 1 of 1 items", hover(0))
+assert(hover(30) == "Last 24 hours | -20% | the average of 1 of 1 items", hover(30))
+assert(not find("Whole group", "Button"):IsShown(), "no Whole group while it's charted")
+_, box = trendsList()
+box.rows[1].scripts.OnClick(box.rows[1], "LeftButton")
+assert(find("Whole group", "Button"):IsShown() and trendsList() == "2589* 2592")
+click("Whole group")
+assert(trendsList() == "2589 2592" and find("Herbs: its items against their 30-day medians"):IsVisible())
+-- the scope falls back to every item when the group goes
+slash("group delete Herbs")
+assert(trendsList() == "2589* 2592" and AzerothDigestDB.trendsTab.scope == nil, trendsList())
+-- the scope and pick survive a reload
+AzerothDigestDB.groups.Cloth = { items = { [2592] = true } }
+local kept2 = AzerothDigestDB
+kept2.trendsTab.scope, kept2.trendsTab.item = "Cloth", 2592
+boot({ data = DATA, saved = kept2 })
+slash("")
+assert(trendsList() == "2592*" and find("No daily prices for this item yet."):IsVisible())
+-- data without daily prices (an older bot): says so
+boot({ data = DATA, faction = "Alliance" })
+slash("")
+assert(find("The data has no daily prices: the bot needs updating (0.13.0 or newer).", "FontString"):IsVisible())
 
 io.write("\nALL OK\n")

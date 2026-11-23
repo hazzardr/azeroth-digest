@@ -193,6 +193,21 @@ function AzerothDigest.GetDailyPrices(item)
 	return decodeDaily(id)
 end
 
+-- Every item ID the market in use has data for.
+function ns.ItemIDs()
+	local ids = {}
+	if market and type(market.items) == "table" then
+		for id in pairs(market.items) do ids[#ids + 1] = id end
+	end
+	return ids
+end
+
+-- When the first of the daily prices' 30 days starts (Unix time), or nil
+-- when the data has no daily prices.
+function ns.DailyFrom()
+	return market and fieldIndex and fieldIndex.daily and tonumber(market.dailyFrom)
+end
+
 -- Seconds since the bot built the data, or nil without data.
 function AzerothDigest.DataAge()
 	local d = data()

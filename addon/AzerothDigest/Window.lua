@@ -5,7 +5,7 @@
 local _, ns = ...
 local AD = ns.AD
 
-local WIDTH, HEIGHT = 940, 520 -- GroupsTab.lua's columns fit this width
+local WIDTH, HEIGHT = 940, 580 -- GroupsTab.lua's columns fit this width
 
 -- Tabs in order: { title, build = fn(panel), show = fn(panel), panel }.
 -- build runs once, the first time the tab is picked; show each time it is.

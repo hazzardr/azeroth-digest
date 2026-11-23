@@ -10,5 +10,8 @@ Core.lua
 Groups.lua
 Tooltip.lua
 Window.lua
+ItemTable.lua
+Chart.lua
+TrendsTab.lua
 GroupsTab.lua
 Daylight.lua

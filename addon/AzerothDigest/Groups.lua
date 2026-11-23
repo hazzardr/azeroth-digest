@@ -57,10 +57,10 @@ local function nameAndLinks(rest)
 end
 
 -- An item's name, asking the game to load it when it isn't yet (it arrives
--- with GET_ITEM_INFO_RECEIVED).
-function ns.ItemName(id)
+-- with GET_ITEM_INFO_RECEIVED), unless noLoad.
+function ns.ItemName(id, noLoad)
 	local name = C_Item.GetItemNameByID(id)
-	if not name and C_Item.RequestLoadItemDataByID then C_Item.RequestLoadItemDataByID(id) end
+	if not name and not noLoad and C_Item.RequestLoadItemDataByID then C_Item.RequestLoadItemDataByID(id) end
 	return name
 end
 local function itemName(id) return ns.ItemName(id) or ("item " .. id) end

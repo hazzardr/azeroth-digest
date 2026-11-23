@@ -12,6 +12,10 @@ Notable changes to azeroth-digest. The format follows
   delete groups, drag items from your bags onto a group to add them, and
   see each item's medians, trends, sales and listings in a table you can
   sort.
+- The addon window's Trends tab: a chart of an item's price each day over
+  the last 30 days against its 30-day median, or of a group's items
+  against theirs, and a sortable list of every item (or a group's) to pick
+  from.
 - The addon's data has each item's price every day over the last 30 days
   (`daily`, with the market's `dailyFrom`), for charts in the addon.
   Addons read it with `AzerothDigest.GetDailyPrices(item)`. The data file
