@@ -20,5 +20,7 @@ GroupImport.lua
 Pricing.lua
 Auction.lua
 Planner.lua
+Ledger.lua
+LedgerTab.lua
 Daylight.lua
 DaylightAH.lua

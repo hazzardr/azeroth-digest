@@ -62,6 +62,18 @@ font, accent color and window opacity, and its buttons and menus.
   your digest's crafts or materials. If you have a group of that name, it
   adds the items to it.
 
+- **Ledger**: what you posted, cancelled, bought and sold at the auction
+  house, and what expired, newest first, with the price each and in all
+  and the character. Pick a kind or search by name; the line under it adds
+  up what's shown (sold after the auction house's cut, and bought). Hover
+  over an entry for its item's totals: what it sold and was bought for on
+  average, and the margin between them.
+
+  Posts and cancels are kept as the auction house takes them, whichever
+  window or addon you post with. Sales, purchases and expiries come from the
+  auction house's mail, once you open your mailbox; each mail counts once.
+  Gear you buy is kept by name only when the game hasn't loaded it.
+
 ## The post planner
 
 When you open the auction house, a panel beside it lists what's in your
@@ -111,6 +123,8 @@ one does, the Sell tab goes back to its own prices.
   shift-click the items into the chat line after the name.
 - `/azdg group <name>`: a group's items with their 30-day median and trend.
 - `/azdg planner`: show or hide the post planner, with the auction house open.
+- `/azdg ledger`: how many entries the ledger keeps, and the newest. The game
+  saves them when you log out or `/reload`.
 - `/azdg group import [name]`, `/azdg group export <name>`: the window's
   Import and Export.
 

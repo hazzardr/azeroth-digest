@@ -31,6 +31,11 @@ Notable changes to azeroth-digest. The format follows
   Azeroth Digest's usual price when no one else is selling, the usual price
   (to hold) when the cheapest is under the floor, and a cap when it's far
   above. The planner docks beside its window, closed until you open it.
+- A Ledger tab in the addon: what you posted, cancelled, bought, sold and
+  had expire at the auction house, at what price, with each item's average
+  sale and purchase price and the margin between them. Sales and purchases
+  come from the auction house's mail when you open your mailbox.
+  `/azdg ledger` says how many entries it keeps.
 
 ### Changed
 

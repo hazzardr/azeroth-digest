@@ -2,7 +2,7 @@
 -- Run from addon/: lua tests/test_addon.lua (or make test).
 local root = (arg and arg[0] or ""):match("^(.*)tests/[^/]*$") or "./"
 local FILES = { "Core.lua", "Groups.lua", "Tooltip.lua", "UI.lua", "Window.lua", "ItemTable.lua", "Chart.lua", "DigestTab.lua", "TrendsTab.lua",
-	"GroupsTab.lua", "GroupImport.lua", "Pricing.lua", "Auction.lua", "Planner.lua", "Daylight.lua", "DaylightAH.lua" }
+	"GroupsTab.lua", "GroupImport.lua", "Pricing.lua", "Auction.lua", "Planner.lua", "Ledger.lua", "LedgerTab.lua", "Daylight.lua", "DaylightAH.lua" }
 
 local DATA = {
 	format = 1,
@@ -152,7 +152,41 @@ function fakeUI()
 		GetCommoditySearchResultInfo = function(id, i) return env.commodities[id][i] end,
 		GetNumItemSearchResults = function(key) return #(env.auctions[key.itemID] or {}) end,
 		GetItemSearchResultInfo = function(key, i) return env.auctions[key.itemID][i] end,
+		PostCommodity = function() end,
+		PostItem = function() end,
+		CancelAuction = function() end,
+		GetNumOwnedAuctions = function() return #env.owned end,
+		GetOwnedAuctionInfo = function(i) return env.owned[i] end,
+		GetItemKeyInfo = function(key) return { isCommodity = key.itemID ~= 2592 } end,
 	}
+	-- the game's post-hook: fn after the original, with its arguments
+	hooksecurefunc = function(tbl, name, fn)
+		local original = tbl[name]
+		tbl[name] = function(...)
+			local r = { original(...) }
+			fn(...)
+			return table.unpack(r)
+		end
+	end
+	GetTime = function() return env.clock end
+	UnitName = function() return "Shuggie" end
+	GetRealmName = function() return "Forever" end
+	AUCTION_EXPIRED_MAIL_SUBJECT = "Auction expired: %s"
+	ATTACHMENTS_MAX_RECEIVE = 2
+	GetInboxNumItems = function() return #env.inbox end
+	GetInboxHeaderInfo = function(i)
+		local m = env.inbox[i]
+		return nil, nil, m.sender, m.subject, m.money, 0, m.daysLeft
+	end
+	GetInboxInvoiceInfo = function(i)
+		local v = env.inbox[i].invoice
+		if not v then return nil end
+		return v.type, v.name, v.buyer, v.bid, v.bid, 0, v.cut, 0, 0, 0, v.count
+	end
+	GetInboxItem = function(i, j)
+		local a = env.inbox[i].items and env.inbox[i].items[j]
+		if a then return a.name, a.id, 0, a.count end
+	end
 	HandleModifiedItemClick = function(link) env.linked = link end
 	IsModifierKeyDown = function() return env.modifier end
 	date = os.date
@@ -184,7 +218,7 @@ local function boot(opts)
 	opts = opts or {}
 	env = { chat = {}, printed = {}, events = {}, postCalls = {}, slash = nil, now = opts.now or 1000600,
 		names = { [2589] = "Linen Cloth" }, requested = {}, timers = {}, bags = {}, searches = {},
-		throttleReady = true, commodities = {}, auctions = {} }
+		throttleReady = true, commodities = {}, auctions = {}, owned = {}, inbox = {}, clock = 100 }
 	_G.AzerothDigest, _G.AzerothDigestDB, _G.AzerothDigestData = nil, opts.saved, opts.data
 	DEFAULT_CHAT_FRAME = { AddMessage = function(_, t) env.chat[#env.chat + 1] = t end }
 	print = function(t) env.printed[#env.printed + 1] = t end
@@ -201,6 +235,10 @@ local function boot(opts)
 	fakeUI()
 	C_CurrencyInfo = { GetCoinTextureString = function(c) assert(c == math.floor(c)); return "$" .. c end }
 	C_Item = { GetItemNameByID = function(id) return env.names[id] end,
+		GetItemID = function(location) return location.itemID end,
+		GetItemInfoInstant = function(name)
+			for id, n in pairs(env.names) do if n == name then return id end end
+		end,
 		RequestLoadItemDataByID = function(id) env.requested[id] = true end,
 		GetItemInfo = function(id) return env.names[id], "|Hitem:" .. id .. "|h" end,
 		GetItemIconByID = function() return 134400 end,
@@ -455,7 +493,8 @@ slash("window groups")
 assert(AzerothDigestFrame and AzerothDigestFrame:IsShown(), "/azdg window groups opens the window")
 assert(AzerothDigestFrame.Status.text == "PvP Horde auction house, data 10 min old", AzerothDigestFrame.Status.text)
 assert(AzerothDigestFrame.Tabs[1].text == "Digest" and AzerothDigestFrame.Tabs[2].text == "Trends")
-assert(AzerothDigestFrame.Tabs[3].text == "Groups" and AzerothDigestFrame.numTabs == 3)
+assert(AzerothDigestFrame.Tabs[3].text == "Groups" and AzerothDigestFrame.Tabs[4].text == "Ledger")
+assert(AzerothDigestFrame.numTabs == 4)
 assert(AzerothDigestFrame.selectedTab == 3)
 assert(find("No groups yet. Make one with New, then drag items from your bags onto it, or Import a list."), "empty, says how to start")
 assert(not find("Rename", "Button").enabled, "nothing to rename")
@@ -830,6 +869,96 @@ DaylightUIAuctionHouse = nil
 -- without its auction house module: no wrap, and nothing breaks
 boot({ data = DATA, dui = 13 })
 
+-- 7e. the ledger: posts and cancels as the auction house takes them, sales, buys and expiries from mail
+ns = boot({ data = DATA, saved = { groups = {} } })
+env.names[2592] = "Wool Cloth"
+C_AuctionHouse.PostCommodity({ itemID = 2589 }, 1, 20, 130)
+fire("AUCTION_HOUSE_AUCTION_CREATED", 1)
+local L = AzerothDigestDB.ledger.entries
+assert(#L == 1 and L[1].kind == "posted" and L[1].item == 2589 and L[1].count == 20 and L[1].unit == 130)
+assert(L[1].total == 2600 and L[1].name == "Linen Cloth" and L[1].char == "Shuggie-Forever" and L[1].t == env.now)
+-- refused, then one the auction house never answered in time: neither went up
+C_AuctionHouse.PostItem({ itemID = 2592 }, 1, 2, 800, 900)
+fire("AUCTION_HOUSE_SHOW_ERROR", 1)
+fire("AUCTION_HOUSE_AUCTION_CREATED", 2)
+assert(#L == 1, "refused: not posted")
+C_AuctionHouse.PostItem({ itemID = 2592 }, 1, 2, nil, 900)
+env.clock = env.clock + 60
+fire("AUCTION_HOUSE_AUCTION_CREATED", 3)
+assert(#L == 1, "too long ago to be this one")
+-- an item's post: its buyout is the lot's
+C_AuctionHouse.PostItem({ itemID = 2592 }, 1, 2, nil, 900)
+fire("AUCTION_HOUSE_AUCTION_CREATED", 4)
+assert(#L == 2 and L[2].unit == 450 and L[2].count == 2 and L[2].total == 900)
+-- cancels, at the owned auction's price: a commodity's buyout is each, an item's the lot
+env.owned = { { auctionID = 7, itemKey = { itemID = 2589 }, quantity = 20, buyoutAmount = 130 },
+	{ auctionID = 8, itemKey = { itemID = 2592 }, quantity = 2, buyoutAmount = 900 } }
+C_AuctionHouse.CancelAuction(7); C_AuctionHouse.CancelAuction(8)
+fire("AUCTION_CANCELED", 8); fire("AUCTION_CANCELED", 7); fire("AUCTION_CANCELED", 9)
+assert(#L == 4 and L[3].kind == "cancelled" and L[3].item == 2592 and L[3].unit == 450)
+assert(L[4].item == 2589 and L[4].unit == 130 and L[4].total == 2600)
+-- mail: a sale, a purchase, an expiry, and mail that isn't the auction house's
+env.now = 10 * 86400
+local function sale(daysLeft)
+	return { sender = "Auction House", subject = "Auction successful: Linen Cloth", money = 2470, daysLeft = daysLeft,
+		invoice = { type = "seller", name = "Linen Cloth", buyer = "Bob", bid = 2600, cut = 130, count = 20 } }
+end
+env.inbox = {
+	sale(29.5),
+	{ sender = "Auction House", subject = "Auction won: Wool Cloth", money = 0, daysLeft = 29.9,
+		invoice = { type = "buyer", name = "Wool Cloth", bid = 1000, count = 5 }, items = { { name = "Wool Cloth", id = 2592, count = 5 } } },
+	{ sender = "Auction House", subject = "Auction expired: Wool Cloth", money = 0, daysLeft = 29,
+		items = { { name = "Wool Cloth", id = 2592, count = 1 }, { name = "Wool Cloth", id = 2592, count = 1 } } },
+	{ sender = "Bob", subject = "hi", money = 0, daysLeft = 3 },
+}
+fire("MAIL_INBOX_UPDATE")
+assert(#L == 7, #L)
+local soldE, boughtE, expiredE = L[5], L[6], L[7]
+assert(soldE.kind == "sold" and soldE.item == 2589 and soldE.unit == 130 and soldE.total == 2600 and soldE.cut == 130)
+assert(soldE.t == 10 * 86400 - 43200, "when it was sent: " .. soldE.t)
+assert(boughtE.kind == "bought" and boughtE.item == 2592 and boughtE.count == 5 and boughtE.unit == 200)
+assert(expiredE.kind == "expired" and expiredE.item == 2592 and expiredE.count == 2 and expiredE.name == "Wool Cloth")
+-- the same mail seen again a little later: not again
+env.now = env.now + 120
+for _, m in ipairs(env.inbox) do m.daysLeft = m.daysLeft - 120 / 86400 end
+fire("MAIL_INBOX_UPDATE")
+assert(#L == 7, "each mail once")
+-- the same sale again, sent hours later: another one
+table.insert(env.inbox, sale(30))
+fire("MAIL_INBOX_UPDATE")
+assert(#L == 8 and L[8].kind == "sold")
+-- an item's totals; /azdg ledger
+local t = ns.LedgerTotals(2589)
+assert(t.sold.count == 40 and t.sold.total == 5200 and t.sold.net == 4940 and t.bought.count == 0)
+t = ns.LedgerTotals(2592)
+assert(t.bought.count == 5 and t.bought.total == 1000)
+slash("ledger"); assert(said("8 entries, the newest"), env.chat[1])
+-- the Ledger tab: newest first, what it all adds up to; picked by kind
+slash("window ledger")
+local llist
+for _, w in ipairs(env.widgets) do if w.template == "WowScrollBoxList" then llist = w end end
+assert(#llist.rows == 8 and llist.rows[1].cells[2].text == "Sold" and llist.rows[1].cells[3].text == "Linen Cloth")
+assert(llist.rows[1].cells[5].text == "$130" and llist.rows[1].cells[6].text == "$2600")
+assert(find("8 entries, sold $4940 after a $260 cut, bought $1000", "FontString"))
+GameTooltip.lines = {}
+llist.rows[1].scripts.OnEnter(llist.rows[1])
+assert(table.concat(GameTooltip.lines, "|"):find("Sold 40=$123 each after the cut", 1, true), table.concat(GameTooltip.lines, "|"))
+AzerothDigestDB.ledgerTab.kind = "bought"
+slash("window ledger")
+assert(#llist.rows == 1 and llist.rows[1].cells[2].text == "Bought" and find("1 entry, bought $1000", "FontString"))
+llist.rows[1].scripts.OnEnter(llist.rows[1])
+-- and it's kept: a reload has it
+local keptLedger = AzerothDigestDB
+boot({ data = DATA, saved = keptLedger })
+assert(#AzerothDigestDB.ledger.entries == 8)
+boot({ data = DATA, saved = { groups = {} } })
+slash("window ledger")
+local emptyText
+for _, w in ipairs(env.widgets) do
+	if w.kind == "FontString" and type(w.text) == "string" and w.text:find("^Nothing yet%.") then emptyText = w end
+end
+assert(emptyText and find("0 entries", "FontString"), "an empty ledger says how it fills")
+
 -- 8. the Trends tab
 boot({ data = DATA, saved = { groups = { Herbs = { items = { [2589] = true, [2592] = true } } } } })
 slash("window trends")
@@ -1060,7 +1189,7 @@ boot({ data = withDigest(full), dui = 13, duiLook = true, saved = { groups = { H
 slash("")
 local F = AzerothDigestFrame
 assert(env.skinned[1].frame == F and env.skinned[1].opts.window, "Daylight UI's window shell")
-assert(F.Tabs == nil and #F.tabButtons == 3, "its own tabs, not the game's")
+assert(F.Tabs == nil and #F.tabButtons == 4, "its own tabs, not the game's")
 local function tabOn(i) return F.tabButtons[i].Underline.shown end
 assert(tabOn(1) and not tabOn(2) and same(F.tabButtons[1].Text.color, env.accent), "the open tab: accent, underlined")
 assert(same(F.tabButtons[2].Text.color, { 0.9, 0.9, 0.9 }), "the others: text color")
