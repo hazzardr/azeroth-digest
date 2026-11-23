@@ -13,6 +13,9 @@ ns.AD = AzerothDigest
 -- left alone and said so, not misread.
 local FORMAT = 1
 
+-- The least median, in copper, a trend is worked out against (1 silver).
+local TREND_FLOOR = 100
+
 -- What GetStats returns, by data field name. Values are numbers; the parts of
 -- the day are 0 night, 1 morning, 2 afternoon, 3 evening (New York time).
 local NUMBER_FIELDS = {
@@ -118,8 +121,14 @@ local function decode(itemID)
 		local n = pos and tonumber(values[pos])
 		if n then stats[name], any = n, true end
 	end
-	if stats.day and stats.week and stats.week > 0 then stats.trendWeek = (stats.day - stats.week) / stats.week end
-	if stats.day and stats.month and stats.month > 0 then stats.trendMonth = (stats.day - stats.month) / stats.month end
+	-- No trend against a median under TREND_FLOOR: a few copper's swing on a few-copper item is hundreds of
+	-- percent, and means nothing.
+	if stats.day and stats.week and stats.week >= TREND_FLOOR then
+		stats.trendWeek = (stats.day - stats.week) / stats.week
+	end
+	if stats.day and stats.month and stats.month >= TREND_FLOOR then
+		stats.trendMonth = (stats.day - stats.month) / stats.month
+	end
 	if not any then stats = false end
 	decoded[itemID] = stats
 	return stats or nil
@@ -170,7 +179,8 @@ end
 --   cheapPart, dearPart      0 night, 1 morning, 2 afternoon, 3 evening (New York)
 --   cheapChange, dearChange  whole percent against the day's usual price
 --   days                     days of time-of-day history
---   trendWeek, trendMonth    day against week or month, as a fraction (0.12 = 12% up)
+--   trendWeek, trendMonth    day against week or month, as a fraction (0.12 = 12% up); none
+--                            when that median is under 1 silver
 function AzerothDigest.GetStats(item)
 	local id = ns.ItemID(item)
 	if not id or not market then return nil end

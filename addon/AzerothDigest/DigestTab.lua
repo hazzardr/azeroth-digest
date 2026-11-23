@@ -138,8 +138,7 @@ function ns.DigestLines(d)
 	end
 	if #(d.learnable or {}) > 0 then
 		out[#out + 1] = { kind = "heading", text = "Recipes worth learning" }
-		out[#out + 1] = { kind = "note", text = "Recipes none of your characters know yet, within reach of your "
-			.. "skill, from a trainer or a pattern." }
+		out[#out + 1] = { kind = "note", text = "Recipes you don't know yet, within reach of your skill." }
 		for _, c in ipairs(d.learnable) do out[#out + 1] = craftItem(c, true) end
 	end
 	if d.gathering then

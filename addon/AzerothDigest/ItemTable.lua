@@ -8,6 +8,7 @@
 --   opts.onClick      fn(id, button) for a click that isn't a modified one
 --   opts.onDrop       fn() when something is dropped on a row
 --   opts.isSelected   fn(id): show the row as picked
+--   opts.onNames      fn() after names that were loading arrive
 
 local _, ns = ...
 local AD = ns.AD
@@ -172,13 +173,28 @@ function Table:SetItems(ids)
 	self:Refresh()
 end
 
--- Sorts and shows the items again: their names may have loaded, the sort or
--- the selection changed.
+-- Shows only the items whose name has text in it, any letter case ("" for
+-- every item), from the next SetItems or Refresh. Only a loaded name can
+-- match, so the first search of a list asks for every name in it; they show
+-- as they arrive.
+function Table:SetFilter(text)
+	self.filter = (text or ""):lower():gsub("^%s+", ""):gsub("%s+$", "")
+	if self.filter ~= "" and self.loadedFor ~= self.ids then
+		self.loadedFor = self.ids
+		for _, id in ipairs(self.ids or {}) do ns.ItemName(id) end
+	end
+end
+
+-- Sorts and shows the items again: their names may have loaded, the sort,
+-- filter or selection changed.
 function Table:Refresh()
-	local items = {}
+	local items, filter = {}, self.filter or ""
 	for _, id in ipairs(self.ids or {}) do
 		-- names load as their rows show (InitRow), not all at once for every item
-		items[#items + 1] = { id = id, name = ns.ItemName(id, true), stats = AD.GetStats(id) }
+		local name = ns.ItemName(id, true)
+		if filter == "" or (name and name:lower():find(filter, 1, true)) then
+			items[#items + 1] = { id = id, name = name, stats = AD.GetStats(id) }
+		end
 	end
 	self:Sort(items)
 	self.items = items
@@ -235,15 +251,20 @@ function ns.CreateItemTable(parent, opts)
 	t.box:SetPoint("TOPLEFT", f, "TOPLEFT", 0, -22)
 	t.box:SetPoint("BOTTOMRIGHT", f, "BOTTOMRIGHT", -18, 0)
 
-	-- Names and icons arrive after the game loads an item.
+	-- Names and icons arrive after the game loads an item: ITEM_DATA_LOAD_RESULT for the loads ns.ItemName
+	-- asks for, GET_ITEM_INFO_RECEIVED for GetItemInfo's.
 	local pending = false
+	f:RegisterEvent("ITEM_DATA_LOAD_RESULT")
 	f:RegisterEvent("GET_ITEM_INFO_RECEIVED")
 	f:SetScript("OnEvent", function()
 		if pending then return end
 		pending = true
 		C_Timer.After(0.2, function()
 			pending = false
-			if f:IsVisible() then t:Refresh() end
+			if f:IsVisible() then
+				t:Refresh()
+				if opts.onNames then opts.onNames() end
+			end
 		end)
 	end)
 	return t

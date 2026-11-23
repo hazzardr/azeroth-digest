@@ -12,7 +12,7 @@ local NOW = DAYS -- the chart's last-24-hours slot
 local CHART_HEIGHT = 210
 local ALL = "|all" -- the scope dropdown's key for every item: no group's name has a |
 
-local panel, chart, list, scopeDropdown, title, wholeButton
+local panel, chart, list, scopeDropdown, title, wholeButton, search, count
 local scope  -- the group whose items are listed, or nil for every item
 local picked -- the charted item, or nil for the group as a whole
 local asked  -- an item ns.ChartItem asked for, charted even when it isn't listed
@@ -132,11 +132,22 @@ local function drawChart()
 	end
 end
 
+-- How many items are listed, of how many, under the search.
+local function updateCount()
+	local shown, all = #list:Shown(), #(list.ids or {})
+	if (list.filter or "") == "" then
+		count:SetText(ns.FormatCount(all) .. (all == 1 and " item" or " items"))
+	else
+		count:SetText(ns.FormatCount(shown) .. " of " .. ns.FormatCount(all) .. " items")
+	end
+end
+
 local function refresh()
 	if not panel or not panel:IsVisible() then return end
 	if scope and not ns.FindGroup(scope) then scope = nil end
 	settings().scope = scope
 	list:SetItems(scopeIDs())
+	updateCount()
 	local shown = list:Shown()
 	-- keep the pick if it's still listed; every item: chart the top one
 	local listed = false
@@ -211,10 +222,26 @@ local function build(p)
 		hint = "Click to chart it",
 		onClick = function(id) pick(id) end,
 		isSelected = function(id) return id == picked end,
+		onNames = function()
+			if picked then title:SetText(itemTitle(picked)) end
+			updateCount()
+		end,
 	})
-	list.frame:SetPoint("TOPLEFT", chart.frame, "BOTTOMLEFT", 0, -8)
-	list.frame:SetPoint("BOTTOMLEFT", p, "BOTTOMLEFT", 0, 2)
+	list.frame:SetPoint("TOPRIGHT", chart.frame, "BOTTOMRIGHT", 0, -8)
+	list.frame:SetPoint("BOTTOMRIGHT", p, "BOTTOMRIGHT", 0, 2)
 	list.frame:SetWidth(ns.TABLE_WIDTH)
+
+	-- the search, left of the list
+	local searchLabel = ns.UI.Text(p, "small", "label")
+	searchLabel:SetPoint("TOPLEFT", chart.frame, "BOTTOMLEFT", 4, -12)
+	searchLabel:SetText(ns.UI.Caps("Search"))
+	search = ns.UI.Search(p, 180, "Item name", function(text)
+		list:SetFilter(text)
+		refresh()
+	end)
+	search:SetPoint("TOPLEFT", searchLabel, "BOTTOMLEFT", 2, -6)
+	count = ns.UI.Text(p, "small", "off")
+	count:SetPoint("TOPLEFT", search, "BOTTOMLEFT", -2, -8)
 end
 
 ns.AddTab("Trends", { build = build, show = refresh })

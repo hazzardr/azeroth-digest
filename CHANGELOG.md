@@ -12,6 +12,8 @@ Notable changes to azeroth-digest. The format follows
   UI's window shell, your font, accent color and window opacity, its
   buttons and menus, and the tabs along the title as in its character
   window. Changing your look in Daylight UI repaints the window.
+- A search box on the addon's Trends tab, left of its list, finds items by
+  name, with a count of how many match.
 
 ### Changed
 
@@ -19,6 +21,14 @@ Notable changes to azeroth-digest. The format follows
   across the top, your crafts, recipes and materials on the left with each
   one's key number, and the picked item's figures and 30-day chart on the
   right.
+- The addon shows no trend for an item whose 7-day or 30-day median is
+  under 1 silver: on a price of a few copper, a copper or two is hundreds of
+  percent. Those items sort last by trend.
+
+### Fixed
+
+- Items in the addon's Trends and Groups tables could stay "item 1234"
+  instead of their name, for any item the game hadn't loaded yet.
 
 ## [0.13.0] - 2026-11-22
 

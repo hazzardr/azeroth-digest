@@ -35,7 +35,7 @@ local env -- what a boot recorded
 -- Capitalized fields the window's code sets on its own frames.
 NOT_METHODS = { Name = true, Count = true, Icon = true, Selected = true, Arrow = true, Text = true, Status = true,
 	Inset = true, Tabs = true, Picked = true, Title = true, Line = true, Detail = true, Highlight = true,
-	Heading = true, Note = true, Rule = true, Underline = true }
+	Heading = true, Note = true, Rule = true, Underline = true, Instructions = true }
 
 function widget(kind, parent, template)
 	local w = { kind = kind, parent = parent, template = template, shown = true, scripts = {}, events = {} }
@@ -233,6 +233,11 @@ local function boot(opts)
 					OFF = { 0.5, 0.5, 0.5 }, GOOD = { 0, 1, 0 }, WARN = { 1, 1, 0 }, BAD = { 1, 0, 0 } }
 			end
 			API.Accent = function() return env.accent[1], env.accent[2], env.accent[3] end
+			API.Input = function(parent, o)
+				local e = widget("EditBox", parent)
+				e.opts = o
+				return e
+			end
 			API.On = function(event, fn, who)
 				assert(who == "AzerothDigest")
 				env.duiOn[event] = fn
@@ -301,6 +306,15 @@ slash("status"); assert(said("no market for Neutral"))
 -- a newer format is left alone
 boot({ data = { format = 2, markets = DATA.markets, generated = 1 } })
 assert(AzerothDigest.GetStats(2589) == nil); slash("status"); assert(said("format 2"))
+
+-- trends need a median of at least 1 silver to compare against: a few copper's swing is hundreds of percent
+boot({ data = { format = 1, generated = 1000000, region = "us", markets = { {
+	name = "PvP Horde", ruleset = 1, faction = "Horde", auctionHouse = 113, latest = 999000,
+	fields = { "day", "week", "month" }, items = { [2070] = "20,2,99", [2589] = "120,100,100" },
+} } } })
+local bleu, linen = AzerothDigest.GetStats(2070), AzerothDigest.GetStats(2589)
+assert(bleu.day == 20 and bleu.trendWeek == nil and bleu.trendMonth == nil, "under 1 silver: no trend")
+assert(math.abs(linen.trendWeek - 0.2) < 1e-9 and math.abs(linen.trendMonth - 0.2) < 1e-9, "1 silver: a trend")
 
 -- 3. /azdg market
 boot({ data = DATA, saved = { groups = {} } })
@@ -449,7 +463,8 @@ assert(env.requested[2592], "asks the game for names it doesn't have")
 -- the name arrives
 env.names[2592] = "Wool Cloth"
 for _, w in ipairs(env.widgets) do
-	if w.events.GET_ITEM_INFO_RECEIVED then w.scripts.OnEvent(w, "GET_ITEM_INFO_RECEIVED") end
+	-- the event the loads ns.ItemName asks for end with
+	if w.events.ITEM_DATA_LOAD_RESULT then w.scripts.OnEvent(w, "ITEM_DATA_LOAD_RESULT", 2592, true) end
 end
 assert(items():find("^Linen Cloth.* ; Wool Cloth/%$430"), items())
 -- sorting: a number column starts biggest first, a second click flips it; no value is last both ways
@@ -522,6 +537,15 @@ local function trendsList()
 end
 -- every item with a 30-day median, biggest 30-day trend first, no trend last; the top one charted
 assert(trendsList() == "2589* 2592", trendsList())
+assert(find("2 items", "FontString"), "the count")
+-- the search, by name: the first one asks for every name, since only loaded names match
+local searchBox
+for _, w in ipairs(env.widgets) do if w.template == "SearchBoxTemplate" then searchBox = w end end
+env.requested = {}
+searchBox:SetText(" LINEN"); searchBox.scripts.OnTextChanged(searchBox)
+assert(trendsList() == "2589*" and env.requested[2592] and find("1 of 2 items", "FontString"), trendsList())
+searchBox:SetText(""); searchBox.scripts.OnTextChanged(searchBox)
+assert(trendsList() == "2589* 2592" and find("2 items", "FontString"), "cleared")
 local title = find("Linen Cloth  ·  30-day median $140  ·  |cfff2594d-20%|r", "FontString")
 assert(title and title:IsVisible(), "the title names the item, its median and trend")
 assert(find("Last 24 hours", "FontString"):IsVisible() and find("30-day median", "FontString"):IsVisible())
@@ -643,7 +667,7 @@ local want = {
 	"Barbaric Linen Vest | $315 a day",
 	"note: Some of your recipes are still being looked up from Battle.net, so they're left out for up to an hour.",
 	"heading: Recipes worth learning",
-	"note: Recipes none of your characters know yet, within reach of your skill, from a trainer or a pattern.",
+	"note: Recipes you don't know yet, within reach of your skill.",
 	"Red Linen Robe | $50 a craft",
 	"heading: Worth farming",
 	"Light Leather | $30 0.2",
@@ -720,6 +744,13 @@ assert(scopeButton and scopeButton.dui, "the dropdown is a Daylight UI button sa
 scopeButton.scripts.OnClick(scopeButton)
 assert(env.menu.owner == scopeButton and env.menu.current == "|all" and env.menu.values.Herbs == "Herbs")
 env.menu.pick("Herbs")
+-- the search is Daylight UI's box
+local duiSearch
+for _, w in ipairs(env.widgets) do if w.opts and w.opts.search then duiSearch = w end end
+assert(duiSearch and duiSearch.opts.hint == "Item name")
+duiSearch.opts.onChange("nothing like it")
+assert(find("0 of 1 items", "FontString"), "Herbs' one item, searched")
+duiSearch.opts.onChange("")
 assert(AzerothDigestDB.trendsTab.scope == "Herbs" and scopeLabel.text == "Herbs", scopeLabel.text)
 -- the player picks another accent and font: what's made is repainted
 env.accent, env.font = { 0, 0.6, 1 }, "Fonts\\Other.ttf"

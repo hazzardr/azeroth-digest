@@ -216,6 +216,23 @@ function UI.RowHighlight(row)
 	end
 end
 
+-- A search box of width, hint greyed in it while it's empty, onChange(text)
+-- on each change.
+function UI.Search(parent, width, hint, onChange)
+	local box
+	if API and API.Input then
+		box = API.Input(parent, { search = true, hint = hint, onChange = onChange })
+	else
+		box = CreateFrame("EditBox", nil, parent, "SearchBoxTemplate")
+		box:SetAutoFocus(false)
+		if box.Instructions then box.Instructions:SetText(hint) end
+		-- after the template's own (its clear button and hint)
+		box:HookScript("OnTextChanged", function(self) onChange(self:GetText() or "") end)
+	end
+	box:SetSize(width, 22)
+	return box
+end
+
 -- A dropdown: spec.items() the { key, label } choices in order, spec.current()
 -- the chosen key, spec.pick(key) on a choice. :Refresh() shows a change made
 -- elsewhere.
