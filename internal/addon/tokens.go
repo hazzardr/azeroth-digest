@@ -8,6 +8,7 @@ import (
 	"encoding/base64"
 	"errors"
 	"fmt"
+	"log/slog"
 	"strings"
 	"time"
 
@@ -113,7 +114,8 @@ func TokenNames(ctx context.Context, sqlDB *sql.DB) ([]string, error) {
 	return names, nil
 }
 
-// issued is the user a /addon token belongs to, false for none. A download marks it used.
+// issued is the user a /addon token belongs to, false for none. A download marks it used, if it can: a failed
+// write is only logged.
 func issued(ctx context.Context, sqlDB *sql.DB, token string, now time.Time) (int64, string, bool, error) {
 	if !strings.HasPrefix(token, TokenPrefix) {
 		return 0, "", false, nil
@@ -128,8 +130,9 @@ func issued(ctx context.Context, sqlDB *sql.DB, token string, now time.Time) (in
 	}
 	if err := q.TouchAddonToken(ctx, db.TouchAddonTokenParams{
 		LastUsedAt: sql.NullTime{Time: now.UTC(), Valid: true}, DiscordUserID: row.DiscordUserID,
-	}); err != nil {
-		return 0, "", false, fmt.Errorf("mark addon token used: %w", err)
+	}); err != nil { // only bookkeeping: the token is good, so the download goes ahead
+		slog.WarnContext(ctx, "mark addon token used", slog.Int64("discord_user_id", row.DiscordUserID),
+			slog.Any("err", err))
 	}
 	return row.DiscordUserID, row.Name, true, nil
 }

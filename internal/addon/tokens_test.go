@@ -1,6 +1,7 @@
 package addon //nolint:testpackage // reads the served file's build
 
 import (
+	"context"
 	"database/sql"
 	"errors"
 	"net/http"
@@ -130,6 +131,19 @@ func TestServeDigest(t *testing.T) {
 	if !strings.HasSuffix(body, "  },\n}\n") {
 		t.Errorf("the digest isn't inside AzerothDigestData:\n%s", body)
 	}
+	// The digest is spliced into the plain file: the same bytes as exporting them together.
+	built := time.Date(2026, 11, 23, 12, 0, 0, 0, time.UTC)
+	markets, err := s.Analyzer.Export(t.Context(), built)
+	if err != nil {
+		t.Fatal(err)
+	}
+	digest, err := Digest(t.Context(), s.Analyzer, s.Characters, 1001, built)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := string(trends.ExportLuaWith("us", built, markets, digest)); body != want {
+		t.Errorf("brian's file:\n%s\nwant:\n%s", body, want)
+	}
 	etag := rec.Header().Get("ETag")
 	if rec := get(t, s, "Authorization", "Bearer "+token, "If-None-Match", etag); rec.Code != http.StatusNotModified {
 		t.Errorf("same build again: %d, want 304", rec.Code)
@@ -138,6 +152,38 @@ func TestServeDigest(t *testing.T) {
 	if rec := get(t, s, "Authorization", "Bearer "+brianToken); strings.Contains(rec.Body.String(), "digest = {") ||
 		rec.Header().Get("ETag") == etag {
 		t.Errorf("env token's file: %s", rec.Body.String())
+	}
+}
+
+// A digest that can't be worked out is served as failed, and the next download tries again.
+func TestServeDigestFailed(t *testing.T) {
+	sqlDB := tokenDB(t)
+	linker := &link.Linker{DB: sqlDB}
+	fail := true
+	s := &Server{
+		Analyzer: &trends.Analyzer{DB: sqlDB, Region: "us"}, DB: sqlDB,
+		Characters: func(ctx context.Context, id int64) ([]link.Character, error) {
+			if fail {
+				return nil, errors.New("database is locked")
+			}
+			return linker.Characters(ctx, id)
+		},
+	}
+	if err := s.Build(t.Context(), time.Date(2026, 11, 23, 12, 0, 0, 0, time.UTC)); err != nil {
+		t.Fatal(err)
+	}
+	token, err := Issue(t.Context(), sqlDB, 1001, "brian", time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	rec := get(t, s, "Authorization", "Bearer "+token)
+	if body := rec.Body.String(); rec.Code != http.StatusOK ||
+		!strings.HasSuffix(body, "  digest = {\n    state = \"failed\",\n  },\n}\n") {
+		t.Errorf("failed digest: %d\n%s", rec.Code, body)
+	}
+	fail = false
+	if body := get(t, s, "Authorization", "Bearer "+token).Body.String(); !strings.Contains(body, `state = "nohistory"`) {
+		t.Errorf("the next download didn't try again:\n%s", body)
 	}
 }
 

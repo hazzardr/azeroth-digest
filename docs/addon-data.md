@@ -137,7 +137,8 @@ A `/addon` token's file has one more field after `markets`: `digest`, what
 characters); `noprofessions` (no digest professions chosen with `/link`);
 `unfollowed` (no digest character on a market the bot follows; `unfollowed`
 lists theirs, e.g. `"Normal Alliance"`); `nohistory` (the market's first
-hours). Only `ok` has the lists. An addon shows a state it doesn't know as
+hours); `failed` (the bot couldn't work it out for this build, and the
+user's next download tries again). Only `ok` has the lists. An addon shows a state it doesn't know as
 needing an update. `characters` are the digest's characters and their chosen
 professions.
 

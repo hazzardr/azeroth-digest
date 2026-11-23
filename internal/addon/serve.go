@@ -71,23 +71,58 @@ func ParseTokens(s string) ([]Client, error) {
 	return clients, nil
 }
 
-// file is one user's data file, or the one without a digest, from one build.
+// file is one build's data file: the one without a digest, or a user's. A user's shares the plain file's body
+// and adds its digest, so each user costs their digest's bytes, not a copy of the markets.
 type file struct {
-	body  []byte
+	parts [][]byte // the body, in pieces
 	etag  string
 	built time.Time
 }
 
-func newFile(body []byte, built time.Time) *file {
-	sum := sha256.Sum256(body)
-	return &file{body: body, etag: `"` + hex.EncodeToString(sum[:16]) + `"`, built: built}
+func newFile(built time.Time, parts ...[]byte) *file {
+	h := sha256.New()
+	for _, p := range parts {
+		h.Write(p)
+	}
+	return &file{parts: parts, etag: `"` + hex.EncodeToString(h.Sum(nil)[:16]) + `"`, built: built}
 }
 
-// build is one hourly build: the markets, and the file without a digest.
-type build struct {
-	markets []trends.ExportedMarket
-	plain   *file
+func (f *file) size() int {
+	n := 0
+	for _, p := range f.parts {
+		n += len(p)
+	}
+	return n
 }
+
+// fileEnd closes AzerothDigestData: the plain file's last bytes, which a user's digest goes before.
+const fileEnd = "}\n"
+
+// withDigest is the plain file with a digest table (DigestLua) as the last field of AzerothDigestData: the
+// same bytes as trends.ExportLuaWith gives.
+func withDigest(plain *file, digest []byte) *file {
+	body := plain.parts[0]
+	return newFile(plain.built, body[:len(body)-len(fileEnd)], digest, []byte(fileEnd))
+}
+
+// build is one hourly build: the file without a digest, and each /addon user's file, worked out at their first
+// download of it. A new build starts with none, so users who stopped downloading cost nothing.
+type build struct {
+	plain *file
+
+	mu    sync.Mutex
+	users map[int64]*userFile
+}
+
+// userFile is one user's file from a build. The first of their downloads works it out; any others wait for it.
+type userFile struct {
+	done chan struct{}
+	f    *file // set before done closes
+}
+
+// digestTimeout bounds working out one user's digest, which carries on if the download that started it gives up:
+// other downloads may be waiting for it.
+const digestTimeout = 2 * time.Minute
 
 // Server builds the data file and serves the newest build: the markets to everyone, and with them each /addon
 // user's digest, worked out the first time they download a build.
@@ -102,9 +137,6 @@ type Server struct {
 
 	mu      sync.RWMutex
 	current *build
-
-	digestMu sync.Mutex
-	digests  map[int64]*file // each user's file from current
 }
 
 // Build makes the data file from the database and serves it from now on. A failed build keeps the last one.
@@ -115,7 +147,7 @@ func (s *Server) Build(ctx context.Context, now time.Time) error {
 		metrics.AddonExports.WithLabelValues(metrics.ExportFailed).Inc()
 		return fmt.Errorf("build addon data: %w", err)
 	}
-	b := &build{markets: markets, plain: newFile(trends.ExportLua(s.Analyzer.Region, now, markets), now)}
+	b := &build{plain: newFile(now, trends.ExportLua(s.Analyzer.Region, now, markets))}
 	s.mu.Lock()
 	s.current = b
 	s.mu.Unlock()
@@ -127,34 +159,44 @@ func (s *Server) Build(ctx context.Context, now time.Time) error {
 	metrics.AddonExports.WithLabelValues(metrics.ExportOK).Inc()
 	metrics.AddonExportTime.Set(float64(now.Unix()))
 	metrics.AddonExportItems.Set(float64(items))
-	slog.InfoContext(ctx, "addon data built", slog.Int("items", items), slog.Int("bytes", len(b.plain.body)),
+	slog.InfoContext(ctx, "addon data built", slog.Int("items", items), slog.Int("bytes", b.plain.size()),
 		slog.Duration("took", time.Since(start)))
 	return nil
 }
 
-// userFile is the build with the user's digest in it, worked out once a build. If the digest can't be worked
-// out, the file goes without it: the markets are worth having anyway, and the next build tries again.
+// userFile is the build with the user's digest in it, worked out once a build. Users don't wait for each other,
+// only for their own digest. If it can't be worked out, the file's digest says so (DigestFailed), and the
+// user's next download tries again.
 func (s *Server) userFile(ctx context.Context, b *build, discordUserID int64) *file {
-	s.digestMu.Lock()
-	defer s.digestMu.Unlock()
-	if f := s.digests[discordUserID]; f != nil && f.built.Equal(b.plain.built) {
-		return f
+	b.mu.Lock()
+	u := b.users[discordUserID]
+	first := u == nil
+	if first {
+		u = &userFile{done: make(chan struct{})}
+		if b.users == nil {
+			b.users = map[int64]*userFile{}
+		}
+		b.users[discordUserID] = u
 	}
-	digest, err := s.digest(ctx, discordUserID, b.plain.built)
+	b.mu.Unlock()
+	if !first {
+		<-u.done
+		return u.f
+	}
+
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), digestTimeout)
+	defer cancel()
+	digest, err := Digest(ctx, s.Analyzer, s.Characters, discordUserID, b.plain.built)
 	if err != nil {
 		slog.WarnContext(ctx, "addon digest", slog.Int64("discord_user_id", discordUserID), slog.Any("err", err))
-		return b.plain
+		digest = FailedDigestLua()
+		b.mu.Lock()
+		delete(b.users, discordUserID) // the next download tries again
+		b.mu.Unlock()
 	}
-	f := newFile(trends.ExportLuaWith(s.Analyzer.Region, b.plain.built, b.markets, digest), b.plain.built)
-	if s.digests == nil {
-		s.digests = map[int64]*file{}
-	}
-	s.digests[discordUserID] = f
-	return f
-}
-
-func (s *Server) digest(ctx context.Context, discordUserID int64, now time.Time) ([]byte, error) {
-	return Digest(ctx, s.Analyzer, s.Characters, discordUserID, now)
+	u.f = withDigest(b.plain, digest)
+	close(u.done)
+	return u.f
 }
 
 // Digest is the user's digest table (DigestLua), as /digest would work it out at now.
@@ -265,7 +307,9 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request, c who) string {
 		return metrics.AddonNotModified
 	}
 	w.Header().Set("Content-Type", "text/x-lua; charset=utf-8")
-	_, _ = w.Write(f.body)
+	for _, p := range f.parts {
+		_, _ = w.Write(p)
+	}
 	return metrics.AddonOK
 }
 

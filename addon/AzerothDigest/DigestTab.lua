@@ -98,6 +98,8 @@ local function problem(d)
 	elseif d.state == "nohistory" then
 		return "Not enough auction house history yet: trends start once Azeroth Digest has watched the "
 			.. (d.market or "") .. " auction house for a few hours."
+	elseif d.state == "failed" then
+		return "Azeroth Digest couldn't work out your digest for this download. The next sync tries again."
 	elseif d.state ~= "ok" then
 		return "This digest is newer than the addon (" .. tostring(d.state) .. "): update the addon."
 	end

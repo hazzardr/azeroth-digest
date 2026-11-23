@@ -47,46 +47,53 @@ func addonCommand(d *Deps) SlashCommand {
 	}
 }
 
-// replyPrivately is a reply only the user sees, which leaves no copy in the DM's history once dismissed.
-func replyPrivately(e *handler.CommandEvent, content string) error {
-	return e.CreateMessage(discord.NewMessageCreate().WithContent(content).WithEphemeral(true), rest.WithCtx(e.Ctx))
+func handleAddon(d *Deps, data discord.SlashCommandInteractionData, e *handler.CommandEvent) error {
+	// Defer first: a new token replaces the old one as it's saved, and saving can outlast Discord's 3-second reply
+	// deadline while a scrape is writing. Without the deferral, the only message showing the token would fail.
+	if err := e.DeferCreateMessage(true, rest.WithCtx(e.Ctx)); err != nil {
+		return err
+	}
+	choice, _ := data.OptString(addonOption)
+	msg := discord.NewMessageUpdate().WithContent(addonReply(d, e, choice))
+	_, err := e.UpdateInteractionResponse(msg, rest.WithCtx(e.Ctx))
+	return err
 }
 
-func handleAddon(d *Deps, data discord.SlashCommandInteractionData, e *handler.CommandEvent) error {
+// addonReply does what /addon was asked and says how it went, in a message only the user sees.
+func addonReply(d *Deps, e *handler.CommandEvent, choice string) string {
 	userID := callerID(e.User())
-	choice, _ := data.OptString(addonOption)
 	if choice == addonOff {
 		gone, err := addon.Revoke(e.Ctx, d.Linker.DB, userID)
-		if err != nil {
+		switch {
+		case err != nil:
 			slog.ErrorContext(e.Ctx, "revoke addon token", slog.Any("err", err))
-			return replyPrivately(e, "Something went wrong deleting your token. Try again in a minute.")
+			return "Something went wrong deleting your token. Try again in a minute."
+		case !gone:
+			return "You have no addon token. `/addon` makes one."
 		}
-		if !gone {
-			return replyPrivately(e, "You have no addon token. `/addon` makes one.")
-		}
-		return replyPrivately(e, "🔒 Your addon token is deleted: the sync can't download with it any more.")
+		return "🔒 Your addon token is deleted: the sync can't download with it any more."
 	}
 	if choice != addonNew {
 		info, ok, err := addon.Token(e.Ctx, d.Linker.DB, userID)
 		if err != nil {
 			slog.ErrorContext(e.Ctx, "get addon token", slog.Any("err", err))
-			return replyPrivately(e, "Something went wrong reading your token. Try again in a minute.")
+			return "Something went wrong reading your token. Try again in a minute."
 		}
 		if ok {
-			return replyPrivately(e, addonStatus(info))
+			return addonStatus(info)
 		}
 	}
 	token, err := addon.Issue(e.Ctx, d.Linker.DB, userID, e.User().Username, time.Now())
 	switch {
 	case errors.Is(err, addon.ErrNotLinked):
-		return replyPrivately(e, "Link your Battle.net account with /link first: the addon shows your digest, "+
-			"which follows your characters.")
+		return "Link your Battle.net account with /link first: the addon shows your digest, which follows your " +
+			"characters."
 	case err != nil:
 		slog.ErrorContext(e.Ctx, "issue addon token", slog.Any("err", err))
-		return replyPrivately(e, "Something went wrong making your token. Try again in a minute.")
+		return "Something went wrong making your token. Try again in a minute."
 	}
 	slog.InfoContext(e.Ctx, "addon token issued", slog.String("client", addon.ClientName(e.User().Username)))
-	return replyPrivately(e, addonTokenText(d.BaseURL, token))
+	return addonTokenText(d.BaseURL, token)
 }
 
 // addonTokenText is the reply with a new token: what to put in the sync's settings.

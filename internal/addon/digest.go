@@ -22,6 +22,7 @@ const (
 	DigestNoProfessions = "noprofessions" // none of the digest's professions chosen (/link)
 	DigestUnfollowed    = "unfollowed"    // no digest character on a market the bot follows
 	DigestNoHistory     = "nohistory"     // the market's first hours: too little history for trends
+	DigestFailed        = "failed"        // the bot couldn't work it out for this build; the next download retries
 )
 
 // DigestState is what a user's digest can say: DigestOK when the report has lists. report is only read for
@@ -89,6 +90,15 @@ func DigestLua(chars []link.Character, r trends.Report) []byte {
 				t.ItemID, luaString(t.Item), t.Part, t.Tomorrow, luaFloat(t.Change, 3)))
 		}
 	}
+	w.close()
+	return w.b.Bytes()
+}
+
+// FailedDigestLua is the digest table for a user whose digest couldn't be worked out: DigestFailed alone.
+func FailedDigestLua() []byte {
+	w := &luaWriter{depth: 1}
+	w.open("digest")
+	w.field("state", luaString(DigestFailed))
 	w.close()
 	return w.b.Bytes()
 }

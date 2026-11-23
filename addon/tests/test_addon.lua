@@ -566,7 +566,8 @@ local function withDigest(digest)
 end
 for state, says in pairs({
 	unlinked = "Link your Battle.net account with /link", noprofessions = "Choose the professions",
-	nohistory = "Not enough auction house history yet", future = "newer than the addon",
+	nohistory = "Not enough auction house history yet", failed = "The next sync tries again",
+	future = "newer than the addon",
 }) do
 	boot({ data = withDigest({ state = state, market = "PvP Horde", characters = {} }) })
 	slash("")

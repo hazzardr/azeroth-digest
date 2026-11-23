@@ -19,8 +19,10 @@ Notable changes to azeroth-digest. The format follows
 - An `/addon` token's download carries your digest (what `/digest` would
   send you), worked out at your first download of each hourly build, for
   the addon's new Digest tab: your crafts, recipes worth learning, what's
-  worth farming and the time-of-day tip. `addon export --digest-for
-  <Discord user ID>` adds a user's digest to the file it writes.
+  worth farming and the time-of-day tip. If the bot can't work it out,
+  the tab says so and your next sync tries again. `addon export
+  --digest-for <Discord user ID>` adds a user's digest to the file it
+  writes.
 - An addon window, opened with `/azdg`, with a Digest tab (your digest; click
   an item to chart it) and a Groups tab: make, rename and delete groups,
   drag items from your bags onto a group to add them, and see each item's
