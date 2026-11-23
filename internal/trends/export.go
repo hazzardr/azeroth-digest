@@ -76,11 +76,11 @@ func (a *Analyzer) exportMarket(ctx context.Context, q *db.Queries, m Market, no
 		ids = append(ids, id)
 	}
 	slices.Sort(ids)
-	series, _, _, err := loadSeries(ctx, q, a.Region, m.AuctionHouse, ids, now)
+	series, _, rows, _, err := loadSeries(ctx, q, a.Region, m.AuctionHouse, ids, now)
 	if err != nil {
 		return em, err
 	}
-	from, daily, err := loadDailyHistory(ctx, q, a.Region, m.AuctionHouse, ids, now)
+	from, daily, err := dailyHistory(rows, now)
 	if err != nil {
 		return em, err
 	}
@@ -121,24 +121,13 @@ func (a *Analyzer) exportMarket(ctx context.Context, q *db.Queries, m Market, no
 	return em, nil
 }
 
-// loadDailyHistory reads the items' price each day over the monthDays days before today (UTC), for the addon's
-// charts: the same daily prices (the median of each hour's cheapest buyout) the week and month medians come
-// from. It returns the first of those days, and each item's prices oldest first, nil on a day without one. An
-// item with no price on any of the days isn't in the map.
-func loadDailyHistory(ctx context.Context, q *db.Queries, region string, ah int64, items []int64, now time.Time) (
-	time.Time, map[int64][]*int64, error,
-) {
-	from := now.UTC().Truncate(24*time.Hour).AddDate(0, 0, -monthDays)
+// dailyHistory is the items' price each day over the monthDays days before today (UTC), for the addon's charts,
+// from the daily rows loadSeries read: the same daily prices (the median of each hour's cheapest buyout) the
+// week and month medians come from. It returns the first of those days, and each item's prices oldest first,
+// nil on a day without one. An item with no price on any of the days isn't in the map.
+func dailyHistory(rows []db.ListDailyPricesRow, now time.Time) (time.Time, map[int64][]*int64, error) {
+	from := monthStart(now)
 	out := map[int64][]*int64{}
-	if len(items) == 0 {
-		return from, out, nil
-	}
-	rows, err := q.ListDailyPrices(ctx, db.ListDailyPricesParams{
-		Region: region, AuctionHouseID: ah, SinceDay: from.Format(time.DateOnly), ItemIds: items,
-	})
-	if err != nil {
-		return from, nil, fmt.Errorf("list daily prices: %w", err)
-	}
 	for _, r := range rows {
 		if !r.MinUnitBuyout.Valid {
 			continue

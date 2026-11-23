@@ -90,20 +90,27 @@ type point struct {
 
 // loadSeries reads every window for the items on one auction house. history is false when the auction house
 // has too few hours recorded in the last 24 for any item to have a price.
+// The month's daily rows it read are returned too, for the addon's daily history (dailyHistory).
 func loadSeries(ctx context.Context, q *db.Queries, region string, ah int64, items []int64, now time.Time) (
-	map[int64]Series, dailyPrices, bool, error,
+	map[int64]Series, dailyPrices, []db.ListDailyPricesRow, bool, error,
 ) {
 	out := make(map[int64]Series, len(items))
 	now = now.UTC()
 	nowHours, err := loadHourly(ctx, q, region, ah, items, now, out)
 	if err != nil {
-		return nil, nil, false, err
+		return nil, nil, nil, false, err
 	}
-	daily, err := loadDaily(ctx, q, region, ah, items, now, out)
+	daily, rows, err := loadDaily(ctx, q, region, ah, items, now, out)
 	if err != nil {
-		return nil, nil, false, err
+		return nil, nil, nil, false, err
 	}
-	return out, daily, nowHours >= minNowHours, nil
+	return out, daily, rows, nowHours >= minNowHours, nil
+}
+
+// monthStart is the first of the monthDays summarized days before now's (UTC): the Month window's days, and the
+// addon's daily history.
+func monthStart(now time.Time) time.Time {
+	return now.UTC().Truncate(24*time.Hour).AddDate(0, 0, -monthDays)
 }
 
 // dailyPrices is the items' daily prices (the median of each hour's cheapest buyout) over the last
@@ -182,19 +189,19 @@ func loadHourly(ctx context.Context, q *db.Queries, region string, ah int64, ite
 
 func loadDaily(ctx context.Context, q *db.Queries, region string, ah int64, items []int64, now time.Time,
 	out map[int64]Series,
-) (dailyPrices, error) {
+) (dailyPrices, []db.ListDailyPricesRow, error) {
 	daily := dailyPrices{}
 	if len(items) == 0 {
-		return daily, nil
+		return daily, nil, nil
 	}
 	today := now.Truncate(24 * time.Hour)
 	dayOf := func(back int) string { return today.AddDate(0, 0, -back).Format(time.DateOnly) }
-	monthStart, weekStart := dayOf(monthDays), dayOf(weekDays)
+	monthFrom, weekStart := monthStart(now).Format(time.DateOnly), dayOf(weekDays)
 	todayText := today.Format(time.DateOnly)
 
-	rolled, err := q.ListRolledUpDaysSince(ctx, db.ListRolledUpDaysSinceParams{Region: region, SinceDay: monthStart})
+	rolled, err := q.ListRolledUpDaysSince(ctx, db.ListRolledUpDaysSinceParams{Region: region, SinceDay: monthFrom})
 	if err != nil {
-		return nil, fmt.Errorf("list summarized days: %w", err)
+		return nil, nil, fmt.Errorf("list summarized days: %w", err)
 	}
 	var weekCount, monthCount int
 	for _, d := range rolled {
@@ -207,10 +214,10 @@ func loadDaily(ctx context.Context, q *db.Queries, region string, ah int64, item
 	}
 
 	rows, err := q.ListDailyPrices(ctx, db.ListDailyPricesParams{
-		Region: region, AuctionHouseID: ah, SinceDay: monthStart, ItemIds: items,
+		Region: region, AuctionHouseID: ah, SinceDay: monthFrom, ItemIds: items,
 	})
 	if err != nil {
-		return nil, fmt.Errorf("list daily prices: %w", err)
+		return nil, nil, fmt.Errorf("list daily prices: %w", err)
 	}
 	consistencyStart := dayOf(ConsistencyDays)
 	week, month := map[int64][]point{}, map[int64][]point{}
@@ -233,7 +240,7 @@ func loadDaily(ctx context.Context, q *db.Queries, region string, ah int64, item
 		s[Month] = summarize(p, monthCount, minMonthDays)
 		out[id] = s
 	}
-	return daily, nil
+	return daily, rows, nil
 }
 
 // summarize turns a window's points into a Stat. expected is how many hours or days the window recorded; it

@@ -142,7 +142,7 @@ func (a *Analyzer) load(ctx context.Context, discordUserID int64, chars []link.C
 	if md.items, err = listItems(ctx, q, ids); err != nil {
 		return md, err
 	}
-	if md.series, md.daily, r.History, err = loadSeries(ctx, q, a.Region, r.Market.AuctionHouse, ids, now); err != nil {
+	if md.series, md.daily, _, r.History, err = loadSeries(ctx, q, a.Region, r.Market.AuctionHouse, ids, now); err != nil {
 		return md, err
 	}
 	md.pricer = newPricer(md.recipes, md.items, md.series)
