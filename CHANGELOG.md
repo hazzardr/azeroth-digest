@@ -6,6 +6,18 @@ Notable changes to azeroth-digest. The format follows
 
 ## [Unreleased]
 
+## [0.15.0] - 2026-11-24
+
+### Added
+
+- A By item view on the addon's Ledger tab: each item's sales and purchases,
+  what it sold and was bought for each, the margin, the profit and how much
+  of what was put up sold, sorted by profit to put your best flips first.
+  A chart under it shows gold in less gold out over the last 30 days, for
+  every item or the one you click.
+- The Ledger tab picks by period (the last 24 hours, 7 or 30 days) and by
+  character.
+
 ## [0.14.1] - 2026-11-24
 
 ### Fixed
@@ -476,7 +488,8 @@ prices and links each user's characters and professions.
 - **Releases** publish `azeroth-digest_Linux_x86_64.tar.gz` and a checksums
   file to Forgejo.
 
-[Unreleased]: https://code.brihome.me/brian/azeroth-digest/compare/v0.14.1...HEAD
+[Unreleased]: https://code.brihome.me/brian/azeroth-digest/compare/v0.15.0...HEAD
+[0.15.0]: https://code.brihome.me/brian/azeroth-digest/compare/v0.14.1...v0.15.0
 [0.14.1]: https://code.brihome.me/brian/azeroth-digest/compare/v0.14.0...v0.14.1
 [0.14.0]: https://code.brihome.me/brian/azeroth-digest/compare/v0.13.0...v0.14.0
 [0.13.0]: https://code.brihome.me/brian/azeroth-digest/compare/v0.12.1...v0.13.0
