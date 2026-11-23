@@ -63,11 +63,22 @@ font, accent color and window opacity, and its buttons and menus.
   adds the items to it.
 
 - **Ledger**: what you posted, cancelled, bought and sold at the auction
-  house, and what expired, newest first, with the price each and in all
-  and the character. Pick a kind or search by name; the line under it adds
-  up what's shown (sold after the auction house's cut, and bought). Hover
-  over an entry for its item's totals: what it sold and was bought for on
-  average, and the margin between them.
+  house, and what expired, with the price each and in all and the
+  character. Pick a period (all time, or the last 24 hours, 7 or 30 days)
+  and a character, or search by name; the line under it adds up what's
+  shown (sold after the auction house's cut, and bought). It shows two
+  ways:
+
+  - **Entries**: each entry, newest first, picked by kind too. Hover over
+    one for its item's totals: what it sold and was bought for on average,
+    and the margin between them.
+  - **By item**: a row for each item, with what it sold and was bought
+    for each, the margin, the profit (its sales after the cut, less what
+    you paid for that many; all of it for an item you never bought) and
+    how much of what sold or expired sold. It's sorted by profit, so your
+    best flips come first; click a column to sort by it. The chart under
+    it adds up gold in less gold out day by day over the last 30 days, for
+    every item shown; click an item to chart it alone.
 
   Posts and cancels are kept as the auction house takes them, whichever
   window or addon you post with. Sales, purchases and expiries come from the

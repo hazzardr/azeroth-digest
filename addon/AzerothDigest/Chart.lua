@@ -13,6 +13,9 @@
 --   spec.clip       for prices: the axis fits the days within CLIP times their
 --                   median, and a day outside that (a thin market's one listing,
 --                   say) sits at the edge with an arrow, its price on hover
+--   spec.label      fn(slot) -> a slot's name, for other days than the data's
+--                   (ns.SlotLabel's without it)
+--   spec.none       what the tooltip says for a day without a value
 
 local _, ns = ...
 
@@ -162,7 +165,7 @@ function Chart:Draw(spec)
 	-- dates under it: the first one starts at the left edge, the last ends at the right
 	local anchors = { [0] = "TOPLEFT", [10] = "TOP", [20] = "TOP", [NOW] = "TOPRIGHT" }
 	for _, slot in ipairs({ 0, 10, 20, NOW }) do
-		self:Label(ns.SlotLabel(spec.from, slot), anchors[slot], x(slot) + (slot == NOW and 8 or 0), -4)
+		self:Label(self:SlotName(slot), anchors[slot], x(slot) + (slot == NOW and 8 or 0), -4)
 	end
 
 	-- the level line, labeled at its right end
@@ -211,6 +214,11 @@ function Chart:Draw(spec)
 	end
 end
 
+function Chart:SlotName(slot)
+	if self.spec.label then return self.spec.label(slot) end
+	return ns.SlotLabel(self.spec.from, slot)
+end
+
 function Chart:Hover(slot, owner)
 	local spec = self.spec
 	local w = self.plot:GetWidth()
@@ -219,9 +227,9 @@ function Chart:Hover(slot, owner)
 	self.marker:SetPoint("BOTTOM", self.plot, "BOTTOMLEFT", slot / NOW * w, 0)
 	self.marker:Show()
 	GameTooltip:SetOwner(owner, "ANCHOR_RIGHT")
-	GameTooltip:AddLine(ns.SlotLabel(spec.from, slot), 1, 1, 1)
+	GameTooltip:AddLine(self:SlotName(slot), 1, 1, 1)
 	local v = spec.values[slot]
-	GameTooltip:AddLine(v ~= nil and spec.format(v) or "no price that day", 1, 1, 1)
+	GameTooltip:AddLine(v ~= nil and spec.format(v) or spec.none or "no price that day", 1, 1, 1)
 	if self.off[slot] then GameTooltip:AddLine("Off the chart: it's scaled to the usual prices", 0.6, 0.6, 0.6) end
 	local detail = spec.detail and spec.detail(slot)
 	if detail then GameTooltip:AddLine(detail, 0.6, 0.6, 0.6) end

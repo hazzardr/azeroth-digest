@@ -935,8 +935,13 @@ assert(t.bought.count == 5 and t.bought.total == 1000)
 slash("ledger"); assert(said("8 entries, the newest"), env.chat[1])
 -- the Ledger tab: newest first, what it all adds up to; picked by kind
 slash("window ledger")
-local llist
-for _, w in ipairs(env.widgets) do if w.template == "WowScrollBoxList" then llist = w end end
+-- the tab's lists: the entries', then the items'
+local llist, ilist
+for _, w in ipairs(env.widgets) do
+	if w.template == "WowScrollBoxList" then
+		if llist then ilist = w else llist = w end
+	end
+end
 assert(#llist.rows == 8 and llist.rows[1].cells[2].text == "Sold" and llist.rows[1].cells[3].text == "Linen Cloth")
 assert(llist.rows[1].cells[5].text == "$130" and llist.rows[1].cells[6].text == "$2600")
 assert(find("8 entries, sold $4940 after a $260 cut, bought $1000", "FontString"))
@@ -947,6 +952,62 @@ AzerothDigestDB.ledgerTab.kind = "bought"
 slash("window ledger")
 assert(#llist.rows == 1 and llist.rows[1].cells[2].text == "Bought" and find("1 entry, bought $1000", "FontString"))
 llist.rows[1].scripts.OnEnter(llist.rows[1])
+AzerothDigestDB.ledgerTab.kind = "all"
+-- summed up by item: name-only entries join their item's; profit is the sales less what that many cost
+local S = ns.LedgerSummary({
+	{ kind = "bought", item = 2592, name = "Wool Cloth", count = 10, total = 1000 },
+	{ kind = "sold", name = "Wool Cloth", count = 4, total = 1000, cut = 50 },
+	{ kind = "expired", item = 2592, count = 1 },
+	{ kind = "posted", item = 2592, count = 5, total = 1250 },
+	{ kind = "sold", item = 2589, count = 2, total = 300, cut = 15 },
+	{ kind = "sold", name = "Mystery Meat", count = 1, total = 100, cut = 5 },
+})
+assert(#S == 3, #S)
+local wool, linen, meat = S[1], S[2], S[3]
+assert(wool.key == 2592 and wool.sold == 4 and wool.soldNet == 950 and wool.soldEach == 237 and wool.boughtEach == 100)
+assert(wool.margin == 137 and wool.profit == 950 - 400 and wool.sells == 0.8 and wool.posted == 5 and wool.expired == 1)
+assert(linen.profit == 285 and linen.margin == nil and linen.boughtEach == nil, "farmed: all its sales")
+assert(meat.key == "Mystery Meat" and meat.item == nil and meat.profit == 95)
+-- over the last 30 days, day by day: in less out, added up; nothing for a ledger with no sales or purchases
+local today = env.now - (os.date("*t", env.now).hour * 3600 + os.date("*t", env.now).min * 60 + os.date("*t", env.now).sec)
+local D = ns.LedgerDaily({
+	{ kind = "bought", t = today - 3 * 86400, total = 1000 },
+	{ kind = "sold", t = today - 86400 + 60, total = 800, cut = 40 },
+	{ kind = "sold", t = today + 60, total = 600, cut = 30 },
+	{ kind = "sold", t = today - 40 * 86400, total = 999 },
+	{ kind = "posted", t = today, total = 5 },
+}, env.now)
+assert(D.from == today - 30 * 86400 and D.values[0] == 0 and D.values[26] == 0 and D.values[27] == -1000)
+assert(D.values[29] == -240 and D.values[30] == 330 and D.days[30].sold == 570, tostring(D.values[30]))
+assert(next(ns.LedgerDaily({ { kind = "posted", t = today, total = 5 } }, env.now).values) == nil)
+-- the By item view: sorted by profit, best first; click a column to sort by it
+AzerothDigestDB.ledgerTab.view = "items"
+slash("window ledger")
+assert(#ilist.rows == 2 and ilist.rows[1].cells[1].text == "Linen Cloth" and ilist.rows[1].cells[7].text == "$4940")
+assert(ilist.rows[2].cells[1].text == "Wool Cloth" and ilist.rows[2].cells[5].text == "$200" and ilist.rows[2].cells[7].text == "")
+assert(ilist.rows[2].cells[8].text == "0%", "two expired, none sold")
+assert(find("2 items, profit $4940, sold $4940 after a $260 cut, bought $1000", "FontString"))
+assert(find("Every item shown: gold in less gold out, last 30 days (click an item to chart it alone)", "FontString"))
+local boughtHeader = find("Bought", "Button")
+boughtHeader.scripts.OnClick(boughtHeader)
+assert(ilist.rows[1].cells[1].text == "Wool Cloth" and AzerothDigestDB.ledgerTab.sort == "bought")
+-- click an item to chart it alone, again for every item
+ilist.rows[1].scripts.OnClick(ilist.rows[1], "LeftButton")
+assert(find("Wool Cloth: gold in less gold out, last 30 days", "FontString") and ilist.rows[1].Picked.shown)
+ilist.rows[1].scripts.OnClick(ilist.rows[1], "LeftButton")
+assert(find("Every item shown: gold in less gold out, last 30 days (click an item to chart it alone)", "FontString"))
+-- by character and period, both views
+L[1].char = "Alt-Forever"
+AzerothDigestDB.ledgerTab.char = "Alt-Forever"
+slash("window ledger")
+assert(#ilist.rows == 1 and ilist.rows[1].cells[1].text == "Linen Cloth" and ilist.rows[1].cells[2].text == "")
+AzerothDigestDB.ledgerTab.view, AzerothDigestDB.ledgerTab.char = "entries", "Nobody-Forever"
+slash("window ledger")
+assert(#llist.rows == 8, "a character not in the ledger: all of them")
+AzerothDigestDB.ledgerTab.period = "day"
+slash("window ledger")
+assert(#llist.rows == 7 and llist.rows[7].cells[2].text ~= "Expired", "the expiry was sent over a day ago")
+AzerothDigestDB.ledgerTab.period, AzerothDigestDB.ledgerTab.char = "all", "all"
 -- and it's kept: a reload has it
 local keptLedger = AzerothDigestDB
 boot({ data = DATA, saved = keptLedger })
