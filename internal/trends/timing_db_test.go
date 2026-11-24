@@ -15,7 +15,8 @@ import (
 func partsFixture(t *testing.T) *trends.Analyzer {
 	t.Helper()
 	sqlDB := fixture(t)
-	exec(t, sqlDB,
+	tx := begin(t, sqlDB)
+	exec(t, tx,
 		`INSERT INTO items (item_id, name, quality, item_class_id, item_subclass_id, purchase_price, sell_price,
 			binding, fetched_at) VALUES
 			(2728, 'Green Hills of Stranglethorn - Page 4', 'COMMON', 12, 0, 0, 0, '', '2026-11-07 00:00:00+00:00'),
@@ -37,14 +38,15 @@ func partsFixture(t *testing.T) *trends.Analyzer {
 			day := time.Date(2026, 11, 20-d, 0, 0, 0, 0, time.UTC).Format(time.DateOnly)
 			for p, price := range prices {
 				// 10 sold each part, estimated from 5 of its 6 snapshots: 12 a part, 48 a day.
-				exec(t, sqlDB, fmt.Sprintf(`INSERT INTO item_prices_parts VALUES ('us', 113, %d, '%s', %d, %d, NULL,
+				exec(t, tx, fmt.Sprintf(`INSERT INTO item_prices_parts VALUES ('us', 113, %d, '%s', %d, %d, NULL,
 					NULL, %d, 30, 6, 6, 10, 5)`, item, day, p, price, price))
 			}
 		}
 	}
 	// Today's rows aren't summarized yet; one here would be ignored.
-	exec(t, sqlDB, `INSERT INTO item_prices_parts VALUES ('us', 113, 2589, '2026-11-20', 0, 1, NULL, NULL, 1, 30, 6, 6,
+	exec(t, tx, `INSERT INTO item_prices_parts VALUES ('us', 113, 2589, '2026-11-20', 0, 1, NULL, NULL, 1, 30, 6, 6,
 		0, 6)`)
+	commit(t, tx)
 	return &trends.Analyzer{DB: sqlDB, Region: "us"}
 }
 

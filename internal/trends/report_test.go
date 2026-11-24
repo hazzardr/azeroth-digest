@@ -15,12 +15,32 @@ import (
 
 var now = time.Date(2026, 11, 20, 14, 30, 0, 0, time.UTC)
 
-func exec(t *testing.T, sqlDB *sql.DB, stmts ...string) {
+func exec(t *testing.T, x db.DBTX, stmts ...string) {
 	t.Helper()
 	for _, s := range stmts {
-		if _, err := sqlDB.ExecContext(t.Context(), s); err != nil {
+		if _, err := x.ExecContext(t.Context(), s); err != nil {
 			t.Fatalf("%s: %v", s, err)
 		}
+	}
+}
+
+// begin starts the transaction a fixture fills the database in, and commit ends it. Without WAL every commit
+// waits on a disk flush, which is nearly free on macOS but not on the Linux CI runner: committing a fixture's
+// hundreds of rows one at a time took minutes there.
+func begin(t *testing.T, sqlDB *sql.DB) *sql.Tx {
+	t.Helper()
+	tx, err := sqlDB.BeginTx(t.Context(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { tx.Rollback() }) // a no-op once committed
+	return tx
+}
+
+func commit(t *testing.T, tx *sql.Tx) {
+	t.Helper()
+	if err := tx.Commit(); err != nil {
+		t.Fatal(err)
 	}
 }
 
@@ -34,7 +54,8 @@ func fixture(t *testing.T) *sql.DB {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { sqlDB.Close() })
-	exec(t, sqlDB,
+	tx := begin(t, sqlDB)
+	exec(t, tx,
 		`INSERT INTO linked_accounts VALUES (1001, 'us', 42, '2026-11-06 12:00:00+00:00')`,
 		`INSERT INTO characters (region, character_id, discord_user_id, slug, name, level, class_name, race_name,
 			faction, ruleset_id, updated_at) VALUES ('us', 7, 1001, 'shuggie-nite', 'Shuggie', 16, 'Mage', 'Orc',
@@ -64,7 +85,7 @@ func fixture(t *testing.T) *sql.DB {
 			(9000, 'Red Linen Robe', 'UNCOMMON', 4, 1, 1000, 200, 'ON_EQUIP', '2026-11-07 00:00:00+00:00'),
 			(9001, 'Gray Woolen Robe', 'UNCOMMON', 4, 1, 9000, 1800, 'ON_EQUIP', '2026-11-07 00:00:00+00:00')`,
 	)
-	q := db.New(sqlDB)
+	q := db.New(tx)
 	today := map[int64]int64{2578: 400, 2996: 60, 2589: 20, 2318: 30, 2321: 150, 9000: 500, 9001: 50000}
 	for h := 1; h <= 48; h++ {
 		published := now.Add(-time.Duration(h)*time.Hour + 17*time.Minute)
@@ -89,13 +110,14 @@ func fixture(t *testing.T) *sql.DB {
 	}
 	for d := 1; d <= 5; d++ {
 		day := now.AddDate(0, 0, -d).Format(time.DateOnly)
-		exec(t, sqlDB, fmt.Sprintf(`INSERT INTO price_rollups VALUES ('us', '%s', '%s')`, day, day))
+		exec(t, tx, fmt.Sprintf(`INSERT INTO price_rollups VALUES ('us', '%s', '%s')`, day, day))
 		for item, p := range today {
-			exec(t, sqlDB, fmt.Sprintf(`INSERT INTO item_prices_daily (region, auction_house_id, kind, item_id,
+			exec(t, tx, fmt.Sprintf(`INSERT INTO item_prices_daily (region, auction_house_id, kind, item_id,
 				bonus_lists, day, min_unit_buyout, median_unit_buyout, quantity, snapshots, day_snapshots)
 				VALUES ('us', 113, 'auctions', %d, '', '%s', %d, %d, 40, 24, 24)`, item, day, p, p))
 		}
 	}
+	commit(t, tx)
 	return sqlDB
 }
 
