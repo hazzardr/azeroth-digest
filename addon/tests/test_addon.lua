@@ -1389,11 +1389,11 @@ local function opInputs()
 	for _, w in ipairs(env.widgets) do if w.kind == "EditBox" and w.opts and not w.opts.search then out[#out + 1] = w end end
 	return out
 end
--- Default first, its rules filled in: floor %, floor at least, cap %, undercut
+-- Default first, its rules filled in: floor %, floor at least, materials plus %, cap %, undercut
 assert(find("Default", "FontString") and find("For groups without an operation of their own: Cloth, Herbs", "FontString"))
 local boxes = opInputs()
-assert(#boxes == 4 and boxes[1].text == "90" and boxes[2].text == "0c" and boxes[3].text == "150" and boxes[4].text == "1c",
-	boxes[1].text .. " " .. boxes[2].text)
+assert(#boxes == 5 and boxes[1].text == "90" and boxes[2].text == "0c" and boxes[3].text == "10" and boxes[4].text == "150"
+	and boxes[5].text == "1c", boxes[1].text .. " " .. boxes[2].text)
 assert(not find("Rename", "Button").enabled and not find("Delete", "Button").enabled, "Default stays")
 assert(find("Priced by it:\nLinen Cloth: usual $126, floor $126, cap $189\nitem 2592: usual $412, floor $387, cap $618",
 	"FontString"), "its groups' items, priced")
@@ -1413,7 +1413,7 @@ assert(find("Floor at least: type money like 1g 20s 5c", "FontString"))
 boxes[2].opts.onChange("2s")
 assert(AzerothDigestDB.operations["Herbs op"].floorMin == 200)
 assert(not find("Floor at least: type money like 1g 20s 5c", "FontString"), "the complaint goes")
-boxes[3].opts.onChange("20")
+boxes[4].opts.onChange("20")
 assert(find("Cap, % of the usual price must be from 100 to 1000.", "FontString"))
 assert(AzerothDigestDB.operations["Herbs op"].capPct == 150)
 -- a choice through Daylight UI's menu
@@ -1464,5 +1464,48 @@ assert(env.popup.which == "AZDG_DELETE_OPERATION" and env.popup.data == "Mats")
 StaticPopupDialogs.AZDG_DELETE_OPERATION.OnAccept(nil, env.popup.data)
 assert(AzerothDigestDB.groups.Herbs.operation == nil and AzerothDigestDB.operations.Mats == nil)
 assert(find("For groups without an operation of their own: Cloth, Herbs", "FontString"), "back on Default")
+
+-- 12. what the materials cost: read from the data, in tooltips, and as a floor
+local horde = DATA.markets[2]
+local withCost = {}
+for k, v in pairs(horde) do withCost[k] = v end
+withCost.fields = {}
+for i, f in ipairs(horde.fields) do withCost.fields[i] = f end
+withCost.fields[#withCost.fields + 1] = "cost"
+withCost.items = { [2589] = horde.items[2589] .. ",370", [2592] = horde.items[2592], [3820] = horde.items[3820] }
+ns = boot({ data = { format = 1, generated = DATA.generated, region = "us", markets = { DATA.markets[1], withCost } },
+	saved = { groups = { Crafts = { items = { [2589] = true, [2592] = true } } } } })
+assert(AzerothDigest.GetStats(2589).cost == 370 and AzerothDigest.GetStats(2592).cost == nil)
+local costLine
+for _, l in ipairs(ns.TooltipLines(2589)) do if l[1] == "Materials" then costLine = l[2] end end
+assert(costLine == "$370", "the tooltip says what the materials cost")
+-- off (Default): the floor is 90% of the 30-day median, 126, as before
+p = ns.PlanPrice(2589, nil)
+assert(p.floor == 126 and p.floorBy == "median" and p.cost == 370)
+-- on: 370 + 10%, after the 5% cut, is 428.4, so 429; the usual price goes up to it, and the cap with it
+ns.NewOperation("Crafts"); ns.SetGroupOperation("Crafts", "Crafts")
+assert(not ns.SetOperationField("Crafts", "costFloor", "maybe") and ns.SetOperationField("Crafts", "costFloor", "on"))
+p = ns.PlanPrice(2589, nil)
+assert(p.floor == 429 and p.usual == 429 and p.cap == 643 and p.floorBy == "cost", p.floor)
+assert(p.floorWhy == "the materials ($370) + 10%, after the auction house's cut", p.floorWhy)
+assert(ns.PlanPrice(2589, { cheapest = 400, quantity = 3 }).hold, "the cheapest under the materials: hold")
+-- 0%: just clearing the materials after the cut, 389.5, so 390
+ns.SetOperationField("Crafts", "costPct", 0)
+assert(ns.PriceBasics(2589).floor == 390)
+assert(select(2, ns.SetOperationField("Crafts", "costPct", 501)) == "materials plus, % must be from 0 to 500")
+-- a higher minimum wins over the materials
+ns.SetOperationField("Crafts", "floorMin", 500)
+p = ns.PriceBasics(2589)
+assert(p.floor == 500 and p.floorBy == "min" and p.floorWhy == "90% of the 30-day median, at least $500", p.floorWhy)
+-- no cost in the data: the rest of the rule
+ns.SetOperationField("Crafts", "floorMin", 0)
+p = ns.PriceBasics(2592)
+assert(p.floor == 387 and p.floorBy == "median" and p.cost == nil)
+-- the Operations tab: the rule, and the materials beside the samples
+slash("window operations")
+local cr = find("Crafts", "FontString").parent
+cr.scripts.OnClick(cr)
+assert(find("Priced by it:\nLinen Cloth: usual $390, floor $390, cap $585, materials $370\nitem 2592: usual $412, floor $387,"
+	.. " cap $618", "FontString"), "samples with materials")
 
 io.write("\nALL OK\n")

@@ -26,6 +26,8 @@ function ns.TooltipLines(itemID)
 		elseif stats.supply then
 			out[#out + 1] = { "Listed", ns.FormatCount(stats.supply) }
 		end
+		-- what the materials for one are worth, for an item a recipe makes
+		if stats.cost then out[#out + 1] = { "Materials", ns.FormatMoney(stats.cost) } end
 		local cheap = stats.cheapPart and ns.PART_NAMES[stats.cheapPart]
 		if cheap then
 			local change = stats.cheapChange and (", " .. stats.cheapChange .. "%") or ""

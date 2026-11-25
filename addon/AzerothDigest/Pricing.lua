@@ -5,7 +5,9 @@
 --   usual    the 7-day median (the basis; then the 7-day, 30-day and last
 --            day's, without one), never under the floor
 --   floor    90% of the 30-day median (of the usual price without one), and
---            never under floorMin
+--            never under floorMin; with costFloor on, never under what the
+--            materials cost (the data's cost) plus costPct, after the auction
+--            house's cut
 --   cap      150% of the usual price
 --   post at  1c under the cheapest listing, between the floor and the cap;
 --            when none is listed, the usual price (or the cap); when the
@@ -15,10 +17,15 @@
 local _, ns = ...
 local AD = ns.AD
 
+-- The share of a sale the auction house keeps.
+local CUT = 0.05
+
 -- An item's usual price, floor and cap in copper, with what set them:
 -- { usual, floor, cap, rules, operation = its name, group = the group it came
 -- from (nil for Default), otherGroup, otherOp (another of its groups with a
--- different operation) }. Nil without history to price it from. rules and
+-- different operation), cost (what its materials cost, when known), floorBy
+-- ("median", "min" or "cost": which part of the rule set the floor), floorWhy
+-- (that, in words) }. Nil without history to price it from. rules and
 -- operation, when given, are used instead of the item's own.
 function ns.PriceBasics(id, rules, operation)
 	local group, otherGroup, otherOp
@@ -26,10 +33,24 @@ function ns.PriceBasics(id, rules, operation)
 	local s = AD.GetStats(id)
 	local usual = s and (s[rules.basis] or s.week or s.month or s.day)
 	if not usual then return nil end
-	local floor = math.max(math.floor((s.month or usual) * rules.floorPct / 100), rules.floorMin)
+	local floor, floorBy = math.floor((s.month or usual) * rules.floorPct / 100), "median"
+	if rules.floorMin > floor then floor, floorBy = rules.floorMin, "min" end
+	local floorWhy = string.format("%d%% of the 30-day median", rules.floorPct)
+	if rules.costFloor == "on" and s.cost then
+		-- what clears the materials plus costPct once the auction house has its cut (in whole copper: up)
+		local byCost = math.ceil(s.cost * (100 + rules.costPct) / 100 / (1 - CUT) - 1e-9)
+		if byCost > floor then floor, floorBy = byCost, "cost" end
+	end
+	if floorBy == "min" then
+		floorWhy = floorWhy .. ", at least " .. ns.FormatMoney(rules.floorMin)
+	elseif floorBy == "cost" then
+		floorWhy = string.format("the materials (%s) + %d%%, after the auction house's cut", ns.FormatMoney(s.cost),
+			rules.costPct)
+	end
 	usual = math.max(usual, floor)
 	return { usual = usual, floor = floor, cap = math.floor(usual * rules.capPct / 100), rules = rules,
-		operation = operation or ns.DEFAULT_OPERATION, group = group, otherGroup = otherGroup, otherOp = otherOp }
+		operation = operation or ns.DEFAULT_OPERATION, group = group, otherGroup = otherGroup, otherOp = otherOp,
+		cost = s.cost, floorBy = floorBy, floorWhy = floorWhy }
 end
 
 local function undercutText(rules)

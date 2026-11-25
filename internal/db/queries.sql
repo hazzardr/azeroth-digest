@@ -532,6 +532,13 @@ WHERE snapshot_id = sqlc.arg(snapshot_id)
   AND bonus_lists = ''
   AND item_id IN (SELECT crafted_item_id FROM recipes WHERE crafted_item_id IS NOT NULL);
 
+-- name: ListCraftingRecipes :many
+-- Every recipe that makes an item, for the addon data file's material costs.
+SELECT recipe_id, name, CAST(crafted_item_id AS INTEGER) AS crafted_item_id, crafted_quantity
+FROM recipes
+WHERE crafted_item_id IS NOT NULL
+ORDER BY recipe_id;
+
 -- name: ListCraftedItems :many
 -- Every item a recipe makes.
 SELECT DISTINCT CAST(crafted_item_id AS INTEGER) AS item_id

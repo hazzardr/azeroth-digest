@@ -39,8 +39,9 @@ local function sampleText()
 			local b = not seen[id] and select(2, ns.OperationFor(id)) == name and ns.PriceBasics(id, rules, name)
 			seen[id] = true
 			if b then
-				lines[#lines + 1] = string.format("%s: usual %s, floor %s, cap %s", ns.ItemName(id) or ("item " .. id),
-					ns.FormatMoney(b.usual), ns.FormatMoney(b.floor), ns.FormatMoney(b.cap))
+				lines[#lines + 1] = string.format("%s: usual %s, floor %s, cap %s%s", ns.ItemName(id) or ("item " .. id),
+					ns.FormatMoney(b.usual), ns.FormatMoney(b.floor), ns.FormatMoney(b.cap),
+					b.cost and (", materials " .. ns.FormatMoney(b.cost)) or "")
 			end
 		end
 	end

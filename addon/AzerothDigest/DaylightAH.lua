@@ -84,8 +84,7 @@ function ns.DaylightSellWhy(d, theirs)
 	local b, m = d.azdgBasics, ns.FormatMoney
 	if not b then return theirs end
 	local r, out = b.rules, nil
-	local floorWhat = string.format("%d%% of the 30-day median", r.floorPct)
-	if r.floorMin > 0 then floorWhat = floorWhat .. ", at least " .. m(r.floorMin) end
+	local floorWhat = b.floorWhy
 	if d.azdg == "none" then
 		if r.none == "cap" then
 			out = string.format("%s each: no one else is selling it, so Azeroth Digest's cap (%d%% of the usual %s).",

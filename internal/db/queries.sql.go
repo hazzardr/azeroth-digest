@@ -1182,6 +1182,49 @@ func (q *Queries) ListCraftedItems(ctx context.Context) ([]int64, error) {
 	return items, nil
 }
 
+const listCraftingRecipes = `-- name: ListCraftingRecipes :many
+SELECT recipe_id, name, CAST(crafted_item_id AS INTEGER) AS crafted_item_id, crafted_quantity
+FROM recipes
+WHERE crafted_item_id IS NOT NULL
+ORDER BY recipe_id
+`
+
+type ListCraftingRecipesRow struct {
+	RecipeID        int64
+	Name            string
+	CraftedItemID   int64
+	CraftedQuantity float64
+}
+
+// Every recipe that makes an item, for the addon data file's material costs.
+func (q *Queries) ListCraftingRecipes(ctx context.Context) ([]ListCraftingRecipesRow, error) {
+	rows, err := q.db.QueryContext(ctx, listCraftingRecipes)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListCraftingRecipesRow
+	for rows.Next() {
+		var i ListCraftingRecipesRow
+		if err := rows.Scan(
+			&i.RecipeID,
+			&i.Name,
+			&i.CraftedItemID,
+			&i.CraftedQuantity,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listDailyPrices = `-- name: ListDailyPrices :many
 SELECT day, item_id, min_unit_buyout, quantity
 FROM item_prices_daily

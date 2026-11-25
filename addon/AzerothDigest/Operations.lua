@@ -28,6 +28,11 @@ ns.OPERATION_FIELDS = {
 	} },
 	{ key = "floorPct", label = "Floor, % of the 30-day median", kind = "number", default = 90, min = 0, max = 100 },
 	{ key = "floorMin", label = "Floor at least", kind = "money", default = 0, min = 0, max = 99999999 },
+	{ key = "costFloor", label = "Floor at the materials", kind = "choice", default = "off", choices = {
+		{ key = "off", label = "Off", text = "off" },
+		{ key = "on", label = "On", text = "on" },
+	} },
+	{ key = "costPct", label = "Materials plus, %", kind = "number", default = 10, min = 0, max = 500 },
 	{ key = "capPct", label = "Cap, % of the usual price", kind = "number", default = 150, min = 100, max = 1000 },
 	{ key = "undercut", label = "Undercut by", kind = "money", default = 1, min = 0, max = 99999999 },
 	{ key = "under", label = "Cheapest under the floor", kind = "choice", default = "hold", choices = {

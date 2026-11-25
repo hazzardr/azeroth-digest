@@ -61,10 +61,10 @@ AzerothDigestData = {
       latest = 1763817420, -- Unix time of the newest snapshot in it
       dailyFrom = 1761004800, -- Unix time of the first day in each item's daily
       fields = { "day", "week", "month", "mean", "supply", "supplyMonth", "sold",
-                 "cheapPart", "cheapChange", "dearPart", "dearChange", "days", "daily" },
+                 "cheapPart", "cheapChange", "dearPart", "dearChange", "days", "daily", "cost" },
       items = {
-        [2589] = "112,118,121,124,3402,3150,840.5,0,-14,3,11,27,;;;118;120;;...;121",
-        [2592] = ",412,430,441,,820,,,,,,0,",
+        [2589] = "112,118,121,124,3402,3150,840.5,0,-14,3,11,27,;;;118;120;;...;121,",
+        [2592] = ",412,430,441,,820,,,,,,0,,",
       },
     },
   },
@@ -94,6 +94,7 @@ fields but `daily` are one number.
 | `cheapChange`, `dearChange` | Whole percent against the day's usual price: -14 is 14% below |
 | `days` | Days of time-of-day history behind the patterns; always set, 0 for none |
 | `daily` | Copper: the item's price each day (UTC) over the 30 days before today, the daily prices `week` and `month` are the medians of. 30 values separated by `;`, oldest first: the first is the day starting at the market's `dailyFrom`, each next one a day later. A day without a price is empty; the field is empty when no day has one |
+| `cost` | Copper: what the materials for one cost, for an item a recipe makes: each material at its `week` price, or a vendor's when one sells it for less, divided by how many the recipe makes; the cheapest recipe when several make it. It doesn't work out whether crafting a material would be cheaper, so it's what the materials are worth, the same for everyone. Empty when no recipe makes the item or a material has no 7-day price |
 
 These are the same numbers `/digest`, `/timing` and `/flips` use; the windows
 and their minimums are in `internal/trends`. Items are every commodity and

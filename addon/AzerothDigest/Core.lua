@@ -20,7 +20,7 @@ local TREND_FLOOR = 100
 -- the day are 0 night, 1 morning, 2 afternoon, 3 evening (New York time).
 local NUMBER_FIELDS = {
 	"day", "week", "month", "mean", "supply", "supplyMonth", "sold",
-	"cheapPart", "cheapChange", "dearPart", "dearChange", "days",
+	"cheapPart", "cheapChange", "dearPart", "dearChange", "days", "cost",
 }
 
 -- Hooks for the other files: WhenSaved runs once the saved settings are

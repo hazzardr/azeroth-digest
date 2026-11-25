@@ -18,6 +18,11 @@ Notable changes to azeroth-digest. The format follows
   Groups tab picks a group's, item tooltips name it, and `/azdg op` lists
   them. Default has the rules the addon had, so prices stay the same until
   you change them.
+- A floor at the materials for operations: never post a craft under what
+  its materials cost plus a %, after the auction house's cut. The addon data
+  file has a new `cost` field for that, for each item a recipe makes: its
+  materials at their 7-day median (or a vendor's price), from the cheapest
+  recipe. Item tooltips show it as Materials.
 
 ## [0.16.0] - 2026-11-24
 

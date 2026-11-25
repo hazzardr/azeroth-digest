@@ -20,7 +20,7 @@ const ExportFormat = 1
 // exportFields are the columns of each item's line, in order. docs/addon-data.md says what each one is.
 var exportFields = []string{
 	"day", "week", "month", "mean", "supply", "supplyMonth", "sold",
-	"cheapPart", "cheapChange", "dearPart", "dearChange", "days", "daily",
+	"cheapPart", "cheapChange", "dearPart", "dearChange", "days", "daily", "cost",
 }
 
 // dailySep separates the days in an item's daily field, which is one field of the comma-separated line.
@@ -38,6 +38,9 @@ type ExportedItem struct {
 	// Daily is the item's price each day of the market's DailyFrom window, oldest first, nil on days without one;
 	// nil altogether when it has none.
 	Daily []*int64
+	// Cost is what the materials for one of the item cost (materialCosts), nil when no recipe makes it or one
+	// of its materials has no price.
+	Cost *int64
 }
 
 // ExportedMarket is one market's items in the addon data file.
@@ -102,10 +105,18 @@ func (a *Analyzer) exportMarket(ctx context.Context, q *db.Queries, m Market, no
 		}
 	}
 
+	costs, err := a.materialCosts(ctx, q, m, now, ids, series)
+	if err != nil {
+		return em, err
+	}
+
 	em.Items = make([]ExportedItem, 0, len(ids))
 	for _, id := range ids {
 		s := series[id]
 		it := ExportedItem{ItemID: id, Daily: daily[id]}
+		if c, ok := costs[id]; ok {
+			it.Cost = ptr(c)
+		}
 		it.Day, it.Week, it.Month = statPrice(s[Now]), statPrice(s[Week]), statPrice(s[Month])
 		if s[Month].OK {
 			it.Mean = ptr(s[Month].Mean)
@@ -117,6 +128,94 @@ func (a *Analyzer) exportMarket(ctx context.Context, q *db.Queries, m Market, no
 		em.Items = append(em.Items, it)
 	}
 	return em, nil
+}
+
+// materialCosts is, for each of ids that a recipe makes, what the materials for one cost in copper: each
+// material bought at its 7-day median, or from a vendor when one sells it for less, divided by how many the
+// recipe makes; the cheapest recipe when several make it. It's what the materials are worth, the same for
+// everyone, so it doesn't work out whether crafting a material is cheaper (the digest's costs do, with a user's
+// own recipes). An item is left out when one of its materials has no 7-day price. series has the prices of ids,
+// and gets the materials' that aren't among them.
+func (a *Analyzer) materialCosts(ctx context.Context, q *db.Queries, m Market, now time.Time, ids []int64,
+	series map[int64]Series,
+) (map[int64]int64, error) {
+	recipes, err := recipesMaking(ctx, q, ids)
+	if err != nil {
+		return nil, err
+	}
+	materials, missing := reagentsOf(recipes, series)
+	if len(missing) > 0 {
+		more, _, _, _, err := loadSeries(ctx, q, a.Region, m.AuctionHouse, missing, now)
+		if err != nil {
+			return nil, err
+		}
+		for id, s := range more {
+			series[id] = s
+		}
+	}
+	items, err := listItems(ctx, q, materials) // vendor prices
+	if err != nil {
+		return nil, err
+	}
+	p := newPricer(recipes, items, series)
+	costs := map[int64]float64{}
+	for i := range recipes {
+		rc := &recipes[i]
+		// At maxDepth, a material is bought or vendored, never crafted.
+		cost, ok := p.recipeCost(rc, Week, maxDepth, nil)
+		if !ok {
+			continue
+		}
+		if old, ok := costs[rc.product]; !ok || cost/rc.makes < old {
+			costs[rc.product] = cost / rc.makes
+		}
+	}
+	out := make(map[int64]int64, len(costs))
+	for id, c := range costs {
+		out[id] = int64(math.Round(c))
+	}
+	return out, nil
+}
+
+// recipesMaking is every cached recipe that makes one of ids, with its reagents.
+func recipesMaking(ctx context.Context, q *db.Queries, ids []int64) ([]recipe, error) {
+	rows, err := q.ListCraftingRecipes(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("crafting recipes: %w", err)
+	}
+	wanted := make(map[int64]bool, len(ids))
+	for _, id := range ids {
+		wanted[id] = true
+	}
+	byID := map[int64]*recipe{}
+	var order []int64
+	for _, r := range rows {
+		if !wanted[r.CraftedItemID] || r.CraftedQuantity <= 0 {
+			continue
+		}
+		byID[r.RecipeID] = &recipe{id: r.RecipeID, name: r.Name, product: r.CraftedItemID, makes: r.CraftedQuantity}
+		order = append(order, r.RecipeID)
+	}
+	return withReagents(ctx, q, byID, order)
+}
+
+// reagentsOf is every item the recipes use, once each, and those of them series has no prices for.
+func reagentsOf(recipes []recipe, series map[int64]Series) ([]int64, []int64) {
+	var materials, missing []int64
+	seen := map[int64]bool{}
+	for _, rc := range recipes {
+		for _, rg := range rc.reagents {
+			if seen[rg.item] {
+				continue
+			}
+			seen[rg.item] = true
+			materials = append(materials, rg.item)
+			if _, ok := series[rg.item]; !ok {
+				missing = append(missing, rg.item)
+			}
+		}
+	}
+	return materials, missing
 }
 
 // exportIDs are the market's items to export, by ID: those with time-of-day history (timings), and the gear
@@ -252,7 +351,7 @@ func (it ExportedItem) Line() string {
 		intVal(it.Day), intVal(it.Week), intVal(it.Month), intVal(it.Mean),
 		intVal(it.Supply), intVal(it.SupplyMonth), floatVal(it.Sold),
 		intVal(it.CheapPart), intVal(it.CheapChange), intVal(it.DearPart), intVal(it.DearChange),
-		strconv.FormatInt(it.Days, 10), dailyVal(it.Daily),
+		strconv.FormatInt(it.Days, 10), dailyVal(it.Daily), intVal(it.Cost),
 	}
 	var b bytes.Buffer
 	for i, v := range vals {

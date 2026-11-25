@@ -71,6 +71,11 @@ font, accent color and window opacity, and its buttons and menus.
   - **Usual price**: the 7-day median, the 30-day median, or the last day's.
   - **Floor**: a % of the 30-day median, and a price it never goes under
     (typed like `1g 20s 5c`), for cheap materials.
+  - **Floor at the materials**: for crafts, never under what the materials
+    cost plus a % (**Materials plus**), after the auction house's 5% cut. The
+    cost is from the bot's data: each material at its 7-day median (or a
+    vendor's price), so it's what the materials would sell for, whether or
+    not you'd craft them. Off in Default.
   - **Cap**: a % of the usual price.
   - **Undercut by**: how far under the cheapest listing to post. Daylight
     UI's Sell tab keeps its own undercut.
@@ -79,7 +84,7 @@ font, accent color and window opacity, and its buttons and menus.
   - **No one else selling**: post at the usual price, or at the cap.
 
   Under the rules are the groups that use it and a few of their items
-  priced by it. An item in several groups uses the first of them, by name,
+  priced by it, with what their materials cost. An item in several groups uses the first of them, by name,
   whose operation isn't Default; its tooltip names the operation, and says
   so when another of its groups has a different one.
 
