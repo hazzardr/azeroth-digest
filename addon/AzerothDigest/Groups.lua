@@ -56,11 +56,20 @@ local function nameAndLinks(rest)
 	return name, at and rest:sub(at) or ""
 end
 
+-- Names seen this session. The game's item cache can drop a name again when
+-- thousands are asked for at once (a search of every item), which made the
+-- Trends tab's results come and go.
+local names = {}
+
 -- An item's name, asking the game to load it when it isn't yet (it arrives
 -- with ITEM_DATA_LOAD_RESULT), unless noLoad.
 function ns.ItemName(id, noLoad)
-	local name = C_Item.GetItemNameByID(id)
-	if not name and not noLoad and C_Item.RequestLoadItemDataByID then C_Item.RequestLoadItemDataByID(id) end
+	local name = names[id] or C_Item.GetItemNameByID(id)
+	if name then
+		names[id] = name
+	elseif not noLoad and C_Item.RequestLoadItemDataByID then
+		C_Item.RequestLoadItemDataByID(id)
+	end
 	return name
 end
 local function itemName(id) return ns.ItemName(id) or ("item " .. id) end

@@ -1137,6 +1137,12 @@ for _, w in ipairs(env.widgets) do if w.template == "SearchBoxTemplate" then sea
 env.requested = {}
 searchBox:SetText(" LINEN"); searchBox.scripts.OnTextChanged(searchBox)
 assert(trendsList() == "2589*" and env.requested[2592] and find("1 of 2 items", "FontString"), trendsList())
+-- the game's cache drops Linen Cloth's name as others load: it stays found, and the next key asks for no names again
+env.names[2589], env.requested = nil, {}
+searchBox:SetText(" LINE"); searchBox.scripts.OnTextChanged(searchBox)
+fire("ITEM_DATA_LOAD_RESULT", 2592, true)
+assert(trendsList() == "2589*" and next(env.requested) == nil, trendsList())
+env.names[2589] = "Linen Cloth"
 searchBox:SetText(""); searchBox.scripts.OnTextChanged(searchBox)
 assert(trendsList() == "2589* 2592" and find("2 items", "FontString"), "cleared")
 local title = find("Linen Cloth  ·  30-day median $140  ·  |cfff2594d-20%|r", "FontString")

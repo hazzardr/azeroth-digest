@@ -24,6 +24,11 @@ Notable changes to azeroth-digest. The format follows
   materials at their 7-day median (or a vendor's price), from the cheapest
   recipe. Item tooltips show it as Materials.
 
+### Fixed
+
+- The addon's Trends tab search of all items no longer flips between its
+  matches and other results while item names load.
+
 ## [0.16.0] - 2026-11-24
 
 ### Added

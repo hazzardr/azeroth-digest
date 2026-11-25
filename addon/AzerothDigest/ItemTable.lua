@@ -176,12 +176,18 @@ end
 -- Shows only the items whose name has text in it, any letter case ("" for
 -- every item), from the next SetItems or Refresh. Only a loaded name can
 -- match, so the first search of a list asks for every name in it; they show
--- as they arrive.
+-- as they arrive. Each item's name is asked for once: the Trends tab's every
+-- item is a new list each time, and asking for thousands again on each key
+-- churned the game's item cache.
 function Table:SetFilter(text)
 	self.filter = (text or ""):lower():gsub("^%s+", ""):gsub("%s+$", "")
-	if self.filter ~= "" and self.loadedFor ~= self.ids then
-		self.loadedFor = self.ids
-		for _, id in ipairs(self.ids or {}) do ns.ItemName(id) end
+	if self.filter == "" then return end
+	self.asked = self.asked or {}
+	for _, id in ipairs(self.ids or {}) do
+		if not self.asked[id] then
+			self.asked[id] = true
+			ns.ItemName(id)
+		end
 	end
 end
 
