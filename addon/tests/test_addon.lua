@@ -1,8 +1,8 @@
 -- Offline checks of the addon against fake WoW and Daylight UI APIs.
 -- Run from addon/: lua tests/test_addon.lua (or make test).
 local root = (arg and arg[0] or ""):match("^(.*)tests/[^/]*$") or "./"
-local FILES = { "Core.lua", "Groups.lua", "Tooltip.lua", "UI.lua", "Window.lua", "ItemTable.lua", "Chart.lua", "DigestTab.lua", "TrendsTab.lua",
-	"GroupsTab.lua", "GroupImport.lua", "Pricing.lua", "Auction.lua", "Planner.lua", "Ledger.lua", "LedgerTab.lua", "Daylight.lua", "DaylightAH.lua" }
+local FILES = { "Core.lua", "Groups.lua", "Operations.lua", "Tooltip.lua", "UI.lua", "Window.lua", "ItemTable.lua", "Chart.lua", "DigestTab.lua", "TrendsTab.lua",
+	"GroupsTab.lua", "GroupImport.lua", "OperationsTab.lua", "Pricing.lua", "Auction.lua", "Planner.lua", "Ledger.lua", "LedgerTab.lua", "Daylight.lua", "DaylightAH.lua" }
 
 local DATA = {
 	format = 1,
@@ -493,8 +493,8 @@ slash("window groups")
 assert(AzerothDigestFrame and AzerothDigestFrame:IsShown(), "/azdg window groups opens the window")
 assert(AzerothDigestFrame.Status.text == "PvP Horde auction house, data 10 min old", AzerothDigestFrame.Status.text)
 assert(AzerothDigestFrame.Tabs[1].text == "Digest" and AzerothDigestFrame.Tabs[2].text == "Trends")
-assert(AzerothDigestFrame.Tabs[3].text == "Groups" and AzerothDigestFrame.Tabs[4].text == "Ledger")
-assert(AzerothDigestFrame.numTabs == 4)
+assert(AzerothDigestFrame.Tabs[3].text == "Groups" and AzerothDigestFrame.Tabs[4].text == "Operations")
+assert(AzerothDigestFrame.Tabs[5].text == "Ledger" and AzerothDigestFrame.numTabs == 5)
 assert(AzerothDigestFrame.selectedTab == 3)
 assert(find("No groups yet. Make one with New, then drag items from your bags onto it, or Import a list."), "empty, says how to start")
 assert(not find("Rename", "Button").enabled, "nothing to rename")
@@ -719,6 +719,78 @@ assert(ns.PlanPrice(2589, { cheapest = 110, mine = true, quantity = 4 }).price =
 p = ns.PlanPrice(2592, nil)
 assert(p.usual == 412 and p.floor == 387 and p.cap == 618, "a 7-day median above the floor stays")
 assert(ns.PlanPrice(3820, nil) == nil and ns.PlanPrice(1, nil) == nil, "no history, no plan")
+assert(p.operation == "Default" and not p.group and ns.OperationLines(p) == nil, "Default, nothing to say")
+
+-- 7b2. operations: Default has the rule above; a group's own operation prices its items
+assert(AzerothDigestDB.operations.Default.floorPct == 90 and AzerothDigestDB.operations.Default.capPct == 150)
+assert(ns.NewOperation("Cheap mats") == "Cheap mats")
+assert(select(2, ns.NewOperation("cheap MATS")) == "there's already an operation called Cheap mats")
+assert(select(2, ns.NewOperation(" ")) == "an operation needs a name")
+assert(select(2, ns.RenameOperation("default", "X")) == "Default can't be renamed")
+assert(select(2, ns.DeleteOperation("Default")) == "Default can't be deleted")
+assert(ns.SetGroupOperation("herbs", "cheap mats") == "Cheap mats" and AzerothDigestDB.groups.Herbs.operation == "Cheap mats")
+assert(select(2, ns.SetGroupOperation("Herbs", "Nope")) == "no operation called Nope")
+-- a floor in copper: Linen Cloth's 126 goes up to 200, the cap with it
+assert(ns.SetOperationField("Cheap mats", "floorMin", 200))
+p = ns.PlanPrice(2589, nil)
+assert(p.floor == 200 and p.usual == 200 and p.cap == 300 and p.operation == "Cheap mats" and p.group == "Herbs")
+assert(ns.OperationLines(p) == "Operation: Cheap mats (group Herbs)")
+-- bad values are refused
+assert(select(2, ns.SetOperationField("Cheap mats", "capPct", 50)) == "cap, % of the usual price must be from 100 to 1000")
+assert(not ns.SetOperationField("Cheap mats", "floorPct", 12.5) and not ns.SetOperationField("Cheap mats", "under", "x"))
+assert(not ns.SetOperationField("Cheap mats", "nope", 1) and AzerothDigestDB.operations["Cheap mats"].capPct == 150)
+-- under the floor: post at the floor instead of holding; nobody selling: the cap
+ns.SetOperationField("Cheap mats", "under", "floor")
+p = ns.PlanPrice(2589, { cheapest = 120, quantity = 4 })
+assert(p.price == 200 and not p.hold and p.why == "The cheapest is under your floor: the floor", p.why)
+ns.SetOperationField("Cheap mats", "none", "cap")
+p = ns.PlanPrice(2589, { quantity = 0 })
+assert(p.price == 300 and p.why == "None listed: the cap")
+-- the undercut, and the 30-day median as the usual price
+ns.SetOperationField("Cheap mats", "floorMin", 0)
+ns.SetOperationField("Cheap mats", "undercut", 5)
+p = ns.PlanPrice(2589, { cheapest = 150, quantity = 4 })
+assert(p.price == 145 and p.why == "$5 under the cheapest", p.why)
+ns.SetOperationField("Cheap mats", "basis", "month")
+assert(ns.PlanPrice(2589, nil).usual == 140)
+ns.SetOperationField("Cheap mats", "capPct", 200)
+p = ns.PlanPrice(2589, { cheapest = 900, quantity = 4 })
+assert(p.price == 280 and p.why == "The cheapest is far above usual: 200% of the usual price", p.why)
+-- a rule it lacks (saved before the rule was added) is Default's
+AzerothDigestDB.operations["Cheap mats"].capPct = nil
+assert(ns.OperationRules("Cheap mats").capPct == 150)
+-- an item in two groups: the first by name with an operation, and a warning
+ns.NewGroup("Alchemy"); ns.ChangeGroupItems("Alchemy", { 2589 })
+ns.NewOperation("Pots"); ns.SetGroupOperation("Alchemy", "Pots")
+local _, opName, from, otherGroup, otherOp = ns.OperationFor(2589)
+assert(opName == "Pots" and from == "Alchemy" and otherGroup == "Herbs" and otherOp == "Cheap mats")
+local opLine, warning = ns.OperationLines(ns.PlanPrice(2589, nil))
+assert(opLine == "Operation: Pots (group Alchemy)" and warning == "It is also in Herbs, which uses Cheap mats", warning)
+-- a group on Default doesn't count
+ns.SetGroupOperation("Alchemy", "default")
+assert(AzerothDigestDB.groups.Alchemy.operation == nil)
+_, opName, from, otherGroup = ns.OperationFor(2589)
+assert(opName == "Cheap mats" and from == "Herbs" and otherGroup == nil)
+-- a new one copies another's rules
+assert(ns.NewOperation("Mats 2", "Cheap mats") and ns.OperationRules("Mats 2").undercut == 5)
+assert(ns.OperationRules("Pots").undercut == 1, "Default's, without one to copy")
+-- /azdg op: the list, with the groups on each, and one's rules
+slash("op")
+assert(said("operations:") and said("  Default - Alchemy") and said("  Cheap mats - Herbs") and said("  Pots"))
+slash("op cheap mats")
+assert(said("Cheap mats, used by Herbs") and said("  Usual price: the 30-day median") and said("  Undercut by: 5c"))
+slash("op nope"); assert(said("no operation called nope"))
+-- renamed, its groups follow; deleted, they go back to Default
+assert(ns.RenameOperation("Cheap mats", "Mats") == "Mats" and AzerothDigestDB.groups.Herbs.operation == "Mats")
+assert(ns.DeleteOperation("mats") == "Mats" and AzerothDigestDB.groups.Herbs.operation == nil)
+assert(select(2, ns.OperationFor(2589)) == "Default")
+ns.DeleteOperation("Pots"); ns.DeleteOperation("Mats 2"); ns.DeleteGroup("Alchemy")
+assert(#ns.OperationNames() == 1)
+-- money typed in, and shown for typing
+assert(ns.ParseMoney("1g 20s 5c") == 12005 and ns.ParseMoney("20S") == 2000 and ns.ParseMoney("125") == 125)
+assert(ns.ParseMoney("3g5c") == 30005 and ns.ParseMoney("") == nil and ns.ParseMoney("1x") == nil)
+assert(ns.ParseMoney("5c1g") == nil, "gold, silver, copper in that order")
+assert(ns.PlainMoney(12005) == "1g 20s 5c" and ns.PlainMoney(0) == "0c" and ns.PlainMoney(30000) == "3g")
 -- your bags: grouped, unbound items, counted across stacks
 env.bags = { [0] = { { itemID = 2589, stackCount = 20 }, { itemID = 2589, stackCount = 5 }, false,
 	{ itemID = 765, stackCount = 3 } }, [1] = { { itemID = 2592, stackCount = 2 }, { itemID = 2592, isBound = true } } }
@@ -829,6 +901,22 @@ assert(dlSell.WhyOf(r) == "Theirs. Azeroth Digest's usual price: $126.", dlSell.
 dlSell.edit = { unit = 500 }
 assert(dlSell.WhyOf(r) == "Theirs.", "a typed price is the player's")
 dlSell.edit = nil
+-- a group's operation: the floor instead of holding, the cap with no one selling, and it's named
+local ops = AzerothDigestDB.operations
+ops.Mats = { floorPct = 50, floorMin = 130, capPct = 200, under = "floor", none = "cap" }
+AzerothDigestDB.groups.Herbs.operation = "Mats"
+-- Linen Cloth: floor 130 (50% of 140 is 70, at least 130), usual 130, cap 260
+decided = { fresh = true, lowest = 120, unit = 119 }
+r.d = dlSell.Decide(r)
+assert(r.d.unit == 130 and r.d.azdg == "floor" and not r.d.far and r.d.hint == "under AZDG floor: at floor")
+assert(dlSell.WhyOf(r) == "$130 each: the cheapest one up ($120) is under Azeroth Digest's floor ($130, 50% of the"
+	.. " 30-day median, at least $130), so the floor. Operation: Mats.", dlSell.WhyOf(r))
+decided = { fresh = true, none = true }
+r.d = dlSell.Decide(r)
+assert(r.d.unit == 260 and r.d.hint == "no one else selling: AZDG cap")
+assert(dlSell.WhyOf(r) == "$260 each: no one else is selling it, so Azeroth Digest's cap (200% of the usual $130)."
+	.. " Operation: Mats.", dlSell.WhyOf(r))
+AzerothDigestDB.groups.Herbs.operation, ops.Mats = nil, nil
 -- left alone: before the search, yours, failed, a random-suffix variant, no history
 for _, case in ipairs({
 	{ r = r, d = { saved = "2 h", unit = 100 }, unit = 100 },
@@ -1250,7 +1338,7 @@ boot({ data = withDigest(full), dui = 13, duiLook = true, saved = { groups = { H
 slash("")
 local F = AzerothDigestFrame
 assert(env.skinned[1].frame == F and env.skinned[1].opts.window, "Daylight UI's window shell")
-assert(F.Tabs == nil and #F.tabButtons == 4, "its own tabs, not the game's")
+assert(F.Tabs == nil and #F.tabButtons == 5, "its own tabs, not the game's")
 local function tabOn(i) return F.tabButtons[i].Underline.shown end
 assert(tabOn(1) and not tabOn(2) and same(F.tabButtons[1].Text.color, env.accent), "the open tab: accent, underlined")
 assert(same(F.tabButtons[2].Text.color, { 0.9, 0.9, 0.9 }), "the others: text color")
@@ -1288,5 +1376,93 @@ env.accent, env.font = { 0, 0.6, 1 }, "Fonts\\Other.ttf"
 env.duiOn.StyleChanged()
 assert(same(F.tabButtons[2].Text.color, env.accent) and same(herbs.Selected.rgba, env.accent), "new accent")
 assert(F.Status.font == "Fonts\\Other.ttf" and #env.skinned == 2, "new font, the shell again")
+
+-- 11. the Operations tab, and a group's operation on the Groups tab (in Daylight UI's look: its menus and boxes)
+ns = boot({ data = DATA, dui = 13, duiLook = true,
+	saved = { groups = { Herbs = { items = { [2589] = true, [2592] = true } }, Cloth = { items = {} } } } })
+slash("window operations")
+local function input(hint)
+	for _, w in ipairs(env.widgets) do if w.opts and w.opts.hint == hint and not w.opts.search then return w end end
+end
+local function opInputs()
+	local out = {}
+	for _, w in ipairs(env.widgets) do if w.kind == "EditBox" and w.opts and not w.opts.search then out[#out + 1] = w end end
+	return out
+end
+-- Default first, its rules filled in: floor %, floor at least, cap %, undercut
+assert(find("Default", "FontString") and find("For groups without an operation of their own: Cloth, Herbs", "FontString"))
+local boxes = opInputs()
+assert(#boxes == 4 and boxes[1].text == "90" and boxes[2].text == "0c" and boxes[3].text == "150" and boxes[4].text == "1c",
+	boxes[1].text .. " " .. boxes[2].text)
+assert(not find("Rename", "Button").enabled and not find("Delete", "Button").enabled, "Default stays")
+assert(find("Priced by it:\nLinen Cloth: usual $126, floor $126, cap $189\nitem 2592: usual $412, floor $387, cap $618",
+	"FontString"), "its groups' items, priced")
+-- New: a copy of the chosen one, named in a dialog
+click("New")
+assert(env.popup.which == "AZDG_NEW_OPERATION" and env.popup.arg == "Default")
+assert(accept("default"), "taken: the dialog stays")
+assert(not accept("Herbs op"))
+assert(find("Herbs op", "FontString") and find("Used by no group yet", "FontString") and find("Rename", "Button").enabled)
+assert(find("No group uses it yet: pick it for a group on the Groups tab.", "FontString"))
+-- typing a rule: saved when it's good, the box left as typed; a bad one says why
+boxes = opInputs()
+boxes[1].opts.onChange("50")
+assert(AzerothDigestDB.operations["Herbs op"].floorPct == 50 and boxes[1].text == "90", "saved, not refilled")
+boxes[2].opts.onChange("1g 2")
+assert(find("Floor at least: type money like 1g 20s 5c", "FontString"))
+boxes[2].opts.onChange("2s")
+assert(AzerothDigestDB.operations["Herbs op"].floorMin == 200)
+assert(not find("Floor at least: type money like 1g 20s 5c", "FontString"), "the complaint goes")
+boxes[3].opts.onChange("20")
+assert(find("Cap, % of the usual price must be from 100 to 1000.", "FontString"))
+assert(AzerothDigestDB.operations["Herbs op"].capPct == 150)
+-- a choice through Daylight UI's menu
+local underLabel = find("Hold (usual price)", "FontString")
+underLabel.parent.scripts.OnClick(underLabel.parent)
+assert(env.menu.current == "hold" and env.menu.values.floor == "Post at the floor")
+env.menu.pick("floor")
+assert(AzerothDigestDB.operations["Herbs op"].under == "floor")
+-- the Groups tab: Herbs on it, and the tab says so
+F = AzerothDigestFrame
+F.tabButtons[3].scripts.OnClick(F.tabButtons[3])
+local cloth = find("Cloth", "FontString").parent
+cloth.scripts.OnClick(cloth)
+local herbsRow = find("Herbs", "FontString").parent
+herbsRow.scripts.OnClick(herbsRow)
+local opButton
+for _, w in ipairs(env.widgets) do
+	if w.kind == "FontString" and w.text == "Default" and w.parent and w.parent.dui then opButton = w.parent end
+end
+assert(opButton, "the group's operation: Default")
+opButton.scripts.OnClick(opButton)
+assert(env.menu.keys[1] == "Default" and env.menu.keys[2] == "Herbs op" and env.menu.current == "Default")
+env.menu.pick("Herbs op")
+assert(AzerothDigestDB.groups.Herbs.operation == "Herbs op")
+-- the planner's price and the tooltip follow it
+local p = ns.PlanPrice(2589, { cheapest = 120, quantity = 1 })
+assert(p.floor == 200 and p.price == 200 and p.operation == "Herbs op")
+local function opTip(id)
+	for _, l in ipairs(ns.TooltipLines(id)) do if l[1] == "Operation" then return l[2] end end
+end
+assert(opTip(2589) == "Herbs op", opTip(2589))
+-- in Cloth too, which has another: the tooltip says it isn't Cloth's
+ns.ChangeGroupItems("Cloth", { 2589 }); ns.NewOperation("Cloth op"); ns.SetGroupOperation("Cloth", "Cloth op")
+assert(opTip(2589) == "Cloth op (Herbs uses Herbs op)", opTip(2589))
+ns.SetGroupOperation("Cloth", "Default"); ns.DeleteOperation("Cloth op"); ns.ChangeGroupItems("Cloth", { 2589 }, true)
+assert(opTip(2589) == "Herbs op" and opTip(2592) == "Herbs op")
+-- back on Operations: used by Herbs, its items priced by it, the count beside it
+F.tabButtons[4].scripts.OnClick(F.tabButtons[4])
+assert(find("Used by Herbs", "FontString"))
+assert(find("Priced by it:\nLinen Cloth: usual $200, floor $200, cap $300\nitem 2592: usual $412, floor $215, cap $618",
+	"FontString"))
+-- renamed: Herbs keeps it; deleted: Herbs is back on Default
+click("Rename")
+assert(env.popup.which == "AZDG_RENAME_OPERATION" and not accept("Mats"))
+assert(AzerothDigestDB.groups.Herbs.operation == "Mats" and find("Mats", "FontString"))
+click("Delete")
+assert(env.popup.which == "AZDG_DELETE_OPERATION" and env.popup.data == "Mats")
+StaticPopupDialogs.AZDG_DELETE_OPERATION.OnAccept(nil, env.popup.data)
+assert(AzerothDigestDB.groups.Herbs.operation == nil and AzerothDigestDB.operations.Mats == nil)
+assert(find("For groups without an operation of their own: Cloth, Herbs", "FontString"), "back on Default")
 
 io.write("\nALL OK\n")

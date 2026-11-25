@@ -8,6 +8,7 @@
 
 Core.lua
 Groups.lua
+Operations.lua
 Tooltip.lua
 UI.lua
 Window.lua
@@ -17,6 +18,7 @@ DigestTab.lua
 TrendsTab.lua
 GroupsTab.lua
 GroupImport.lua
+OperationsTab.lua
 Pricing.lua
 Auction.lua
 Planner.lua

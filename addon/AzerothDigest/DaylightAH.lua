@@ -2,11 +2,13 @@
 -- DaylightUI_AuctionHouse module), for players who sell through it. Nothing
 -- here runs without it; everyone else has the post planner (Planner.lua).
 --
---   * Its Sell tab's price follows Pricing.lua's rule once the item's search
+--   * Its Sell tab's price follows the item's operation (Operations.lua,
+--     priced by Pricing.lua) once the item's search
 --     is back: Azeroth Digest's usual price when no one else is selling,
 --     the usual price (in the warning color, to hold) when the cheapest is
 --     under the floor, the cap when it's far above. Otherwise its own
---     undercut stands, and its line saying why adds the usual price.
+--     undercut stands (an operation's undercut is the planner's only), and
+--     its line saying why adds the usual price.
 --   * The post planner docks beside its window while it's up.
 --
 -- Its Sell tab is changed through me.Wrap, as API.md says to change one of
@@ -52,12 +54,23 @@ function ns.DaylightSellPrice(r, d, ah)
 		if post and post.Round then return post.Round(copper, kind, down, r.key) end
 		return math.floor(copper)
 	end
+	local rules = b.rules
 	if d.none then
-		d.unit, d.azdg, d.far = round(b.usual, false), "none", false
-		d.hint = "no one else selling: AZDG usual"
+		if rules.none == "cap" then
+			d.unit, d.azdg, d.far = round(b.cap, true), "none", false
+			d.hint = "no one else selling: AZDG cap"
+		else
+			d.unit, d.azdg, d.far = round(b.usual, false), "none", false
+			d.hint = "no one else selling: AZDG usual"
+		end
 	elseif d.unit and d.unit < b.floor then
-		d.unit, d.azdg, d.far = round(b.usual, false), "floor", true
-		d.hint = "under AZDG floor: hold?"
+		if rules.under == "floor" then
+			d.unit, d.azdg, d.far = round(b.floor, false), "floor", false
+			d.hint = "under AZDG floor: at floor"
+		else
+			d.unit, d.azdg, d.far = round(b.usual, false), "floor", true
+			d.hint = "under AZDG floor: hold?"
+		end
 	elseif d.unit and d.unit > b.cap then
 		d.unit, d.azdg, d.far = round(b.cap, true), "cap", false
 		d.hint = "far above usual: AZDG cap"
@@ -66,21 +79,39 @@ end
 
 -- The Sell tab's sentence saying why, for a row whose price we changed
 -- (d.azdg); for one we didn't, Daylight UI's own with the usual price after.
+-- With an operation other than Default, the sentence ends naming it.
 function ns.DaylightSellWhy(d, theirs)
 	local b, m = d.azdgBasics, ns.FormatMoney
+	if not b then return theirs end
+	local r, out = b.rules, nil
+	local floorWhat = string.format("%d%% of the 30-day median", r.floorPct)
+	if r.floorMin > 0 then floorWhat = floorWhat .. ", at least " .. m(r.floorMin) end
 	if d.azdg == "none" then
-		return m(d.unit) .. " each: no one else is selling it, so Azeroth Digest's usual price"
-			.. " (the 7-day median, never under 90% of the 30-day)."
+		if r.none == "cap" then
+			out = string.format("%s each: no one else is selling it, so Azeroth Digest's cap (%d%% of the usual %s).",
+				m(d.unit), r.capPct, m(b.usual))
+		else
+			out = string.format("%s each: no one else is selling it, so Azeroth Digest's usual price (%s, never"
+				.. " under %d%% of the 30-day).", m(d.unit), ns.ChoiceText("basis", r.basis), r.floorPct)
+		end
 	elseif d.azdg == "floor" then
-		return string.format("%s each: the cheapest one up (%s) is under Azeroth Digest's floor (%s, 90%% of the"
-			.. " 30-day median), so the usual price. You may want to hold it.", m(d.unit), m(d.lowest), m(b.floor))
+		if r.under == "floor" then
+			out = string.format("%s each: the cheapest one up (%s) is under Azeroth Digest's floor (%s, %s), so the"
+				.. " floor.", m(d.unit), m(d.lowest), m(b.floor), floorWhat)
+		else
+			out = string.format("%s each: the cheapest one up (%s) is under Azeroth Digest's floor (%s, %s), so the"
+				.. " usual price. You may want to hold it.", m(d.unit), m(d.lowest), m(b.floor), floorWhat)
+		end
 	elseif d.azdg == "cap" then
-		return string.format("%s each: the cheapest one up (%s) is far above usual, so Azeroth Digest's cap"
-			.. " (150%% of the usual %s).", m(d.unit), m(d.lowest), m(b.usual))
-	elseif b and type(theirs) == "string" then
-		return theirs .. " Azeroth Digest's usual price: " .. m(b.usual) .. "."
+		out = string.format("%s each: the cheapest one up (%s) is far above usual, so Azeroth Digest's cap"
+			.. " (%d%% of the usual %s).", m(d.unit), m(d.lowest), r.capPct, m(b.usual))
+	elseif type(theirs) == "string" then
+		out = theirs .. " Azeroth Digest's usual price: " .. m(b.usual) .. "."
+	else
+		return theirs
 	end
-	return theirs
+	if b.group then out = out .. " Operation: " .. b.operation .. "." end
+	return out
 end
 
 local function wrapSellPage()

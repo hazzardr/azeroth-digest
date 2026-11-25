@@ -3,7 +3,7 @@
 -- its history and its cheapest listing now (Auction.lua). It only plans:
 -- you post by hand for now.
 --
--- The price is Pricing.lua's rule. With Daylight UI's auction house, its
+-- The price is Pricing.lua's, by the item's operation (Operations.lua). With Daylight UI's auction house, its
 -- Sell tab has the same prices (DaylightAH.lua), so the panel starts closed
 -- beside it.
 
@@ -107,6 +107,9 @@ local function initRow(row, r)
 				GameTooltip:AddDoubleLine("Usual", ns.FormatMoney(p.usual))
 				GameTooltip:AddDoubleLine("Floor", ns.FormatMoney(p.floor))
 				GameTooltip:AddDoubleLine("Cap", ns.FormatMoney(p.cap))
+				local opLine, warning = ns.OperationLines(p)
+				if opLine then GameTooltip:AddLine(opLine, 0.6, 0.6, 0.6) end
+				if warning then GameTooltip:AddLine(warning, 1, 0.6, 0.2, true) end
 				local note = timingNote(AD.GetStats(self.r.id))
 				if note then GameTooltip:AddLine(note, 0.6, 0.6, 0.6) end
 			end
@@ -319,6 +322,7 @@ ns.Auction.WhenClosed(function()
 end)
 
 ns.WhenGroupsChanged(function() refresh() end)
+ns.WhenOperationsChanged(function() refresh() end)
 
 ns.commands.planner = {
 	help = "planner - show or hide the post planner beside the auction house",

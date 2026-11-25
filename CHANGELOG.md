@@ -6,6 +6,19 @@ Notable changes to azeroth-digest. The format follows
 
 ## [Unreleased]
 
+## [0.17.0] - 2026-11-24
+
+### Added
+
+- Operations in the addon: price rules that groups share, for the post
+  planner and Daylight UI's Sell tab. Each sets the usual price (7-day,
+  30-day or last day's median), the floor (a % of the 30-day median and a
+  minimum), the cap, the undercut, and what to do when the cheapest is under
+  the floor or no one else is selling. A new Operations tab edits them, the
+  Groups tab picks a group's, item tooltips name it, and `/azdg op` lists
+  them. Default has the rules the addon had, so prices stay the same until
+  you change them.
+
 ## [0.16.0] - 2026-11-24
 
 ### Added
@@ -504,7 +517,8 @@ prices and links each user's characters and professions.
 - **Releases** publish `azeroth-digest_Linux_x86_64.tar.gz` and a checksums
   file to Forgejo.
 
-[Unreleased]: https://code.brihome.me/brian/azeroth-digest/compare/v0.16.0...HEAD
+[Unreleased]: https://code.brihome.me/brian/azeroth-digest/compare/v0.17.0...HEAD
+[0.17.0]: https://code.brihome.me/brian/azeroth-digest/compare/v0.16.0...v0.17.0
 [0.16.0]: https://code.brihome.me/brian/azeroth-digest/compare/v0.15.0...v0.16.0
 [0.15.0]: https://code.brihome.me/brian/azeroth-digest/compare/v0.14.1...v0.15.0
 [0.14.1]: https://code.brihome.me/brian/azeroth-digest/compare/v0.14.0...v0.14.1

@@ -10,7 +10,7 @@ local LIST_WIDTH = 190
 
 local panel           -- the tab's frame, once built
 local selected        -- the chosen group's saved name, or nil
-local groupBox, items, empty, dropZone, renameButton, deleteButton, exportButton
+local groupBox, items, empty, dropZone, renameButton, deleteButton, exportButton, opDropdown
 
 local function settings()
 	AzerothDigestDB.groupsTab = AzerothDigestDB.groupsTab or {}
@@ -64,6 +64,8 @@ local function refreshGroups()
 	renameButton:SetEnabled(selected ~= nil)
 	deleteButton:SetEnabled(selected ~= nil)
 	exportButton:SetEnabled(selected ~= nil)
+	opDropdown:Refresh()
+	opDropdown.frame:SetEnabled(selected ~= nil)
 end
 
 local function refresh()
@@ -192,9 +194,27 @@ local function build(p)
 	local starterButton
 	starterButton = button(p, "Starter", 62, function() ns.ShowStarterMenu(starterButton) end)
 	starterButton:SetPoint("LEFT", exportButton, "RIGHT", 2, 0)
+	-- The chosen group's operation (Operations.lua), above the buttons.
+	local opLabel = ns.UI.Text(p, "small", "label")
+	opLabel:SetText("Operation")
+	opLabel:SetPoint("BOTTOMLEFT", p, "BOTTOMLEFT", 4, 58)
+	opDropdown = ns.UI.Dropdown(p, LIST_WIDTH - 70, {
+		items = function()
+			local out = {}
+			for i, name in ipairs(ns.OperationNames()) do out[i] = { key = name, label = name } end
+			return out
+		end,
+		current = function() return selected and ns.GroupOperation(selected) or ns.DEFAULT_OPERATION end,
+		pick = function(key)
+			if not selected then return end
+			local ok, why = ns.SetGroupOperation(selected, key)
+			if not ok then ns.Print(why) end
+		end,
+	})
+	opDropdown.frame:SetPoint("BOTTOMRIGHT", p, "BOTTOMLEFT", LIST_WIDTH, 52)
 	groupBox = ns.ScrollList(p, initGroupRow)
 	groupBox:SetPoint("TOPLEFT", p, "TOPLEFT", 2, -2)
-	groupBox:SetPoint("BOTTOMRIGHT", p, "BOTTOMLEFT", LIST_WIDTH, 54)
+	groupBox:SetPoint("BOTTOMRIGHT", p, "BOTTOMLEFT", LIST_WIDTH, 84)
 
 	-- The chosen group's items.
 	items = ns.CreateItemTable(p, {
@@ -245,4 +265,5 @@ ns.WhenGroupsChanged(function(what, name, old)
 	if what == "rename" and selected == old then selected = name end
 	refresh()
 end)
+ns.WhenOperationsChanged(function() refresh() end)
 

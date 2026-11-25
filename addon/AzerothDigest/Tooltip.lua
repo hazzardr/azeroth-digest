@@ -39,6 +39,13 @@ function ns.TooltipLines(itemID)
 	end
 	local groups = AD.GroupsOf(itemID)
 	if #groups > 0 then out[#out + 1] = { #groups == 1 and "Group" or "Groups", table.concat(groups, ", ") } end
+	-- its operation, unless Default; and another of its groups with a different one
+	if #groups > 1 or (groups[1] and ns.GroupOperation(groups[1]) ~= ns.DEFAULT_OPERATION) then
+		local _, op, _, otherGroup, otherOp = ns.OperationFor(itemID)
+		if op ~= ns.DEFAULT_OPERATION then
+			out[#out + 1] = { "Operation", op .. (otherGroup and string.format(" (%s uses %s)", otherGroup, otherOp) or "") }
+		end
+	end
 	if #out > 0 and stats then
 		local age = AD.DataAge()
 		if age and age > STALE_AFTER then

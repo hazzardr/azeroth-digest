@@ -60,7 +60,28 @@ font, accent color and window opacity, and its buttons and menus.
   offers (Cloth, Herbs, Metal & Stone, Potions and other kinds of trade
   goods and consumables, with only the items it has history for), or from
   your digest's crafts or materials. If you have a group of that name, it
-  adds the items to it.
+  adds the items to it. **Operation**, above the buttons, picks the
+  group's price rules (see the Operations tab).
+
+- **Operations**: price rules that your groups share, for the post planner
+  and Daylight UI's Sell tab. **Default** prices every group that doesn't
+  pick another; New copies the chosen operation's rules, and deleting one
+  puts its groups back on Default. Each operation has:
+
+  - **Usual price**: the 7-day median, the 30-day median, or the last day's.
+  - **Floor**: a % of the 30-day median, and a price it never goes under
+    (typed like `1g 20s 5c`), for cheap materials.
+  - **Cap**: a % of the usual price.
+  - **Undercut by**: how far under the cheapest listing to post. Daylight
+    UI's Sell tab keeps its own undercut.
+  - **Cheapest under the floor**: hold at the usual price, or post at the
+    floor.
+  - **No one else selling**: post at the usual price, or at the cap.
+
+  Under the rules are the groups that use it and a few of their items
+  priced by it. An item in several groups uses the first of them, by name,
+  whose operation isn't Default; its tooltip names the operation, and says
+  so when another of its groups has a different one.
 
 - **Ledger**: what you posted, cancelled, bought and sold at the auction
   house, and what expired, with the price each and in all and the
@@ -93,7 +114,8 @@ and a price to post each at. **Scan** finds each one's cheapest listing
 now, one search at a time as the auction house allows; click an item to
 search it again. It only plans: you post by hand for now.
 
-The price comes from the item's history:
+The price comes from the item's history, by its group's operation (the
+Operations tab). Default's rules:
 
 - **Usual**: the 7-day median, but never under the floor.
 - **Floor**: 90% of the 30-day median.
@@ -110,7 +132,7 @@ button beside the auction house opens it again.
 ### With Daylight UI's auction house
 
 If you sell through Daylight UI's own auction house window, its Sell tab
-gets the same rule once an item's search is back. With no one else selling,
+gets the same rules once an item's search is back. With no one else selling,
 it uses the usual price from the bot's history. If the cheapest listing is
 under the floor, it posts at the usual price in the warning color (you may
 prefer to hold), and a price far above usual is capped. Otherwise Daylight
@@ -133,6 +155,8 @@ one does, the Sell tab goes back to its own prices.
 - `/azdg group add <name> <items>`, `/azdg group remove <name> <items>`:
   shift-click the items into the chat line after the name.
 - `/azdg group <name>`: a group's items with their 30-day median and trend.
+- `/azdg op`: your operations and the groups on each. `/azdg op <name>`: an
+  operation's rules. Change them on the window's Operations tab.
 - `/azdg planner`: show or hide the post planner, with the auction house open.
 - `/azdg ledger`: how many entries the ledger keeps, and the newest. The game
   saves them when you log out or `/reload`.
