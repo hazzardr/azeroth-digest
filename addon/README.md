@@ -85,8 +85,8 @@ font, accent color and window opacity, and its buttons and menus.
 
   Under the rules are the groups that use it and a few of their items
   priced by it, with what their materials cost. An item in several groups uses the first of them, by name,
-  whose operation isn't Default; its tooltip names the operation, and says
-  so when another of its groups has a different one.
+  whose operation isn't Default; the post planner's tooltip names the
+  operation, and says so when another of its groups has a different one.
 
 - **Ledger**: what you posted, cancelled, bought and sold at the auction
   house, and what expired, with the price each and in all and the

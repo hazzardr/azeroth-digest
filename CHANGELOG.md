@@ -15,8 +15,8 @@ Notable changes to azeroth-digest. The format follows
   30-day or last day's median), the floor (a % of the 30-day median and a
   minimum), the cap, the undercut, and what to do when the cheapest is under
   the floor or no one else is selling. A new Operations tab edits them, the
-  Groups tab picks a group's, item tooltips name it, and `/azdg op` lists
-  them. Default has the rules the addon had, so prices stay the same until
+  Groups tab picks a group's, the planner's tooltip names it, and
+  `/azdg op` lists them. Default has the rules the addon had, so prices stay the same until
   you change them.
 - A floor at the materials for operations: never post a craft under what
   its materials cost plus a %, after the auction house's cut. The addon data

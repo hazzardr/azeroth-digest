@@ -1450,12 +1450,12 @@ assert(p.floor == 200 and p.price == 200 and p.operation == "Herbs op")
 local function opTip(id)
 	for _, l in ipairs(ns.TooltipLines(id)) do if l[1] == "Operation" then return l[2] end end
 end
-assert(opTip(2589) == "Herbs op", opTip(2589))
--- in Cloth too, which has another: the tooltip says it isn't Cloth's
+-- item tooltips name the group, not the operation (the planner's tooltip does)
+assert(opTip(2589) == nil, opTip(2589))
 ns.ChangeGroupItems("Cloth", { 2589 }); ns.NewOperation("Cloth op"); ns.SetGroupOperation("Cloth", "Cloth op")
-assert(opTip(2589) == "Cloth op (Herbs uses Herbs op)", opTip(2589))
+assert(opTip(2589) == nil, opTip(2589))
 ns.SetGroupOperation("Cloth", "Default"); ns.DeleteOperation("Cloth op"); ns.ChangeGroupItems("Cloth", { 2589 }, true)
-assert(opTip(2589) == "Herbs op" and opTip(2592) == "Herbs op")
+assert(opTip(2589) == nil and opTip(2592) == nil)
 -- back on Operations: used by Herbs, its items priced by it, the count beside it
 F.tabButtons[4].scripts.OnClick(F.tabButtons[4])
 assert(find("Used by Herbs", "FontString"))
