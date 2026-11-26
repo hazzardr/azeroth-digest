@@ -24,10 +24,18 @@ Notable changes to azeroth-digest. The format follows
   materials at their 7-day median (or a vendor's price), from the cheapest
   recipe. Item tooltips show it as Materials.
 
+### Changed
+
+- The post planner's tooltip is shorter: the usual price, floor and cap,
+  without the sentence on how the price was picked (an orange price still
+  means you may prefer to hold).
+
 ### Fixed
 
 - The addon's Trends tab search of all items no longer flips between its
   matches and other results while item names load.
+- The post planner no longer cuts off prices: its Cheapest now and Post at
+  columns are wider.
 
 ## [0.16.0] - 2026-11-24
 
