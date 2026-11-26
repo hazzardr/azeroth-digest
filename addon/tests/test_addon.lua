@@ -156,6 +156,7 @@ function fakeUI()
 		PostItem = function() end,
 		CancelAuction = function() end,
 		GetNumOwnedAuctions = function() return #env.owned end,
+		QueryOwnedAuctions = function() env.ownedQueries = (env.ownedQueries or 0) + 1 end,
 		GetOwnedAuctionInfo = function(i) return env.owned[i] end,
 		GetItemKeyInfo = function(key) return { isCommodity = key.itemID ~= 2592 } end,
 	}
@@ -804,10 +805,39 @@ local planner = AzerothDigestPlanner
 assert(planner and planner:IsShown() and planner.parent == UIParent, "its own window, beside the game's")
 local plist
 for _, w in ipairs(env.widgets) do if w.template == "WowScrollBoxList" and w.parent == planner then plist = w end end
-local function plannerRow(i) local c = plist.rows[i].cells return c[1].text .. "|" .. c[2].text .. "|" .. c[3].text .. "|" .. c[4].text end
-assert(#plist.rows == 2 and plannerRow(1) == "item 2592|2||$412" and plannerRow(2) == "Linen Cloth|25||$126",
+local function plannerRow(i)
+	local c, out = plist.rows[i].cells, {}
+	for j = 1, 5 do out[j] = c[j].text end
+	return table.concat(out, "|")
+end
+assert(#plist.rows == 2 and plannerRow(1) == "item 2592|2|2||$412" and plannerRow(2) == "Linen Cloth|25|25||$126",
 	plannerRow(1) .. " " .. plannerRow(2))
 assert(find("2 items, 0 scanned", "FontString"))
+-- how many to post: all of it by Default. Your auctions were asked for as it opened, with nothing else asking.
+assert(env.ownedQueries == 1, "your auctions asked for")
+ns.NewOperation("Stock"); ns.SetOperationField("Stock", "keep", 5); ns.SetOperationField("Stock", "postCap", 30)
+assert(not ns.SetOperationField("Stock", "keep", -1) and not ns.SetOperationField("Stock", "postCap", 1.5))
+ns.SetGroupOperation("Herbs", "Stock")
+-- at most 30 up needs yours, not read yet: waiting
+assert(plannerRow(1) == "item 2592|2|0||$412" and plannerRow(2) == "Linen Cloth|25|...||$126", plannerRow(2))
+-- read (whoever asked): 12 Linen Cloth up, and a sold lot that isn't any more. 25, less 5 kept, and 18 more of 30.
+env.owned = { { itemKey = { itemID = 2589 }, quantity = 8, status = 0 }, { itemKey = { itemID = 2589 }, quantity = 4 },
+	{ itemKey = { itemID = 2589 }, quantity = 6, status = 1 } }
+fire("OWNED_AUCTIONS_UPDATED")
+assert(ns.Auction.Owned(2589) == 12 and ns.Auction.Owned(2592) == 0)
+assert(plannerRow(2) == "Linen Cloth|25|18||$126" and plannerRow(1) == "item 2592|2|0||$412", plannerRow(2))
+assert(same(plist.rows[1].cells[3].color, ns.UI.Color("off")), "none to post: greyed")
+GameTooltip.lines = {}
+plist.rows[2].scripts.OnEnter(plist.rows[2])
+assert(table.concat(GameTooltip.lines, "|"):find("Post 18 of 25: keeping 5, 12 of at most 30 up", 1, true))
+-- posting or cancelling one asks again
+fire("AUCTION_HOUSE_AUCTION_CREATED", 99)
+assert(env.ownedQueries == 2, "asked again")
+assert(ns.PlanQuantity(10, { keep = 0, postCap = 0 }, nil).post == 10 and not ns.PlanQuantity(10, { keep = 0, postCap = 0 }).why)
+assert(ns.PlanQuantity(3, { keep = 5, postCap = 0 }).post == 0)
+ns.SetGroupOperation("Herbs", "Default"); ns.DeleteOperation("Stock")
+env.owned = {}; fire("OWNED_AUCTIONS_UPDATED")
+assert(plannerRow(2) == "Linen Cloth|25|25||$126", plannerRow(2))
 -- Scan: one search at a time, waiting for the throttle
 env.throttleReady = false
 click("Scan")
@@ -818,7 +848,7 @@ assert(#env.searches == 1 and env.searches[1].id == 2592 and env.searches[1].sep
 -- 2592 is an item (its auctions priced by the stack); then Linen Cloth's search goes
 env.auctions[2592] = { { buyoutAmount = 900, quantity = 2 }, { bidAmount = 10, quantity = 1 } }
 fire("ITEM_SEARCH_RESULTS_UPDATED", { itemID = 2592 })
-assert(plannerRow(1) == "item 2592|2|$450|$449", plannerRow(1))
+assert(plannerRow(1) == "item 2592|2|2|$450|$449", plannerRow(1))
 assert(#env.searches == 2 and env.searches[2].id == 2589)
 -- results for another item don't count for it
 fire("COMMODITY_SEARCH_RESULTS_UPDATED", 765)
@@ -826,19 +856,19 @@ assert(plannerRow(2):find("|%.%.%.|"), "still waiting")
 env.commodities[2589] = { { unitPrice = 150, quantity = 10 }, { unitPrice = 120, quantity = 3, containsOwnerItem = true },
 	{ unitPrice = 120, quantity = 1 } }
 fire("COMMODITY_SEARCH_RESULTS_UPDATED", 2589)
-assert(plannerRow(2) == "Linen Cloth|25|$120 (yours)|$120", plannerRow(2))
+assert(plannerRow(2) == "Linen Cloth|25|25|$120 (yours)|$120", plannerRow(2))
 assert(find("2 items, 2 scanned", "FontString"))
 -- Scan again only searches what isn't scanned; a click on a row searches it again, and no answer gives up
 click("Scan"); assert(#env.searches == 2)
 plist.rows[2].scripts.OnClick(plist.rows[2])
 assert(#env.searches == 3 and plannerRow(2):find("|%.%.%.|"))
 for _, fn in ipairs(env.timers) do fn() end
-assert(plannerRow(2) == "Linen Cloth|25|$120 (yours)|$120", "timed out: the last result stays")
+assert(plannerRow(2) == "Linen Cloth|25|25|$120 (yours)|$120", "timed out: the last result stays")
 -- under the floor: hold, in the warning color
 env.commodities[2589] = { { unitPrice = 100, quantity = 10 } }
 plist.rows[2].scripts.OnClick(plist.rows[2])
 fire("COMMODITY_SEARCH_RESULTS_UPDATED", 2589)
-assert(plannerRow(2) == "Linen Cloth|25|$100|$126" and same(plist.rows[2].cells[4].color, { 1, 0.6, 0.2 }))
+assert(plannerRow(2) == "Linen Cloth|25|25|$100|$126" and same(plist.rows[2].cells[5].color, { 1, 0.6, 0.2 }))
 -- the hover: the usual price, floor and cap, not why (the orange price says hold); the bags changing lists them again
 GameTooltip.lines = {}
 plist.rows[2].scripts.OnEnter(plist.rows[2])
@@ -872,6 +902,7 @@ local dlSell = {
 		return d
 	end,
 	WhyOf = function() return "Theirs." end,
+	Amount = function(r) return r.have end,
 	Kind = function(_, classID) return classID == 4 and "item" or "commodity" end,
 }
 local dlPost = { Round = function(c, kind, down)
@@ -956,6 +987,25 @@ assert(AzerothDigestDB.planner.hidden and AzerothDigestDB.planner.daylightOpen, 
 DaylightUIAuctionHouse:Show(); holder.scripts.OnShow(holder)
 assert(dockedTo() == DaylightUIAuctionHouse and planner:IsShown(), "back beside Daylight UI's, open there")
 DaylightUIAuctionHouse = nil
+-- how many its Sell tab starts at: its own, unless keep or at most up is set; then what they leave, and why
+local q = { key = "2589", itemID = 2589, classID = 7, have = 30, d = {} }
+assert(dlSell.Amount(q) == 30 and not q.azdgQuantity and dlSell.WhyOf(q) == "Theirs.", "Default: its own")
+ops.Mats = { keep = 10 }
+AzerothDigestDB.groups.Herbs.operation = "Mats"
+assert(dlSell.Amount(q) == 20 and dlSell.WhyOf(q) == "Theirs. Post 20 of 30: keeping 10.", dlSell.WhyOf(q))
+dlSell.edit = { qty = 5 }
+assert(dlSell.WhyOf(q) == "Theirs.", "an amount typed is the player's")
+dlSell.edit = nil
+-- at most 25 up: before your auctions are read, its own; then 8 up leaves 17
+ops.Mats.postCap = 25
+env.owned = {}
+fire("AUCTION_HOUSE_CLOSED"); fire("AUCTION_HOUSE_SHOW")
+assert(dlSell.Amount(q) == 30, "not read yet: its own")
+-- read by Daylight UI on the same event, before ours hears it: read then
+env.owned = { { itemKey = { itemID = 2589 }, quantity = 8 } }
+assert(dlSell.Amount(q) == 17 and dlSell.WhyOf(q) == "Theirs. Post 17 of 30: keeping 10, 8 of at most 25 up.",
+	dlSell.WhyOf(q))
+AzerothDigestDB.groups.Herbs.operation, ops.Mats, env.owned = nil, nil, {}
 -- without its auction house module: no wrap, and nothing breaks
 boot({ data = DATA, dui = 13 })
 
@@ -1397,11 +1447,11 @@ local function opInputs()
 	for _, w in ipairs(env.widgets) do if w.kind == "EditBox" and w.opts and not w.opts.search then out[#out + 1] = w end end
 	return out
 end
--- Default first, its rules filled in: floor %, floor at least, materials plus %, cap %, undercut
+-- Default first, its rules filled in: floor %, floor at least, materials plus %, cap %, undercut, keep, at most up
 assert(find("Default", "FontString") and find("For groups without an operation of their own: Cloth, Herbs", "FontString"))
 local boxes = opInputs()
-assert(#boxes == 5 and boxes[1].text == "90" and boxes[2].text == "0c" and boxes[3].text == "10" and boxes[4].text == "150"
-	and boxes[5].text == "1c", boxes[1].text .. " " .. boxes[2].text)
+assert(#boxes == 7 and boxes[1].text == "90" and boxes[2].text == "0c" and boxes[3].text == "10" and boxes[4].text == "150"
+	and boxes[5].text == "1c" and boxes[6].text == "0" and boxes[7].text == "0", boxes[1].text .. " " .. boxes[2].text)
 assert(not find("Rename", "Button").enabled and not find("Delete", "Button").enabled, "Default stays")
 assert(find("Priced by it:\nLinen Cloth: usual $126, floor $126, cap $189\nitem 2592: usual $412, floor $387, cap $618",
 	"FontString"), "its groups' items, priced")

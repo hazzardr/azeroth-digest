@@ -10,8 +10,8 @@ local UI = ns.UI
 local LIST_WIDTH = 190
 local LABEL_WIDTH = 220
 local CONTROL_WIDTH = 180
-local LINE = 30
-local SAMPLES = 6
+local LINE = 26 -- 11 rules, the notes and the samples fit the window
+local SAMPLES = 4
 
 local panel
 local selected -- the chosen operation's saved name

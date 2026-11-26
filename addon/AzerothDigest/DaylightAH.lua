@@ -9,6 +9,8 @@
 --     under the floor, the cap when it's far above. Otherwise its own
 --     undercut stands (an operation's undercut is the planner's only), and
 --     its line saying why adds the usual price.
+--   * Its Sell tab's "How many" starts at what the operation's keep and
+--     postCap leave, when either is set.
 --   * The post planner docks beside its window while it's up.
 --
 -- Its Sell tab is changed through me.Wrap, as API.md says to change one of
@@ -113,6 +115,22 @@ function ns.DaylightSellWhy(d, theirs)
 	return out
 end
 
+-- How many the Sell tab starts at: with keep or postCap set, no more than
+-- the item's operation leaves (PlanQuantity); else Daylight UI's own (what
+-- you last posted of it, or all of it). The plan is kept on the row for the
+-- sentence saying why.
+function ns.DaylightSellAmount(r, theirs)
+	r.azdgQuantity = nil
+	local id, have = r.itemID, r.have
+	if type(id) ~= "number" or type(have) ~= "number" then return theirs end
+	local rules = ns.OperationFor(id)
+	if rules.keep == 0 and rules.postCap == 0 then return theirs end
+	local q = ns.PlanQuantity(have, rules, ns.Auction.Owned(id))
+	if not q then return theirs end -- your auctions not read yet
+	r.azdgQuantity = q
+	return type(theirs) == "number" and math.min(theirs, q.post) or q.post
+end
+
 local function wrapSellPage()
 	local ok, mod = pcall(DaylightUI.GetModule, DaylightUI, "AuctionHouse")
 	local ah = ok and type(mod) == "table" and mod.ns
@@ -123,13 +141,23 @@ local function wrapSellPage()
 		if type(r) == "table" then ns.DaylightSellPrice(r, d, ah) end
 		return d
 	end)
+	if type(sell.Amount) == "function" then
+		me.Wrap(sell, "Amount", function(original, r, ...)
+			local theirs = original(r, ...)
+			if type(r) ~= "table" then return theirs end
+			return ns.DaylightSellAmount(r, theirs)
+		end)
+	end
 	if type(sell.WhyOf) == "function" then
 		me.Wrap(sell, "WhyOf", function(original, r, ...)
-			local theirs = original(r, ...)
-			local d = type(r) == "table" and r.d
-			-- a price the player typed is theirs to explain
-			if type(d) ~= "table" or not d.azdgBasics or (sell.edit and sell.edit.unit) then return theirs end
-			return ns.DaylightSellWhy(d, theirs)
+			local out = original(r, ...)
+			if type(r) ~= "table" then return out end
+			local d, edit = r.d, sell.edit
+			-- a price or amount the player typed is theirs to explain
+			if type(d) == "table" and d.azdgBasics and not (edit and edit.unit) then out = ns.DaylightSellWhy(d, out) end
+			local q = r.azdgQuantity
+			if q and q.why and type(out) == "string" and not (edit and edit.qty) then out = out .. " " .. q.why .. "." end
+			return out
 		end)
 	end
 end

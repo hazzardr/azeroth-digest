@@ -6,6 +6,15 @@ Notable changes to azeroth-digest. The format follows
 
 ## [Unreleased]
 
+## [0.18.0] - 2026-11-25
+
+### Added
+
+- Quantity rules for addon operations: **Keep in your bags** and **At most
+  up at once**. The post planner has a To post column with how many to
+  post, from what you have and what you already have up, and Daylight UI's
+  Sell tab starts its How many there. Both are off in Default.
+
 ## [0.17.0] - 2026-11-24
 
 ### Added
@@ -535,7 +544,8 @@ prices and links each user's characters and professions.
 - **Releases** publish `azeroth-digest_Linux_x86_64.tar.gz` and a checksums
   file to Forgejo.
 
-[Unreleased]: https://code.brihome.me/brian/azeroth-digest/compare/v0.17.0...HEAD
+[Unreleased]: https://code.brihome.me/brian/azeroth-digest/compare/v0.18.0...HEAD
+[0.18.0]: https://code.brihome.me/brian/azeroth-digest/compare/v0.17.0...v0.18.0
 [0.17.0]: https://code.brihome.me/brian/azeroth-digest/compare/v0.16.0...v0.17.0
 [0.16.0]: https://code.brihome.me/brian/azeroth-digest/compare/v0.15.0...v0.16.0
 [0.15.0]: https://code.brihome.me/brian/azeroth-digest/compare/v0.14.1...v0.15.0

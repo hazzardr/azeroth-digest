@@ -18,8 +18,8 @@ ns.DEFAULT_OPERATION = DEFAULT
 local MAX_NAME = 40
 
 -- The fields, in the editor's order. A choice field's value is one of its
--- choices' keys; a number field's a whole number from min to max (money in
--- copper).
+-- choices' keys; a number, money or count field's a whole number from min
+-- to max (money in copper; a number is a %).
 ns.OPERATION_FIELDS = {
 	{ key = "basis", label = "Usual price", kind = "choice", default = "week", choices = {
 		{ key = "week", label = "7-day median", text = "the 7-day median" },
@@ -43,6 +43,9 @@ ns.OPERATION_FIELDS = {
 		{ key = "usual", label = "The usual price", text = "the usual price" },
 		{ key = "cap", label = "The cap", text = "the cap" },
 	} },
+	-- how many: for the post planner and Daylight UI's Sell tab
+	{ key = "keep", label = "Keep in your bags", kind = "count", default = 0, min = 0, max = 99999 },
+	{ key = "postCap", label = "At most up at once (0: any)", kind = "count", default = 0, min = 0, max = 99999 },
 }
 
 local FIELDS = {}
@@ -288,7 +291,7 @@ local function describe(name)
 	for _, f in ipairs(ns.OPERATION_FIELDS) do
 		local v = rules[f.key]
 		local text = f.kind == "choice" and ns.ChoiceText(f.key, v) or f.kind == "money" and ns.PlainMoney(v)
-			or (v .. "%")
+			or f.kind == "count" and tostring(v) or (v .. "%")
 		print("  " .. f.label .. ": " .. text)
 	end
 end

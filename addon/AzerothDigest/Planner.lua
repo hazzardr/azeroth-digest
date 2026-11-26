@@ -16,6 +16,7 @@ local ROW = ns.ROW
 local COLUMNS = {
 	{ key = "item", title = "Item", width = 168 },
 	{ key = "count", title = "Have", width = 44 },
+	{ key = "post", title = "To post", width = 52 },
 	{ key = "cheapest", title = "Cheapest now", width = 124 },
 	{ key = "price", title = "Post at", width = 124 },
 }
@@ -115,6 +116,8 @@ local function initRow(row, r)
 				local note = timingNote(AD.GetStats(self.r.id))
 				if note then GameTooltip:AddLine(note, 0.6, 0.6, 0.6) end
 			end
+			local q = self.r.quantity
+			if q and q.why then GameTooltip:AddLine(q.why, 0.6, 0.6, 0.6) end
 			GameTooltip:AddLine("Click to scan it again", 0.6, 0.6, 0.6)
 			GameTooltip:Show()
 		end)
@@ -134,20 +137,23 @@ local function initRow(row, r)
 		row.cells[1]:SetTextColor(off[1], off[2], off[3])
 	end
 	setCell(row.cells[2], ns.FormatCount(r.count), "value")
+	-- how many to post: "..." until your auctions are read, when the rules need them
+	local q = r.quantity
+	setCell(row.cells[3], q and ns.FormatCount(q.post) or "...", (not q or q.post == 0) and "off" or "value")
 	local now = results[r.id]
 	if searching[r.id] then
-		setCell(row.cells[3], "...", "off")
+		setCell(row.cells[4], "...", "off")
 	elseif not now then
-		setCell(row.cells[3], "", "off")
+		setCell(row.cells[4], "", "off")
 	elseif now.cheapest then
-		setCell(row.cells[3], ns.FormatMoney(now.cheapest) .. (now.mine and " (yours)" or ""), "value")
+		setCell(row.cells[4], ns.FormatMoney(now.cheapest) .. (now.mine and " (yours)" or ""), "value")
 	else
-		setCell(row.cells[3], "none listed", "off")
+		setCell(row.cells[4], "none listed", "off")
 	end
 	if r.plan then
-		setCell(row.cells[4], ns.FormatMoney(r.plan.price), r.plan.hold and "warn" or "value")
+		setCell(row.cells[5], ns.FormatMoney(r.plan.price), r.plan.hold and "warn" or "value")
 	else
-		setCell(row.cells[4], "no history", "off")
+		setCell(row.cells[5], "no history", "off")
 	end
 end
 
@@ -156,7 +162,8 @@ local function refresh()
 	if not panel or not panel:IsShown() then return end
 	rows = {}
 	for id, count in pairs(ns.PostableItems()) do
-		rows[#rows + 1] = { id = id, count = count, plan = ns.PlanPrice(id, results[id]) }
+		rows[#rows + 1] = { id = id, count = count, plan = ns.PlanPrice(id, results[id]),
+			quantity = ns.PlanQuantity(count, ns.OperationFor(id), ns.Auction.Owned(id)) }
 	end
 	table.sort(rows, function(a, b)
 		local na, nb = itemName(a.id):lower(), itemName(b.id):lower()
@@ -325,6 +332,7 @@ end)
 
 ns.WhenGroupsChanged(function() refresh() end)
 ns.WhenOperationsChanged(function() refresh() end)
+ns.Auction.WhenOwnedChanged(function() refresh() end)
 
 ns.commands.planner = {
 	help = "planner - show or hide the post planner beside the auction house",

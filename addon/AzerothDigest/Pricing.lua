@@ -103,3 +103,22 @@ function ns.OperationLines(plan)
 	end
 	return first, second
 end
+
+-- How many of an item to post, by its operation's rules: what you have, less
+-- keep, and with postCap, no more than it less what you have up. Returns
+-- { post, limited (true when a rule cut it), why (a short line, nil when no
+-- rule cut it) }, or nil when postCap needs your auctions and they haven't
+-- been read yet (not when keep leaves none anyway).
+function ns.PlanQuantity(have, rules, up)
+	local post, parts = math.max(0, have - rules.keep), {}
+	if rules.keep > 0 then parts[#parts + 1] = "keeping " .. ns.FormatCount(rules.keep) end
+	if rules.postCap > 0 and post > 0 then
+		if not up then return nil end
+		post = math.min(post, math.max(0, rules.postCap - up))
+		parts[#parts + 1] = string.format("%s of at most %s up", ns.FormatCount(up), ns.FormatCount(rules.postCap))
+	end
+	local limited = post < have
+	return { post = post, limited = limited,
+		why = limited and string.format("Post %s of %s: %s", ns.FormatCount(post), ns.FormatCount(have),
+			table.concat(parts, ", ")) or nil }
+end

@@ -63,7 +63,7 @@ font, accent color and window opacity, and its buttons and menus.
   adds the items to it. **Operation**, above the buttons, picks the
   group's price rules (see the Operations tab).
 
-- **Operations**: price rules that your groups share, for the post planner
+- **Operations**: price and quantity rules that your groups share, for the post planner
   and Daylight UI's Sell tab. **Default** prices every group that doesn't
   pick another; New copies the chosen operation's rules, and deleting one
   puts its groups back on Default. Each operation has:
@@ -82,6 +82,9 @@ font, accent color and window opacity, and its buttons and menus.
   - **Cheapest under the floor**: hold at the usual price, or post at the
     floor.
   - **No one else selling**: post at the usual price, or at the cap.
+  - **Keep in your bags**: how many to leave unposted.
+  - **At most up at once**: posting stops at this many of yours up (0 for
+    no limit). Your auctions are read each time the auction house opens.
 
   Under the rules are the groups that use it and a few of their items
   priced by it, with what their materials cost. An item in several groups uses the first of them, by name,
@@ -130,8 +133,11 @@ Operations tab). Default's rules:
   it's the same price. If the cheapest is under the floor, it's the usual
   price in orange: you may prefer to hold.
 
-Hover over an item for its usual price, floor and cap, its operation
-(unless Default), and when in the day it usually sells dearest. Close the panel and it stays closed; the Planner
+**To post** is how many: what you have, less what its operation keeps,
+and no more than its limit less what you have up (`...` until your
+auctions are read). Hover over an item for its usual price, floor and cap,
+its operation (unless Default), when in the day it usually sells dearest,
+and what cut how many to post. Close the panel and it stays closed; the Planner
 button beside the auction house opens it again.
 
 ### With Daylight UI's auction house
@@ -141,8 +147,10 @@ gets the same rules once an item's search is back. With no one else selling,
 it uses the usual price from the bot's history. If the cheapest listing is
 under the floor, it posts at the usual price in the warning color (you may
 prefer to hold), and a price far above usual is capped. Otherwise Daylight
-UI's own undercut stands, and the line saying why adds the usual price. You
-still post with its Post button. A price you type yourself is left alone.
+UI's own undercut stands, and the line saying why adds the usual price. With
+**Keep in your bags** or **At most up at once** set, its How many starts at
+what they leave, and the line saying why says so. You still post with its
+Post button. A price you type yourself is left alone.
 
 Beside Daylight UI's window the planner starts closed, since the Sell tab
 has the same prices; the Planner button opens it, and it remembers that.
