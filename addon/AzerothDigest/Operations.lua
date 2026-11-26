@@ -33,6 +33,11 @@ ns.OPERATION_FIELDS = {
 		{ key = "on", label = "On", text = "on" },
 	} },
 	{ key = "costPct", label = "Materials plus, %", kind = "number", default = 10, min = 0, max = 500 },
+	{ key = "paidFloor", label = "Floor at what you paid", kind = "choice", default = "off", choices = {
+		{ key = "off", label = "Off", text = "off" },
+		{ key = "on", label = "On", text = "on" },
+	} },
+	{ key = "paidPct", label = "Paid plus, %", kind = "number", default = 10, min = 0, max = 500 },
 	{ key = "capPct", label = "Cap, % of the usual price", kind = "number", default = 150, min = 100, max = 1000 },
 	{ key = "undercut", label = "Undercut by", kind = "money", default = 1, min = 0, max = 99999999 },
 	{ key = "under", label = "Cheapest under the floor", kind = "choice", default = "hold", choices = {

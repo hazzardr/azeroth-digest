@@ -8,10 +8,12 @@ local AD = ns.AD
 local UI = ns.UI
 
 local LIST_WIDTH = 190
-local LABEL_WIDTH = 220
-local CONTROL_WIDTH = 180
-local LINE = 26 -- 11 rules, the notes and the samples fit the window
-local SAMPLES = 4
+local LABEL_WIDTH = 170
+local CONTROL_WIDTH = 140
+local COLUMN_GAP = 20
+local FIRST_COLUMN = 7 -- the rules in the left column (the floor's); the rest on the right
+local LINE = 30
+local SAMPLES = 6
 
 local panel
 local selected -- the chosen operation's saved name
@@ -39,9 +41,10 @@ local function sampleText()
 			local b = not seen[id] and select(2, ns.OperationFor(id)) == name and ns.PriceBasics(id, rules, name)
 			seen[id] = true
 			if b then
-				lines[#lines + 1] = string.format("%s: usual %s, floor %s, cap %s%s", ns.ItemName(id) or ("item " .. id),
+				lines[#lines + 1] = string.format("%s: usual %s, floor %s, cap %s%s%s", ns.ItemName(id) or ("item " .. id),
 					ns.FormatMoney(b.usual), ns.FormatMoney(b.floor), ns.FormatMoney(b.cap),
-					b.cost and (", materials " .. ns.FormatMoney(b.cost)) or "")
+					b.cost and (", materials " .. ns.FormatMoney(b.cost)) or "",
+					b.paid and (", you paid " .. ns.FormatMoney(b.paid)) or "")
 			end
 		end
 	end
@@ -222,11 +225,15 @@ local function build(p)
 	usedBy:SetPoint("RIGHT", p, "RIGHT", -10, 0)
 	usedBy:SetJustifyH("LEFT")
 
-	local y = -56
-	for _, field in ipairs(ns.OPERATION_FIELDS) do
+	local top, bottom = -56, -56
+	for i, field in ipairs(ns.OPERATION_FIELDS) do
+		local column = i <= FIRST_COLUMN and 0 or 1
+		local x = left + column * (LABEL_WIDTH + CONTROL_WIDTH + COLUMN_GAP)
+		local y = top - ((column == 0 and i or i - FIRST_COLUMN) - 1) * LINE
+		bottom = math.min(bottom, y - LINE)
 		local label = UI.Text(p, "body", "label")
-		label:SetPoint("TOPLEFT", p, "TOPLEFT", left, y - 4)
-		label:SetWidth(LABEL_WIDTH)
+		label:SetPoint("TOPLEFT", p, "TOPLEFT", x, y - 4)
+		label:SetWidth(LABEL_WIDTH - 8)
 		label:SetJustifyH("LEFT")
 		label:SetText(field.label)
 		local c = { field = field }
@@ -241,15 +248,15 @@ local function build(p)
 					if not ok then ns.Print(why) end
 				end,
 			})
-			c.dropdown.frame:SetPoint("TOPLEFT", p, "TOPLEFT", left + LABEL_WIDTH, y)
+			c.dropdown.frame:SetPoint("TOPLEFT", p, "TOPLEFT", x + LABEL_WIDTH, y)
 		else
 			c.box = UI.Input(p, CONTROL_WIDTH, field.kind == "money" and "1g 20s 5c" or "",
 				function(text) typed(field, text) end)
-			c.box:SetPoint("TOPLEFT", p, "TOPLEFT", left + LABEL_WIDTH, y)
+			c.box:SetPoint("TOPLEFT", p, "TOPLEFT", x + LABEL_WIDTH, y)
 		end
 		controls[field.key] = c
-		y = y - LINE
 	end
+	local y = bottom
 
 	problem = UI.Text(p, "small", "warn")
 	problem:SetPoint("TOPLEFT", p, "TOPLEFT", left, y - 4)
@@ -268,6 +275,8 @@ local function build(p)
 	samples:SetJustifyV("TOP")
 
 	selected = ns.FindOperation(settings().operation)
+	-- a purchase moves what you paid (Ledger.lua loads after this file)
+	ns.WhenLedgerChanged(function() refresh(true) end)
 end
 
 ns.AddTab("Operations", { build = build, show = function() refresh() end })

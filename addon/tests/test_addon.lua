@@ -1447,11 +1447,13 @@ local function opInputs()
 	for _, w in ipairs(env.widgets) do if w.kind == "EditBox" and w.opts and not w.opts.search then out[#out + 1] = w end end
 	return out
 end
--- Default first, its rules filled in: floor %, floor at least, materials plus %, cap %, undercut, keep, at most up
+-- Default first, its rules filled in: floor %, floor at least, materials plus %, paid plus %, cap %, undercut, keep,
+-- at most up
 assert(find("Default", "FontString") and find("For groups without an operation of their own: Cloth, Herbs", "FontString"))
 local boxes = opInputs()
-assert(#boxes == 7 and boxes[1].text == "90" and boxes[2].text == "0c" and boxes[3].text == "10" and boxes[4].text == "150"
-	and boxes[5].text == "1c" and boxes[6].text == "0" and boxes[7].text == "0", boxes[1].text .. " " .. boxes[2].text)
+assert(#boxes == 8 and boxes[1].text == "90" and boxes[2].text == "0c" and boxes[3].text == "10" and boxes[4].text == "10"
+	and boxes[5].text == "150" and boxes[6].text == "1c" and boxes[7].text == "0" and boxes[8].text == "0",
+	boxes[1].text .. " " .. boxes[2].text)
 assert(not find("Rename", "Button").enabled and not find("Delete", "Button").enabled, "Default stays")
 assert(find("Priced by it:\nLinen Cloth: usual $126, floor $126, cap $189\nitem 2592: usual $412, floor $387, cap $618",
 	"FontString"), "its groups' items, priced")
@@ -1471,7 +1473,7 @@ assert(find("Floor at least: type money like 1g 20s 5c", "FontString"))
 boxes[2].opts.onChange("2s")
 assert(AzerothDigestDB.operations["Herbs op"].floorMin == 200)
 assert(not find("Floor at least: type money like 1g 20s 5c", "FontString"), "the complaint goes")
-boxes[4].opts.onChange("20")
+boxes[5].opts.onChange("20")
 assert(find("Cap, % of the usual price must be from 100 to 1000.", "FontString"))
 assert(AzerothDigestDB.operations["Herbs op"].capPct == 150)
 -- a choice through Daylight UI's menu
@@ -1565,5 +1567,39 @@ local cr = find("Crafts", "FontString").parent
 cr.scripts.OnClick(cr)
 assert(find("Priced by it:\nLinen Cloth: usual $390, floor $390, cap $585, materials $370\nitem 2592: usual $412, floor $387,"
 	.. " cap $618", "FontString"), "samples with materials")
+
+-- 13. what you paid (the ledger's purchases) as a floor
+ns.SetOperationField("Crafts", "costFloor", "off")
+-- bought: 10 at 500 and 30 at 300 this month, so 350 each on average; one 40 days ago at 9999 is too old
+local now = time()
+ns.AddLedgerEntry({ kind = "bought", item = 2592, count = 10, unit = 500, t = now - 86400 })
+ns.AddLedgerEntry({ kind = "bought", item = 2592, count = 30, unit = 300, t = now - 3 * 86400 })
+ns.AddLedgerEntry({ kind = "bought", item = 2592, count = 5, unit = 9999, t = now - 40 * 86400 })
+ns.AddLedgerEntry({ kind = "sold", item = 2592, count = 5, unit = 9999, t = now })
+local avg, bought = ns.AveragePaid(2592)
+assert(avg == 350 and bought == 40, avg)
+assert(ns.AveragePaid(2589) == nil, "never bought")
+-- off (Default and new ones): the floor as before, and nothing paid said
+assert(ns.PriceBasics(2592).floor == 387 and ns.PriceBasics(2592).paid == nil)
+-- on: 350 + 10%, after the cut, is 405.3, so 406, over 387; 0% is 368.4, so 369, under it
+ns.SetOperationField("Crafts", "paidFloor", "on")
+p = ns.PriceBasics(2592)
+assert(p.floor == 406 and p.floorBy == "paid" and p.paid == 350, p.floor)
+assert(p.floorWhy == "what you paid on average ($350) + 10%, after the auction house's cut", p.floorWhy)
+assert(ns.PlanPrice(2592, { cheapest = 400, quantity = 1 }).hold, "the cheapest under what you paid: hold")
+ns.SetOperationField("Crafts", "paidPct", 0)
+assert(ns.PriceBasics(2592).floor == 387 and ns.PriceBasics(2592).floorBy == "median")
+-- a new purchase counts at once
+ns.SetOperationField("Crafts", "paidPct", 10)
+ns.AddLedgerEntry({ kind = "bought", item = 2592, count = 60, unit = 600, t = now })
+assert(ns.AveragePaid(2592) == 500 and ns.PriceBasics(2592).floor == 579)
+-- never bought: the rest of the rule
+assert(ns.PriceBasics(2589).floorBy == "median")
+-- the Operations tab's samples say what you paid
+local samplesText
+for _, w in ipairs(env.widgets) do
+	if w.kind == "FontString" and type(w.text) == "string" and w.text:find("^Priced by it:") then samplesText = w.text end
+end
+assert(samplesText and samplesText:find("item 2592: usual $579, floor $579, cap $868, you paid $500", 1, true), samplesText)
 
 io.write("\nALL OK\n")

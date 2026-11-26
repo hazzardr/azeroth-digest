@@ -14,6 +14,10 @@ Notable changes to azeroth-digest. The format follows
   up at once**. The post planner has a To post column with how many to
   post, from what you have and what you already have up, and Daylight UI's
   Sell tab starts its How many there. Both are off in Default.
+- A floor at what you paid for addon operations (**Floor at what you
+  paid**, with **Paid plus**), for flips: never post under your average
+  purchase price over the last 30 days, from the ledger, plus a %, after
+  the auction house's cut. Off in Default.
 
 ## [0.17.0] - 2026-11-24
 

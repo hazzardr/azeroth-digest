@@ -76,6 +76,10 @@ font, accent color and window opacity, and its buttons and menus.
     cost is from the bot's data: each material at its 7-day median (or a
     vendor's price), so it's what the materials would sell for, whether or
     not you'd craft them. Off in Default.
+  - **Floor at what you paid**: for flips, never under what you paid for
+    it on average over the last 30 days (your purchases in the ledger, every
+    character's) plus a % (**Paid plus**), after the cut. Items you haven't
+    bought keep the rest of the floor. Off in Default.
   - **Cap**: a % of the usual price.
   - **Undercut by**: how far under the cheapest listing to post. Daylight
     UI's Sell tab keeps its own undercut.
@@ -87,7 +91,7 @@ font, accent color and window opacity, and its buttons and menus.
     no limit). Your auctions are read each time the auction house opens.
 
   Under the rules are the groups that use it and a few of their items
-  priced by it, with what their materials cost. An item in several groups uses the first of them, by name,
+  priced by it, with what their materials cost and what you paid. An item in several groups uses the first of them, by name,
   whose operation isn't Default; the post planner's tooltip names the
   operation, and says so when another of its groups has a different one.
 

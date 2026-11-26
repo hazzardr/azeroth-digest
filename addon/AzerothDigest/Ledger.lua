@@ -55,6 +55,31 @@ end
 
 function ns.LedgerEntries() return ledger().entries end
 
+-- What you paid for each unit of an item on average, over the last PAID_DAYS,
+-- from your purchases (every character's), and how many you bought; nil
+-- without any. Worked out for every item at once, again after a new entry
+-- or an hour.
+local PAID_DAYS = 30
+local paid, paidAt
+listeners[#listeners + 1] = function() paid = nil end
+function ns.AveragePaid(id)
+	local now = time()
+	if not paid or now - paidAt > 3600 then
+		paid, paidAt = {}, now
+		local since = now - PAID_DAYS * 86400
+		for _, e in ipairs(ledger().entries) do
+			if e.kind == "bought" and e.item and e.t and e.t >= since and e.total and (e.count or 0) > 0 then
+				local p = paid[e.item] or { total = 0, count = 0 }
+				p.total, p.count = p.total + e.total, p.count + e.count
+				paid[e.item] = p
+			end
+		end
+	end
+	local p = paid[id]
+	if not p then return nil end
+	return p.total / p.count, p.count
+end
+
 -- Posts and cancels ---------------------------------------------------------------------
 
 local posts = {}   -- asked for, oldest first: { at, item, count, unit }
