@@ -103,10 +103,8 @@ local function initRow(row, r)
 			GameTooltip:SetItemByID(self.r.id)
 			if p then
 				GameTooltip:AddLine(" ")
-				GameTooltip:AddLine(p.why, 1, 1, 1, true)
 				GameTooltip:AddDoubleLine("Usual", ns.FormatMoney(p.usual))
 				GameTooltip:AddDoubleLine("Floor", ns.FormatMoney(p.floor))
-				if p.floorBy ~= "median" then GameTooltip:AddLine("  " .. p.floorWhy, 0.6, 0.6, 0.6, true) end
 				GameTooltip:AddDoubleLine("Cap", ns.FormatMoney(p.cap))
 				local opLine, warning = ns.OperationLines(p)
 				if opLine then GameTooltip:AddLine(opLine, 0.6, 0.6, 0.6) end

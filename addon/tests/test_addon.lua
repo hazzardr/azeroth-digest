@@ -839,9 +839,11 @@ env.commodities[2589] = { { unitPrice = 100, quantity = 10 } }
 plist.rows[2].scripts.OnClick(plist.rows[2])
 fire("COMMODITY_SEARCH_RESULTS_UPDATED", 2589)
 assert(plannerRow(2) == "Linen Cloth|25|$100|$126" and same(plist.rows[2].cells[4].color, { 1, 0.6, 0.2 }))
--- the hover says why, and the bags changing lists them again
+-- the hover: the usual price, floor and cap, not why (the orange price says hold); the bags changing lists them again
+GameTooltip.lines = {}
 plist.rows[2].scripts.OnEnter(plist.rows[2])
-assert(table.concat(GameTooltip.lines, "|"):find("under your floor: hold", 1, true))
+local tip = table.concat(GameTooltip.lines, "|")
+assert(tip:find("Floor=$126", 1, true) and not tip:find("under your floor", 1, true), tip)
 env.bags[0] = {}
 fire("BAG_UPDATE_DELAYED")
 assert(#plist.rows == 1 and find("1 item, 1 scanned", "FontString"))

@@ -130,8 +130,8 @@ Operations tab). Default's rules:
   it's the same price. If the cheapest is under the floor, it's the usual
   price in orange: you may prefer to hold.
 
-Hover over an item for how its price was picked and when in the day it
-usually sells dearest. Close the panel and it stays closed; the Planner
+Hover over an item for its usual price, floor and cap, its operation
+(unless Default), and when in the day it usually sells dearest. Close the panel and it stays closed; the Planner
 button beside the auction house opens it again.
 
 ### With Daylight UI's auction house
