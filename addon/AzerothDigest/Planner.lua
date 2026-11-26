@@ -11,14 +11,17 @@ local _, ns = ...
 local AD = ns.AD
 local UI = ns.UI
 
-local WIDTH = 440
 local ROW = ns.ROW
+-- The money columns fit "123g 45s 67c" and its coins.
 local COLUMNS = {
 	{ key = "item", title = "Item", width = 168 },
 	{ key = "count", title = "Have", width = 44 },
-	{ key = "cheapest", title = "Cheapest now", width = 96 },
-	{ key = "price", title = "Post at", width = 96 },
+	{ key = "cheapest", title = "Cheapest now", width = 124 },
+	{ key = "price", title = "Post at", width = 124 },
 }
+-- The columns, with the list's margins (16 left, 34 right with its scroll bar) round them.
+local WIDTH = 16 + 34
+for _, column in ipairs(COLUMNS) do WIDTH = WIDTH + column.width end
 
 -- When in the day an item usually sells dearest, for the planner's tooltip.
 local function timingNote(stats)
