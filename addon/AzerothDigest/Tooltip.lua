@@ -39,6 +39,9 @@ function ns.TooltipLines(itemID)
 			out[#out + 1] = { "Dearest", dear .. " ET" .. change }
 		end
 	end
+	-- gear: what disenchanting it is worth, about (Disenchant.lua)
+	local de = ns.DisenchantValue(itemID)
+	if de then out[#out + 1] = { "Disenchant", "~" .. ns.FormatMoney(de) } end
 	local groups = AD.GroupsOf(itemID)
 	if #groups > 0 then out[#out + 1] = { #groups == 1 and "Group" or "Groups", table.concat(groups, ", ") } end
 	if #out > 0 and stats then

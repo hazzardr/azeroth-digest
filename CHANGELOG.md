@@ -18,6 +18,10 @@ Notable changes to azeroth-digest. The format follows
   paid**, with **Paid plus**), for flips: never post under your average
   purchase price over the last 30 days, from the ledger, plus a %, after
   the auction house's cut. Off in Default.
+- Disenchant value in the addon: gear's tooltips show about what
+  disenchanting it is worth, from the vanilla disenchanting tables and the
+  materials' 7-day medians, and operations get **Floor at disenchanting**
+  (off in Default).
 
 ## [0.17.0] - 2026-11-24
 

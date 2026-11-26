@@ -1,7 +1,7 @@
 -- Offline checks of the addon against fake WoW and Daylight UI APIs.
 -- Run from addon/: lua tests/test_addon.lua (or make test).
 local root = (arg and arg[0] or ""):match("^(.*)tests/[^/]*$") or "./"
-local FILES = { "Core.lua", "Groups.lua", "Operations.lua", "Tooltip.lua", "UI.lua", "Window.lua", "ItemTable.lua", "Chart.lua", "DigestTab.lua", "TrendsTab.lua",
+local FILES = { "Core.lua", "Groups.lua", "Operations.lua", "Disenchant.lua", "Tooltip.lua", "UI.lua", "Window.lua", "ItemTable.lua", "Chart.lua", "DigestTab.lua", "TrendsTab.lua",
 	"GroupsTab.lua", "GroupImport.lua", "OperationsTab.lua", "Pricing.lua", "Auction.lua", "Planner.lua", "Ledger.lua", "LedgerTab.lua", "Daylight.lua", "DaylightAH.lua" }
 
 local DATA = {
@@ -241,7 +241,11 @@ local function boot(opts)
 			for id, n in pairs(env.names) do if n == name then return id end end
 		end,
 		RequestLoadItemDataByID = function(id) env.requested[id] = true end,
-		GetItemInfo = function(id) return env.names[id], "|Hitem:" .. id .. "|h" end,
+		-- name, link, quality, item level, ..., class ID (12th), from env.itemInfo[id] = { quality, level, class }
+		GetItemInfo = function(id)
+			local i = env.itemInfo and env.itemInfo[id] or {}
+			return env.names[id], "|Hitem:" .. id .. "|h", i[1], i[2], nil, nil, nil, nil, nil, nil, nil, i[3]
+		end,
 		GetItemIconByID = function() return 134400 end,
 		GetItemQualityByID = function() return 1 end }
 	Enum = { TooltipDataType = { Item = 0 }, AuctionHouseSortOrder = { Price = 0 } }
@@ -1601,5 +1605,55 @@ for _, w in ipairs(env.widgets) do
 	if w.kind == "FontString" and type(w.text) == "string" and w.text:find("^Priced by it:") then samplesText = w.text end
 end
 assert(samplesText and samplesText:find("item 2592: usual $579, floor $579, cap $868, you paid $500", 1, true), samplesText)
+
+-- 14. what disenchanting is worth: the tables, priced by the data, in tooltips and as a floor
+local deData = {
+	format = 1, generated = 1000000, region = "us",
+	markets = { {
+		name = "PvP Horde", ruleset = 1, faction = "Horde", auctionHouse = 113, latest = 999000,
+		fields = { "day", "week", "month" },
+		items = {
+			[10940] = ",100,120",   -- Strange Dust: the 7-day median, 100
+			[10938] = ",300,",      -- Lesser Magic Essence
+			[11083] = ",,500",      -- Soul Dust: only a 30-day median
+			[11082] = ",900,",      -- Greater Astral Essence
+			[11084] = ",2000,",     -- Large Glimmering Shard
+			[14344] = ",10000,",    -- Large Brilliant Shard
+			[20725] = ",50000,",    -- Nexus Crystal
+			[5555] = ",150,200",    -- a cheap green
+		},
+	} },
+}
+ns = boot({ data = deData, saved = { groups = { Gear = { items = { [5555] = true } } } } })
+-- { quality, item level, class }: 2 uncommon, 3 rare, 4 epic; class 4 armor, 2 weapon
+env.itemInfo = {
+	[5555] = { 2, 10, 4 },  -- green armor, 5-15: 80% 1-2 Strange Dust, 20% 1-2 Lesser Magic Essence
+	[5556] = { 2, 10, 2 },  -- the same as a weapon: the chances swapped
+	[5557] = { 2, 28, 4 },  -- 26-30: Soul Dust at its 30-day, Greater Astral Essence, 5% Large Glimmering Shard
+	[5558] = { 2, 18, 4 },  -- 16-20: Greater Magic Essence has no price
+	[5559] = { 3, 60, 4 },  -- rare, 56-65: 99.5% Large Brilliant Shard, 0.5% Nexus Crystal
+	[5560] = { 4, 70, 2 },  -- epic, 61-88: 1-2 Nexus Crystals
+	[5561] = { 4, 95, 4 },  -- past the tables
+	[5562] = { 1, 30, 4 },  -- common
+	[5563] = { 2, 30, 7 },  -- not gear
+}
+-- 0.8 x 1.5 x 100 + 0.2 x 1.5 x 300 = 210; as a weapon 0.2 x 1.5 x 100 + 0.8 x 1.5 x 300 = 390
+assert(ns.DisenchantValue(5555) == 210 and ns.DisenchantValue(5556) == 390, ns.DisenchantValue(5555))
+-- 0.75 x 1.5 x 500 + 0.2 x 1.5 x 900 + 0.05 x 2000 = 932.5
+assert(ns.DisenchantValue(5557) == 933, ns.DisenchantValue(5557))
+assert(ns.DisenchantValue(5558) == nil, "a material without a price: no estimate")
+assert(ns.DisenchantValue(5559) == 10200 and ns.DisenchantValue(5560) == 75000, ns.DisenchantValue(5559))
+for _, id in ipairs({ 5561, 5562, 5563, 2589 }) do assert(ns.DisenchantValue(id) == nil, id) end
+-- item tooltips: for gear, even without its own history
+local deLine
+for _, l in ipairs(ns.TooltipLines(5559)) do if l[1] == "Disenchant" then deLine = l[2] end end
+assert(deLine == "~$10200", deLine)
+-- the floor: off in Default (90% of 200, 180); on, 210 after the cut is 221.05, so 222, and the usual price with it
+assert(ns.PriceBasics(5555).floor == 180 and ns.PriceBasics(5555).de == nil)
+ns.NewOperation("DE"); ns.SetOperationField("DE", "deFloor", "on"); ns.SetGroupOperation("Gear", "DE")
+p = ns.PriceBasics(5555)
+assert(p.floor == 222 and p.usual == 222 and p.floorBy == "de" and p.de == 210, p.floor)
+assert(p.floorWhy == "what disenchanting it is worth (about $210), after the auction house's cut", p.floorWhy)
+assert(ns.PlanPrice(5555, { cheapest = 200, quantity = 1 }).hold, "the cheapest under disenchanting: hold")
 
 io.write("\nALL OK\n")

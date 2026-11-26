@@ -8,7 +8,9 @@
 --            never under floorMin; with costFloor on, never under what the
 --            materials cost (the data's cost) plus costPct, after the auction
 --            house's cut; with paidFloor on, never under what you paid on
---            average (the ledger's purchases) plus paidPct, after the cut
+--            average (the ledger's purchases) plus paidPct, after the cut;
+--            with deFloor on, never under what disenchanting it is worth
+--            (Disenchant.lua), after the cut
 --   cap      150% of the usual price
 --   post at  1c under the cheapest listing, between the floor and the cap;
 --            when none is listed, the usual price (or the cap); when the
@@ -25,8 +27,9 @@ local CUT = 0.05
 -- { usual, floor, cap, rules, operation = its name, group = the group it came
 -- from (nil for Default), otherGroup, otherOp (another of its groups with a
 -- different operation), cost (what its materials cost, when known), paid
--- (what you paid on average, with paidFloor on and purchases), floorBy
--- ("median", "min", "cost" or "paid": which part of the rule set the floor), floorWhy
+-- (what you paid on average, with paidFloor on and purchases), de (what
+-- disenchanting it is worth, with deFloor on), floorBy ("median", "min",
+-- "cost", "paid" or "de": which part of the rule set the floor), floorWhy
 -- (that, in words) }. Nil without history to price it from. rules and
 -- operation, when given, are used instead of the item's own.
 function ns.PriceBasics(id, rules, operation)
@@ -49,6 +52,11 @@ function ns.PriceBasics(id, rules, operation)
 		local byPaid = clearing(paid, rules.paidPct)
 		if byPaid > floor then floor, floorBy = byPaid, "paid" end
 	end
+	local de = rules.deFloor == "on" and ns.DisenchantValue(id) or nil
+	if de then
+		local byDe = clearing(de, 0)
+		if byDe > floor then floor, floorBy = byDe, "de" end
+	end
 	if floorBy == "min" then
 		floorWhy = floorWhy .. ", at least " .. ns.FormatMoney(rules.floorMin)
 	elseif floorBy == "cost" then
@@ -57,11 +65,14 @@ function ns.PriceBasics(id, rules, operation)
 	elseif floorBy == "paid" then
 		floorWhy = string.format("what you paid on average (%s) + %d%%, after the auction house's cut",
 			ns.FormatMoney(paid), rules.paidPct)
+	elseif floorBy == "de" then
+		floorWhy = string.format("what disenchanting it is worth (about %s), after the auction house's cut",
+			ns.FormatMoney(de))
 	end
 	usual = math.max(usual, floor)
 	return { usual = usual, floor = floor, cap = math.floor(usual * rules.capPct / 100), rules = rules,
 		operation = operation or ns.DEFAULT_OPERATION, group = group, otherGroup = otherGroup, otherOp = otherOp,
-		cost = s.cost, paid = paid, floorBy = floorBy, floorWhy = floorWhy }
+		cost = s.cost, paid = paid, de = de, floorBy = floorBy, floorWhy = floorWhy }
 end
 
 local function undercutText(rules)

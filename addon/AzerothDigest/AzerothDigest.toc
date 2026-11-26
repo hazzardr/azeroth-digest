@@ -9,6 +9,7 @@
 Core.lua
 Groups.lua
 Operations.lua
+Disenchant.lua
 Tooltip.lua
 UI.lua
 Window.lua

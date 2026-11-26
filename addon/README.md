@@ -6,6 +6,12 @@ tooltips and its own window. What it costs right now is the auction house window
 UI's), so this addon doesn't show it. Also item groups, which show up in
 Daylight UI's bags.
 
+Gear's tooltips also say about what disenchanting it is worth: for green,
+blue and purple armor and weapons, what it can turn into by its quality and
+item level, at the materials' 7-day medians. The chances are the vanilla
+disenchanting tables that players measured (item levels up to 65, epics to
+88), so it's an estimate, and none shows when a material has no price.
+
 ## Install
 
 Copy `AzerothDigest` and `AzerothDigest_Data` into `Interface/AddOns`, or set
@@ -80,6 +86,8 @@ font, accent color and window opacity, and its buttons and menus.
     it on average over the last 30 days (your purchases in the ledger, every
     character's) plus a % (**Paid plus**), after the cut. Items you haven't
     bought keep the rest of the floor. Off in Default.
+  - **Floor at disenchanting**: for gear, never under about what
+    disenchanting it is worth, after the cut. Off in Default.
   - **Cap**: a % of the usual price.
   - **Undercut by**: how far under the cheapest listing to post. Daylight
     UI's Sell tab keeps its own undercut.

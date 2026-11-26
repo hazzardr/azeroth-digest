@@ -11,7 +11,7 @@ local LIST_WIDTH = 190
 local LABEL_WIDTH = 170
 local CONTROL_WIDTH = 140
 local COLUMN_GAP = 20
-local FIRST_COLUMN = 7 -- the rules in the left column (the floor's); the rest on the right
+local FIRST_COLUMN = 8 -- the rules in the left column (the floor's); the rest on the right
 local LINE = 30
 local SAMPLES = 6
 
@@ -41,10 +41,11 @@ local function sampleText()
 			local b = not seen[id] and select(2, ns.OperationFor(id)) == name and ns.PriceBasics(id, rules, name)
 			seen[id] = true
 			if b then
-				lines[#lines + 1] = string.format("%s: usual %s, floor %s, cap %s%s%s", ns.ItemName(id) or ("item " .. id),
+				lines[#lines + 1] = string.format("%s: usual %s, floor %s, cap %s%s%s%s", ns.ItemName(id) or ("item " .. id),
 					ns.FormatMoney(b.usual), ns.FormatMoney(b.floor), ns.FormatMoney(b.cap),
 					b.cost and (", materials " .. ns.FormatMoney(b.cost)) or "",
-					b.paid and (", you paid " .. ns.FormatMoney(b.paid)) or "")
+					b.paid and (", you paid " .. ns.FormatMoney(b.paid)) or "",
+					b.de and (", disenchant ~" .. ns.FormatMoney(b.de)) or "")
 			end
 		end
 	end
