@@ -6,6 +6,22 @@ Notable changes to azeroth-digest. The format follows
 
 ## [Unreleased]
 
+## [0.19.0] - 2026-11-26
+
+### Added
+
+- A Shuffles tab in the addon: conversions that turn a profit at the usual
+  prices, best first. Crafting gear to disenchant, from the recipes your
+  characters know (read when you open a profession window) and other gear
+  the bot's data has a materials cost for, and combining or splitting
+  essences. Each shows its cost, what comes out after the auction house's
+  cut, the profit and margin, and how fast what comes out sells; hover for
+  the materials and what it disenchants into. **My materials** shows what
+  you can make from your bags and bank, how many times, and the profit in
+  all, and search finds crafts by a material's name too. **Forget** drops a
+  character's profession; one a character drops is forgotten when it logs
+  in.
+
 ## [0.18.0] - 2026-11-25
 
 ### Added
@@ -552,7 +568,8 @@ prices and links each user's characters and professions.
 - **Releases** publish `azeroth-digest_Linux_x86_64.tar.gz` and a checksums
   file to Forgejo.
 
-[Unreleased]: https://code.brihome.me/brian/azeroth-digest/compare/v0.18.0...HEAD
+[Unreleased]: https://code.brihome.me/brian/azeroth-digest/compare/v0.19.0...HEAD
+[0.19.0]: https://code.brihome.me/brian/azeroth-digest/compare/v0.18.0...v0.19.0
 [0.18.0]: https://code.brihome.me/brian/azeroth-digest/compare/v0.17.0...v0.18.0
 [0.17.0]: https://code.brihome.me/brian/azeroth-digest/compare/v0.16.0...v0.17.0
 [0.16.0]: https://code.brihome.me/brian/azeroth-digest/compare/v0.15.0...v0.16.0

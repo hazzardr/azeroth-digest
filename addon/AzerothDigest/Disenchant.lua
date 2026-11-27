@@ -22,6 +22,14 @@ local SMALL_BRILLIANT, LARGE_BRILLIANT = 14343, 14344
 local NEXUS = 20725
 
 local ARMOR, WEAPON = 4, 2 -- item class IDs
+ns.DE_CLASSES = { [ARMOR] = true, [WEAPON] = true }
+
+-- The essences, { lesser, greater }: 3 lesser combine into 1 greater, and 1
+-- greater splits into 3 lesser.
+ns.ESSENCES = {
+	{ LESSER_MAGIC, GREATER_MAGIC }, { LESSER_ASTRAL, GREATER_ASTRAL }, { LESSER_MYSTIC, GREATER_MYSTIC },
+	{ LESSER_NETHER, GREATER_NETHER }, { LESSER_ETERNAL, GREATER_ETERNAL },
+}
 local UNCOMMON, RARE, EPIC = 2, 3, 4
 
 -- Uncommon: item levels, the dust and how many on average, the essence and
@@ -82,17 +90,29 @@ function ns.DisenchantOutcomes(quality, level, classID)
 	return nil
 end
 
+-- What item id disenchants into (ns.DisenchantOutcomes), nil when it doesn't
+-- or its details haven't loaded yet.
+function ns.DisenchantOutcomesOf(id)
+	local _, _, quality, level, _, _, _, _, _, _, _, classID = C_Item.GetItemInfo(id)
+	return ns.DisenchantOutcomes(quality, level, classID)
+end
+
+-- A material's price for disenchanting and shuffles: its 7-day median, else
+-- its 30-day's, else nil.
+function ns.MaterialPrice(id)
+	local s = AD.GetStats(id)
+	return s and (s.week or s.month)
+end
+
 -- About what disenchanting an item is worth in copper, or nil: not
 -- disenchantable, its details not loaded yet, or a material it can turn
 -- into has no price in the data.
 function ns.DisenchantValue(id)
-	local _, _, quality, level, _, _, _, _, _, _, _, classID = C_Item.GetItemInfo(id)
-	local outcomes = ns.DisenchantOutcomes(quality, level, classID)
+	local outcomes = ns.DisenchantOutcomesOf(id)
 	if not outcomes then return nil end
 	local value = 0
 	for _, o in ipairs(outcomes) do
-		local s = AD.GetStats(o[1])
-		local price = s and (s.week or s.month)
+		local price = ns.MaterialPrice(o[1])
 		if not price then return nil end
 		value = value + price * o[2] / 100 * o[3]
 	end

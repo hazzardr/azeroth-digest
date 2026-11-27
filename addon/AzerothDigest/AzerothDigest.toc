@@ -10,6 +10,7 @@ Core.lua
 Groups.lua
 Operations.lua
 Disenchant.lua
+Shuffles.lua
 Tooltip.lua
 UI.lua
 Window.lua
@@ -25,5 +26,6 @@ Auction.lua
 Planner.lua
 Ledger.lua
 LedgerTab.lua
+ShufflesTab.lua
 Daylight.lua
 DaylightAH.lua

@@ -1,8 +1,8 @@
 -- Offline checks of the addon against fake WoW and Daylight UI APIs.
 -- Run from addon/: lua tests/test_addon.lua (or make test).
 local root = (arg and arg[0] or ""):match("^(.*)tests/[^/]*$") or "./"
-local FILES = { "Core.lua", "Groups.lua", "Operations.lua", "Disenchant.lua", "Tooltip.lua", "UI.lua", "Window.lua", "ItemTable.lua", "Chart.lua", "DigestTab.lua", "TrendsTab.lua",
-	"GroupsTab.lua", "GroupImport.lua", "OperationsTab.lua", "Pricing.lua", "Auction.lua", "Planner.lua", "Ledger.lua", "LedgerTab.lua", "Daylight.lua", "DaylightAH.lua" }
+local FILES = { "Core.lua", "Groups.lua", "Operations.lua", "Disenchant.lua", "Shuffles.lua", "Tooltip.lua", "UI.lua", "Window.lua", "ItemTable.lua", "Chart.lua", "DigestTab.lua", "TrendsTab.lua",
+	"GroupsTab.lua", "GroupImport.lua", "OperationsTab.lua", "Pricing.lua", "Auction.lua", "Planner.lua", "Ledger.lua", "LedgerTab.lua", "ShufflesTab.lua", "Daylight.lua", "DaylightAH.lua" }
 
 local DATA = {
 	format = 1,
@@ -237,10 +237,16 @@ local function boot(opts)
 	C_CurrencyInfo = { GetCoinTextureString = function(c) assert(c == math.floor(c)); return "$" .. c end }
 	C_Item = { GetItemNameByID = function(id) return env.names[id] end,
 		GetItemID = function(location) return location.itemID end,
-		GetItemInfoInstant = function(name)
-			for id, n in pairs(env.names) do if n == name then return id end end
+		-- by name, an ID; by ID, its class (6th) from env.itemInfo
+		GetItemInfoInstant = function(item)
+			if type(item) == "number" then
+				local i = env.itemInfo and env.itemInfo[item]
+				return item, nil, nil, nil, nil, i and i[3]
+			end
+			for id, n in pairs(env.names) do if n == item then return id end end
 		end,
 		RequestLoadItemDataByID = function(id) env.requested[id] = true end,
+		GetItemCount = function(id, bank) assert(bank == true); return env.counts and env.counts[id] or 0 end,
 		-- name, link, quality, item level, ..., class ID (12th), from env.itemInfo[id] = { quality, level, class }
 		GetItemInfo = function(id)
 			local i = env.itemInfo and env.itemInfo[id] or {}
@@ -499,7 +505,8 @@ assert(AzerothDigestFrame and AzerothDigestFrame:IsShown(), "/azdg window groups
 assert(AzerothDigestFrame.Status.text == "PvP Horde auction house, data 10 min old", AzerothDigestFrame.Status.text)
 assert(AzerothDigestFrame.Tabs[1].text == "Digest" and AzerothDigestFrame.Tabs[2].text == "Trends")
 assert(AzerothDigestFrame.Tabs[3].text == "Groups" and AzerothDigestFrame.Tabs[4].text == "Operations")
-assert(AzerothDigestFrame.Tabs[5].text == "Ledger" and AzerothDigestFrame.numTabs == 5)
+assert(AzerothDigestFrame.Tabs[5].text == "Ledger" and AzerothDigestFrame.Tabs[6].text == "Shuffles")
+assert(AzerothDigestFrame.numTabs == 6)
 assert(AzerothDigestFrame.selectedTab == 3)
 assert(find("No groups yet. Make one with New, then drag items from your bags onto it, or Import a list."), "empty, says how to start")
 assert(not find("Rename", "Button").enabled, "nothing to rename")
@@ -1400,7 +1407,7 @@ boot({ data = withDigest(full), dui = 13, duiLook = true, saved = { groups = { H
 slash("")
 local F = AzerothDigestFrame
 assert(env.skinned[1].frame == F and env.skinned[1].opts.window, "Daylight UI's window shell")
-assert(F.Tabs == nil and #F.tabButtons == 5, "its own tabs, not the game's")
+assert(F.Tabs == nil and #F.tabButtons == 6, "its own tabs, not the game's")
 local function tabOn(i) return F.tabButtons[i].Underline.shown end
 assert(tabOn(1) and not tabOn(2) and same(F.tabButtons[1].Text.color, env.accent), "the open tab: accent, underlined")
 assert(same(F.tabButtons[2].Text.color, { 0.9, 0.9, 0.9 }), "the others: text color")
@@ -1655,5 +1662,204 @@ p = ns.PriceBasics(5555)
 assert(p.floor == 222 and p.usual == 222 and p.floorBy == "de" and p.de == 210, p.floor)
 assert(p.floorWhy == "what disenchanting it is worth (about $210), after the auction house's cut", p.floorWhy)
 assert(ns.PlanPrice(5555, { cheapest = 200, quantity = 1 }).hold, "the cheapest under disenchanting: hold")
+
+-- 15. shuffles: crafts to disenchant (recipes read from the profession window, and the data's costs) and essences
+local shData = {
+	format = 1, generated = 1000000, region = "us",
+	markets = { {
+		name = "PvP Horde", ruleset = 1, faction = "Horde", auctionHouse = 113, latest = 999000,
+		fields = { "day", "week", "month", "sold", "cost" },
+		items = {
+			[10940] = ",100,,500,",   -- Strange Dust
+			[10938] = ",300,,40,",    -- Lesser Magic Essence
+			[10939] = ",1000,,9,",    -- Greater Magic Essence
+			[2996] = ",50,,,",        -- Bolt of Linen Cloth
+			[6002] = ",,,,250",       -- gear a recipe makes, its materials 250
+			[6003] = ",,,,100",
+			[6006] = ",,,,50",
+			[6007] = ",,,,10",        -- not gear
+		},
+	} },
+}
+ns = boot({ data = shData })
+env.names[6001], env.names[6002], env.names[6003], env.names[6006] = "Test Vest", "Dear Boots", "Test Gloves", "Cheap Belt"
+env.itemInfo = {
+	[6001] = { 2, 10, 4 }, [6002] = { 2, 10, 4 }, [6003] = { 2, 10, 2 }, [6005] = { 2, 10, 4 }, [6006] = { 2, 10, 4 },
+	[6004] = { nil, nil, 4 }, -- armor, its details not loaded yet
+	[6007] = { 2, 10, 7 }, [6008] = { 1, 5, 7 },
+}
+local function byKey(rows)
+	local out = {}
+	for _, r in ipairs(rows) do out[r.key] = r end
+	return out
+end
+-- before any profession is read: the data's gear (green armor, 5-15: 0.8 x 1.5 x 100 + 0.2 x 1.5 x 300 = 210)
+local rows = byKey(ns.Shuffles())
+assert(rows.i6002 and rows.i6002.worth == 200 and rows.i6002.cost == 250 and rows.i6002.profit == -50, rows.i6002 and rows.i6002.worth)
+-- a weapon: 0.2 x 1.5 x 100 + 0.8 x 1.5 x 300 = 390, after the cut 370.5
+assert(rows.i6003.worth == 371 and rows.i6003.profit == 271 and not rows.i6003.known and rows.i6003.costFrom == "data")
+assert(not rows.i6007 and not rows.i6001, "not gear; no cost in the data")
+-- essences: 3 x 300 in, 1000 x 0.95 out; 1000 in, 3 x 300 x 0.95 = 855 out
+assert(rows.c10939.cost == 900 and rows.c10939.worth == 950 and rows.c10939.profit == 50 and rows.c10939.known)
+assert(rows.s10939.cost == 1000 and rows.s10939.worth == 855 and rows.s10939.profit == -145 and rows.s10939.makes == 3)
+assert(rows.c11082 and rows.c11082.profit == nil, "no prices: no profit")
+assert(#ns.ProfessionsRead() == 0)
+
+-- the profession window: Tailoring, its learned recipes that make gear
+local function recipe(item, mats, lo, hi, info)
+	local slots = {}
+	for i, m in ipairs(mats) do slots[i] = { reagents = { { itemID = m[1] } }, quantityRequired = m[2] } end
+	return { info = info or { learned = true }, s = { outputItemID = item, quantityMin = lo or 1, quantityMax = hi or lo or 1,
+		reagentSlotSchematics = slots } }
+end
+env.ts = { prof = { professionID = 197, professionName = "Tailoring" }, recipes = {
+	[901] = recipe(6001, { { 2996, 2 } }),
+	[902] = recipe(6003, { { 2996, 3 } }, 2),
+	[903] = recipe(6005, { { 2996, 1 }, { 4444, 1 } }), -- a material with no price
+	[904] = recipe(6008, { { 2996, 1 } }),               -- not gear
+	[905] = recipe(6002, { { 2996, 1 } }, 1, 1, { learned = false }),
+	[906] = recipe(6004, { { 2996, 1 } }),
+} }
+C_TradeSkillUI = {
+	GetBaseProfessionInfo = function() return env.ts.prof end,
+	GetAllRecipeIDs = function()
+		local ids = {}
+		for id in pairs(env.ts.recipes) do ids[#ids + 1] = id end
+		table.sort(ids)
+		return ids
+	end,
+	GetRecipeInfo = function(id) return env.ts.recipes[id].info end,
+	GetRecipeSchematic = function(id) return env.ts.recipes[id].s end,
+	IsTradeSkillLinked = function() return env.ts.linked end,
+}
+env.ts.linked = true
+assert(not ns.ReadProfession(), "someone else's recipes aren't yours")
+env.ts.linked = false
+local tradeFrame
+for _, w in ipairs(env.widgets) do if w.events.TRADE_SKILL_SHOW then tradeFrame = w end end
+tradeFrame.scripts.OnEvent(tradeFrame, "TRADE_SKILL_SHOW")
+local mine = AzerothDigestDB.recipes["Shuggie-Forever"][197]
+assert(mine.name == "Tailoring" and mine.recipes[901] and mine.recipes[902].makes == 2 and mine.recipes[906])
+assert(not mine.recipes[904] and not mine.recipes[905], "not gear; not learned")
+assert(mine.recipes[901].mats[1][1] == 2996 and mine.recipes[901].mats[1][2] == 2)
+local read = ns.ProfessionsRead()
+assert(#read == 1 and read[1].char == "Shuggie-Forever" and read[1].count == 4)
+rows = byKey(ns.CachedShuffles())
+-- a known recipe: its materials, 2 x 50; 210 x 0.95 = 199.5 out
+assert(rows.r901.cost == 100 and rows.r901.worth == 200 and rows.r901.profit == 100 and rows.r901.costFrom == "materials")
+assert(rows.r901.known and rows.r901.knownBy[1] == "Shuggie-Forever" and rows.r901.main == 10940)
+-- makes 2: the data's cost for both (it knows vendors), 390 x 2 x 0.95 out; the data's row for it is gone
+assert(rows.r902.cost == 200 and rows.r902.worth == 741 and rows.r902.profit == 541 and rows.r902.costFrom == "data")
+assert(not rows.i6003, "one row for an item a known recipe makes")
+assert(rows.r903 and rows.r903.cost == nil and rows.r903.profit == nil, "a material with no price")
+assert(not rows.r906, "details not loaded yet")
+env.itemInfo[6004] = { 2, 10, 4 }
+assert(not byKey(ns.CachedShuffles()).r906, "kept until told")
+ns.ForgetShuffles()
+assert(byKey(ns.CachedShuffles()).r906, "then worked out again")
+-- shown: profitable by default, the ones you can do first, then by profit
+local function keys(list)
+	local out = {}
+	for i, r in ipairs(list) do out[i] = r.key end
+	return table.concat(out, " ")
+end
+local view = { show = "profitable", recipes = "all", sort = "profit", desc = true }
+rows = ns.CachedShuffles()
+-- r906: 210 x 0.95 = 200 out, 50 in; the Cheap Belt only from the data, after every one you know
+assert(keys(ns.ShufflesShown(rows, view, "")) == "r902 r906 r901 c10939 i6006", keys(ns.ShufflesShown(rows, view, "")))
+view.minProfit = 120
+assert(keys(ns.ShufflesShown(rows, view, "")) == "r902 r906 i6006", "over a profit")
+view.minProfit, view.recipes = nil, "known"
+assert(keys(ns.ShufflesShown(rows, view, "")) == "r902 r906 r901 c10939", "recipes you know (and essences)")
+view.show, view.recipes = "all", "all"
+local all = ns.ShufflesShown(rows, view, "")
+assert(all[#all].key == "i6002", "everything: the data's losses last")
+assert(keys(ns.ShufflesShown(rows, view, "gloves")) == "r902", "searched by name")
+
+-- the tab
+slash("window shuffles")
+local shBox
+for _, w in ipairs(env.widgets) do
+	if w.rows and w.rows[1] and w.rows[1].r then shBox = w end
+end
+local first = shBox.rows[1]
+assert(first.r.key == "r902" and first.cells[1].text == "Test Gloves x2", first.cells[1].text)
+assert(first.cells[2].text == "Shuggie" and first.cells[4].text == "$200" and first.cells[6].text == "$541", first.cells[6].text)
+assert(first.cells[3].text == "" and first.cells[7].text == "", "none of its materials, so none to make")
+assert(first.cells[8].text == "271%" and first.cells[9].text == "~40", first.cells[9].text) -- a weapon: its essence is worth most
+assert(same(first.cells[6].color, ns.UI.Color("good")))
+first.scripts.OnEnter(first)
+local tip = table.concat(GameTooltip.lines, " | ")
+assert(tip:find("3 Bolt of Linen Cloth=$150", 1, true) or tip:find("3 item 2996=$150", 1, true), tip)
+assert(tip:find("Cost (with vendors' prices)=$200", 1, true) and tip:find("Known by=Shuggie", 1, true), tip)
+assert(tip:find("  20% 1.5 Strange Dust=$100 each", 1, true) or tip:find("  20% 1.5 item 10940=$100 each", 1, true), tip)
+local shTotals = find("5 shuffles. Recipes read: Shuggie's Tailoring (4). Open a profession again after learning one.")
+assert(shTotals, "how many, and the professions read")
+-- the essence row's tooltip
+for _, row in ipairs(shBox.rows) do
+	if row.r.key == "c10939" then
+		row.scripts.OnEnter(row)
+		tip = table.concat(GameTooltip.lines, " | ")
+		assert(tip:find("In: 3 item 10938=$900", 1, true) and tip:find("Out: 1 item 10939=$950 after the cut", 1, true), tip)
+	end
+end
+-- what you have: 7 bolts, 7 lesser essences
+env.counts = { [2996] = 7, [10938] = 7 }
+view = { show = "profitable", recipes = "all", uses = "mine", sort = "profit", desc = true }
+local mineRows = ns.ShufflesShown(rows, view, "")
+assert(keys(mineRows) == "r902 r906 r901 c10939", keys(mineRows))
+local m = byKey(mineRows)
+assert(m.r902.canMake == 2 and m.r902.total == 1082 and m.r901.canMake == 3 and m.r906.canMake == 7)
+assert(m.c10939.canMake == 2 and m.c10939.total == 100)
+-- r903's other material has no price and isn't in your bags: thread you'd buy, so the bolts count
+assert(ns.CanMake(byKey(rows).r903) == 7)
+view.sort = "total"
+assert(keys(ns.ShufflesShown(rows, view, "")) == "r902 r906 r901 c10939", "most in all first")
+env.counts = { [4444] = 5 }
+assert(ns.CanMake(byKey(rows).r903) == 0, "only the thread: none without the dearest material")
+assert(ns.CanMake(byKey(rows).i6006) == nil, "materials unknown")
+env.counts = { [2996] = 7, [10938] = 7 }
+-- searched by a material's name
+env.names[2996] = "Bolt of Linen Cloth"
+view = { show = "profitable", recipes = "all", uses = "any", sort = "profit", desc = true }
+assert(keys(ns.ShufflesShown(rows, view, "linen")) == "r902 r906 r901", keys(ns.ShufflesShown(rows, view, "linen")))
+-- the row and tooltip with them
+local tabPanel = shBox.parent
+for _, w in ipairs(env.widgets) do if w.events.BAG_UPDATE_DELAYED and w.scripts.OnEvent and w == tabPanel then w.scripts.OnEvent(w, "BAG_UPDATE_DELAYED") end end
+first = shBox.rows[1]
+assert(first.cells[3].text == "2" and first.cells[7].text == "$1082", first.cells[7].text)
+first.scripts.OnEnter(first)
+tip = table.concat(GameTooltip.lines, " | ")
+assert(tip:find("3 Bolt of Linen Cloth, you have 7=$150", 1, true), tip)
+assert(tip:find("For each Bolt of Linen Cloth=$180", 1, true) and tip:find("Making 2=$1082 in all", 1, true), tip)
+env.counts = nil
+-- a click charts it on Trends
+first.scripts.OnClick(first, "LeftButton")
+assert(AzerothDigestDB.tab == "Trends" and AzerothDigestDB.trendsTab.item == 6003, AzerothDigestDB.tab)
+-- kept across a reload
+local keptRecipes = AzerothDigestDB
+ns = boot({ data = shData, saved = keptRecipes })
+env.itemInfo = { [6001] = { 2, 10, 4 } }
+assert(byKey(ns.Shuffles()).r901, "the recipes are saved")
+-- a profession the character has kept stays; a dropped one goes, at login
+local profs = { 1 }
+GetProfessions = function() return table.unpack(profs) end
+GetProfessionInfo = function(i) assert(i == 1); return "Tailoring", nil, 150, 300, 0, 0, 197 end
+ns.ForgetDroppedProfessions()
+assert(#ns.ProfessionsRead() == 1, "still a tailor")
+profs = {}
+ns.ForgetDroppedProfessions()
+assert(#ns.ProfessionsRead() == 0 and AzerothDigestDB.recipes["Shuggie-Forever"] == nil, "dropped")
+-- Forget, for another character's
+AzerothDigestDB.recipes["Alt-Forever"] = { [165] = { name = "Leatherworking", recipes = { [901] = { item = 6001, makes = 1, mats = { { 2996, 2 } } } } } }
+ns.ForgetShuffles()
+slash("window shuffles")
+local altRow = byKey(ns.CachedShuffles()).r901
+assert(altRow and altRow.knownBy[1] == "Alt-Forever")
+click("Forget")
+assert(env.contextMenu.buttons[1].label == "Alt's Leatherworking", env.contextMenu.buttons[1].label)
+env.contextMenu.buttons[1].fn()
+assert(AzerothDigestDB.recipes["Alt-Forever"] == nil and not byKey(ns.CachedShuffles()).r901, "forgotten")
+GetProfessions, GetProfessionInfo = nil, nil
 
 io.write("\nALL OK\n")

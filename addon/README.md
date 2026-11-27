@@ -126,6 +126,41 @@ font, accent color and window opacity, and its buttons and menus.
   auction house's mail, once you open your mailbox; each mail counts once.
   Gear you buy is kept by name only when the game hasn't loaded it.
 
+- **Shuffles**: conversions that turn a profit at the usual prices: buy
+  what goes in, convert it, sell what comes out. Two kinds:
+
+  - **Craft, disenchant**: gear a recipe makes, crafted and disenchanted
+    (the Black Mageweave kind). Your characters' recipes are read when you
+    open a profession window (open it again after learning one), and shown
+    as known, with who knows them. Other gear shows too when the bot's data
+    has what its materials cost, which it has only for gear listed on at
+    least 4 of the last 30 days.
+  - **Essences**: 3 lesser combine into a greater, and a greater splits
+    into 3 lesser.
+
+  The ones you can do come first, then by the column picked (profit to
+  start). **Cost** is what goes in at the 7-day medians (the 30-day's
+  without one): for a craft, the bot's cost of its materials, which knows
+  vendors' prices, else its materials at their medians. **Comes out** is
+  what comes out at the same prices, after the auction house's 5% cut;
+  for disenchanting, from the same tables as the tooltips, so it's an
+  estimate. **Sells a day** is for what comes out (for disenchanting, what
+  it's worth most for). Show the profitable ones, over a profit you type,
+  or everything; every recipe, or the ones you know. Hover over one for
+  its materials and what it disenchants into; click it to chart it on
+  Trends.
+
+  For what to do with the cloth or leather you have, pick **My
+  materials**: only what your bags and bank can make, with **Can make**
+  (how many times, by the materials you have, so thread you'd buy doesn't
+  count, but none without its main material) and **In all** (the profit
+  for that many); sort by In all for the most from what you have. The
+  hover adds the profit for each of its main material. Search finds a
+  material's name too, so `mageweave` lists what uses it.
+
+  **Forget** drops a character's profession, for a character gone. A
+  profession a character drops is forgotten the next time it logs in.
+
 ## The post planner
 
 When you open the auction house, a panel beside it lists what's in your
