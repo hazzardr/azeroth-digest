@@ -1,5 +1,5 @@
--- The window's Shuffles tab: the shuffles (Shuffles.lua), the ones you can do
--- first, then by the column picked (profit to start). Show the profitable
+-- The window's Shuffles tab: the shuffles (Shuffles.lua), by the column
+-- picked (profit to start), the ones you can do first among equals. Show the profitable
 -- ones (over a profit typed in) or every one, every recipe or the ones your
 -- characters know, any materials or the ones you have (with how many times
 -- they make it, and the profit in all), and search by name or material. Hover
@@ -78,8 +78,8 @@ local function matches(r, search)
 	return false
 end
 
--- The shuffles shown: the filters applied, the ones you can do first, then by
--- the column picked (those without a value last), then by name.
+-- The shuffles shown: the filters applied, by the column picked (those
+-- without a value last), then the ones you can do first, then by name.
 function ns.ShufflesShown(rows, s, search)
 	local out = {}
 	for _, r in ipairs(rows) do
@@ -96,7 +96,6 @@ function ns.ShufflesShown(rows, s, search)
 	end
 	local key, desc = s.sort, s.desc
 	table.sort(out, function(a, b)
-		if a.known ~= b.known then return a.known end
 		local va, vb = a[key], b[key]
 		if key == "name" or key == "who" then va, vb = va:lower(), vb:lower() end
 		if va ~= nil and vb ~= nil and va ~= vb then
@@ -104,6 +103,7 @@ function ns.ShufflesShown(rows, s, search)
 			return va < vb
 		end
 		if (va == nil) ~= (vb == nil) then return va ~= nil end
+		if a.known ~= b.known then return a.known end
 		if a.name ~= b.name then return a.name < b.name end
 		return a.key < b.key
 	end)

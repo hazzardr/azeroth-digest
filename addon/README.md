@@ -138,8 +138,8 @@ font, accent color and window opacity, and its buttons and menus.
   - **Essences**: 3 lesser combine into a greater, and a greater splits
     into 3 lesser.
 
-  The ones you can do come first, then by the column picked (profit to
-  start). **Cost** is what goes in at the 7-day medians (the 30-day's
+  They're sorted by the column picked (profit to start), the ones you can
+  do first among equals. **Cost** is what goes in at the 7-day medians (the 30-day's
   without one): for a craft, the bot's cost of its materials, which knows
   vendors' prices, else its materials at their medians. **Comes out** is
   what comes out at the same prices, after the auction house's 5% cut;

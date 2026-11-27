@@ -1757,7 +1757,8 @@ env.itemInfo[6004] = { 2, 10, 4 }
 assert(not byKey(ns.CachedShuffles()).r906, "kept until told")
 ns.ForgetShuffles()
 assert(byKey(ns.CachedShuffles()).r906, "then worked out again")
--- shown: profitable by default, the ones you can do first, then by profit
+-- shown: profitable by default, by profit, the ones you can do first among equals (a sort, not a grouping:
+-- a dearer one you don't know is above a cheaper one you do)
 local function keys(list)
 	local out = {}
 	for i, r in ipairs(list) do out[i] = r.key end
@@ -1765,15 +1766,18 @@ local function keys(list)
 end
 local view = { show = "profitable", recipes = "all", sort = "profit", desc = true }
 rows = ns.CachedShuffles()
--- r906: 210 x 0.95 = 200 out, 50 in; the Cheap Belt only from the data, after every one you know
-assert(keys(ns.ShufflesShown(rows, view, "")) == "r902 r906 r901 c10939 i6006", keys(ns.ShufflesShown(rows, view, "")))
+-- r906: 210 x 0.95 = 200 out, 50 in; the Cheap Belt, only from the data, the same 150 after it
+assert(keys(ns.ShufflesShown(rows, view, "")) == "r902 r906 i6006 r901 c10939", keys(ns.ShufflesShown(rows, view, "")))
 view.minProfit = 120
 assert(keys(ns.ShufflesShown(rows, view, "")) == "r902 r906 i6006", "over a profit")
 view.minProfit, view.recipes = nil, "known"
 assert(keys(ns.ShufflesShown(rows, view, "")) == "r902 r906 r901 c10939", "recipes you know (and essences)")
 view.show, view.recipes = "all", "all"
 local all = ns.ShufflesShown(rows, view, "")
-assert(all[#all].key == "i6002", "everything: the data's losses last")
+local priced = 0
+while all[priced + 1] and all[priced + 1].profit do priced = priced + 1 end
+for i = priced + 1, #all do assert(all[i].profit == nil, "the ones without a profit last") end
+assert(all[priced].key == "s10939" and all[priced - 1].key == "i6002", "everything: the losses at the end")
 assert(keys(ns.ShufflesShown(rows, view, "gloves")) == "r902", "searched by name")
 
 -- the tab
