@@ -1686,7 +1686,7 @@ env.names[6001], env.names[6002], env.names[6003], env.names[6006] = "Test Vest"
 env.itemInfo = {
 	[6001] = { 2, 10, 4 }, [6002] = { 2, 10, 4 }, [6003] = { 2, 10, 2 }, [6005] = { 2, 10, 4 }, [6006] = { 2, 10, 4 },
 	[6004] = { nil, nil, 4 }, -- armor, its details not loaded yet
-	[6007] = { 2, 10, 7 }, [6008] = { 1, 5, 7 },
+	[6007] = { 2, 10, 7 }, [6011] = { 1, 5, 15 },
 }
 local function byKey(rows)
 	local out = {}
@@ -1714,9 +1714,9 @@ local function recipe(item, mats, lo, hi, info)
 end
 env.ts = { prof = { professionID = 197, professionName = "Tailoring" }, recipes = {
 	[901] = recipe(6001, { { 2996, 2 } }),
-	[902] = recipe(6003, { { 2996, 3 } }, 2),
+	[902] = recipe(6003, { { 2996, 5 } }, 2), -- 250 of materials, more than the data's 200
 	[903] = recipe(6005, { { 2996, 1 }, { 4444, 1 } }), -- a material with no price
-	[904] = recipe(6008, { { 2996, 1 } }),               -- not gear
+	[904] = recipe(6011, { { 2996, 1 } }),               -- not gear or a trade good
 	[905] = recipe(6002, { { 2996, 1 } }, 1, 1, { learned = false }),
 	[906] = recipe(6004, { { 2996, 1 } }),
 } }
@@ -1740,7 +1740,7 @@ for _, w in ipairs(env.widgets) do if w.events.TRADE_SKILL_SHOW then tradeFrame 
 tradeFrame.scripts.OnEvent(tradeFrame, "TRADE_SKILL_SHOW")
 local mine = AzerothDigestDB.recipes["Shuggie-Forever"][197]
 assert(mine.name == "Tailoring" and mine.recipes[901] and mine.recipes[902].makes == 2 and mine.recipes[906])
-assert(not mine.recipes[904] and not mine.recipes[905], "not gear; not learned")
+assert(not mine.recipes[904] and not mine.recipes[905], "not gear or a trade good; not learned")
 assert(mine.recipes[901].mats[1][1] == 2996 and mine.recipes[901].mats[1][2] == 2)
 local read = ns.ProfessionsRead()
 assert(#read == 1 and read[1].char == "Shuggie-Forever" and read[1].count == 4)
@@ -1794,7 +1794,7 @@ assert(first.cells[8].text == "271%" and first.cells[9].text == "~40", first.cel
 assert(same(first.cells[6].color, ns.UI.Color("good")))
 first.scripts.OnEnter(first)
 local tip = table.concat(GameTooltip.lines, " | ")
-assert(tip:find("3 Bolt of Linen Cloth=$150", 1, true) or tip:find("3 item 2996=$150", 1, true), tip)
+assert(tip:find("5 Bolt of Linen Cloth=$250", 1, true) or tip:find("5 item 2996=$250", 1, true), tip)
 assert(tip:find("Cost (with vendors' prices)=$200", 1, true) and tip:find("Known by=Shuggie", 1, true), tip)
 assert(tip:find("  20% 1.5 Strange Dust=$100 each", 1, true) or tip:find("  20% 1.5 item 10940=$100 each", 1, true), tip)
 local shTotals = find("5 shuffles. Recipes read: Shuggie's Tailoring (4). Open a profession again after learning one.")
@@ -1813,12 +1813,12 @@ view = { show = "profitable", recipes = "all", uses = "mine", sort = "profit", d
 local mineRows = ns.ShufflesShown(rows, view, "")
 assert(keys(mineRows) == "r902 r906 r901 c10939", keys(mineRows))
 local m = byKey(mineRows)
-assert(m.r902.canMake == 2 and m.r902.total == 1082 and m.r901.canMake == 3 and m.r906.canMake == 7)
+assert(m.r902.canMake == 1 and m.r902.total == 541 and m.r901.canMake == 3 and m.r906.canMake == 7)
 assert(m.c10939.canMake == 2 and m.c10939.total == 100)
 -- r903's other material has no price and isn't in your bags: thread you'd buy, so the bolts count
 assert(ns.CanMake(byKey(rows).r903) == 7)
 view.sort = "total"
-assert(keys(ns.ShufflesShown(rows, view, "")) == "r902 r906 r901 c10939", "most in all first")
+assert(keys(ns.ShufflesShown(rows, view, "")) == "r906 r902 r901 c10939", "most in all first")
 env.counts = { [4444] = 5 }
 assert(ns.CanMake(byKey(rows).r903) == 0, "only the thread: none without the dearest material")
 assert(ns.CanMake(byKey(rows).i6006) == nil, "materials unknown")
@@ -1831,11 +1831,11 @@ assert(keys(ns.ShufflesShown(rows, view, "linen")) == "r902 r906 r901", keys(ns.
 local tabPanel = shBox.parent
 for _, w in ipairs(env.widgets) do if w.events.BAG_UPDATE_DELAYED and w.scripts.OnEvent and w == tabPanel then w.scripts.OnEvent(w, "BAG_UPDATE_DELAYED") end end
 first = shBox.rows[1]
-assert(first.cells[3].text == "2" and first.cells[7].text == "$1082", first.cells[7].text)
+assert(first.cells[3].text == "1" and first.cells[7].text == "$541", first.cells[7].text)
 first.scripts.OnEnter(first)
 tip = table.concat(GameTooltip.lines, " | ")
-assert(tip:find("3 Bolt of Linen Cloth, you have 7=$150", 1, true), tip)
-assert(tip:find("For each Bolt of Linen Cloth=$180", 1, true) and tip:find("Making 2=$1082 in all", 1, true), tip)
+assert(tip:find("5 Bolt of Linen Cloth, you have 7=$250", 1, true), tip)
+assert(tip:find("For each Bolt of Linen Cloth=$108", 1, true) and tip:find("Making 1=$541 in all", 1, true), tip)
 env.counts = nil
 -- a click charts it on Trends
 first.scripts.OnClick(first, "LeftButton")
@@ -1865,5 +1865,41 @@ assert(env.contextMenu.buttons[1].label == "Alt's Leatherworking", env.contextMe
 env.contextMenu.buttons[1].fn()
 assert(AzerothDigestDB.recipes["Alt-Forever"] == nil and not byKey(ns.CachedShuffles()).r901, "forgotten")
 GetProfessions, GetProfessionInfo = nil, nil
+-- materials a recipe you know makes: bolts woven from cloth count, and cost what the cloth does if that's less
+local shItems = AzerothDigestData.markets[1].items
+shItems[6008], shItems[6009], shItems[6012] = ",60,,,", ",8,,,", ",5,,,"  -- a bolt at 60, its cloth at 8 (5 to a bolt: 40), thread at 5
+env.itemInfo[6008], env.itemInfo[6010] = { 1, 5, 7 }, { 2, 10, 4 }
+env.names[6008], env.names[6009], env.names[6010] = "Test Bolt", "Test Cloth", "Test Hat"
+env.ts = { prof = { professionID = 197, professionName = "Tailoring" }, recipes = {
+	[908] = recipe(6008, { { 6009, 5 } }),
+	[909] = recipe(6010, { { 6008, 1 }, { 6012, 1 } }),
+} }
+assert(ns.ReadProfession())
+assert(AzerothDigestDB.recipes["Shuggie-Forever"][197].recipes[908], "a trade good: kept")
+ns.ForgetShuffles()
+local hat = byKey(ns.CachedShuffles()).r909
+assert(not byKey(ns.CachedShuffles()).r908, "the bolt isn't a shuffle")
+-- 40 for the bolt woven, 5 for the thread; 210 x 0.95 = 200 out
+assert(hat.cost == 45 and hat.profit == 155 and hat.costFrom == "materials" and hat.via[6008].each == 40, hat.cost)
+env.counts = { [6009] = 12 }
+assert(ns.CanMake(hat) == 2, "12 cloth weave 2 bolts (the thread you'd buy)")
+env.counts[6008] = 1
+assert(ns.CanMake(hat) == 3, "and the bolt you have")
+env.counts = { [6009] = 4, [6012] = 7 }
+assert(ns.CanMake(hat) == 0, "not enough cloth for a bolt")
+env.counts = { [6009] = 12 }
+slash("window shuffles")
+for _, w in ipairs(env.widgets) do
+	if w.rows and w.rows[1] and w.rows[1].r then shBox = w end
+end
+for _, row in ipairs(shBox.rows) do
+	if row.r.key == "r909" then
+		assert(row.cells[3].text == "2" and row.cells[7].text == "$310", row.cells[7].text)
+		row.scripts.OnEnter(row)
+		tip = table.concat(GameTooltip.lines, " | ")
+		assert(tip:find("1 Test Bolt=$40 |     made from 5 Test Cloth, you have 12", 1, true), tip)
+	end
+end
+env.counts = nil
 
 io.write("\nALL OK\n")

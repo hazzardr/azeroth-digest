@@ -151,9 +151,18 @@ local function tooltip(owner, r)
 		tt:AddLine("Right-click the essences in your bags to combine or split them.", 0.6, 0.6, 0.6, true)
 	else
 		for _, m in ipairs(r.mats or {}) do
-			local price = ns.MaterialPrice(m[1])
+			local each, made = ns.ShuffleMaterialCost(r, m[1])
 			tt:AddDoubleLine(string.format("%s %s%s", ns.FormatCount(m[2]), name(m[1]), having(m[1])),
-				price and money(price * m[2]) or "no price")
+				each and money(math.floor(each * m[2] + 0.5)) or "no price")
+			local v = r.via and r.via[m[1]]
+			if v then
+				local parts = {}
+				for _, vm in ipairs(v.mats) do
+					parts[#parts + 1] = string.format("%s %s%s", ns.FormatCount(vm[2]), name(vm[1]), having(vm[1]))
+				end
+				tt:AddLine(string.format("    %s from %s%s", made and "made" or "or made", table.concat(parts, ", "),
+					v.makes ~= 1 and string.format(" (makes %s)", amount(v.makes)) or ""), 0.6, 0.6, 0.6, true)
+			end
 		end
 		tt:AddDoubleLine("Cost" .. (r.costFrom == "data" and " (with vendors' prices)" or ""),
 			r.cost and money(r.cost) or "not known")

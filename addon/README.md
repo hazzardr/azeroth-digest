@@ -132,7 +132,8 @@ font, accent color and window opacity, and its buttons and menus.
   - **Craft, disenchant**: gear a recipe makes, crafted and disenchanted
     (the Black Mageweave kind). Your characters' recipes are read when you
     open a profession window (open it again after learning one), and shown
-    as known, with who knows them. Other gear shows too when the bot's data
+    as known, with who knows them. Their cost is the bot's or their
+    materials', whichever is less. Other gear shows too when the bot's data
     has what its materials cost, which it has only for gear listed on at
     least 4 of the last 30 days.
   - **Essences**: 3 lesser combine into a greater, and a greater splits
@@ -155,7 +156,13 @@ font, accent color and window opacity, and its buttons and menus.
   (how many times, by the materials you have, so thread you'd buy doesn't
   count, but none without its main material) and **In all** (the profit
   for that many); sort by In all for the most from what you have. The
-  hover adds the profit for each of its main material. Search finds a
+  hover adds the profit for each of its main material.
+
+  A material a recipe you know makes counts too: a Bolt of Mageweave from
+  your Mageweave Cloth adds to Can make, and costs what its cloth does when
+  that's less than buying the bolt (the hover says which). Only one step:
+  cloth into bolts, not ore into bars into something else. Recipes on a
+  cooldown (Mooncloth, transmutes) count as if they had none. Search finds a
   material's name too, so `mageweave` lists what uses it.
 
   **Forget** drops a character's profession, for a character gone. A

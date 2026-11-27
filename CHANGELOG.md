@@ -35,7 +35,8 @@ Notable changes to azeroth-digest. The format follows
   cut, the profit and margin, and how fast what comes out sells; hover for
   the materials and what it disenchants into. **My materials** shows what
   you can make from your bags and bank, how many times, and the profit in
-  all, and search finds crafts by a material's name too. **Forget** drops a
+  all, counting materials your recipes make from what you have (bolts from
+  your cloth), and search finds crafts by a material's name too. **Forget** drops a
   character's profession; one a character drops is forgotten when it logs
   in.
 

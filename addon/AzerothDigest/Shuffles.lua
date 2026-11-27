@@ -17,6 +17,7 @@ local _, ns = ...
 local AD = ns.AD
 
 local CUT = 0.95
+local TRADE_GOODS = 7 -- item class: cloth, bolts, leather, bars
 
 local function character()
 	local name = UnitName and UnitName("player") or "?"
@@ -32,7 +33,8 @@ function ns.WhenRecipesChanged(fn) listeners[#listeners + 1] = fn end
 
 -- Every character's recipes: [char] = { [professionID] = { name, read (time),
 -- recipes = { [recipeID] = { item, makes, mats = { { item, count }, ... } } } } }.
--- Only recipes whose item is armor or a weapon, the ones that can disenchant.
+-- Only recipes whose item is armor or a weapon, the ones that can disenchant,
+-- or a trade good, which another recipe may use (a bolt from cloth).
 local function saved()
 	AzerothDigestDB.recipes = AzerothDigestDB.recipes or {}
 	return AzerothDigestDB.recipes
@@ -49,7 +51,7 @@ local function ts(name, ...)
 end
 
 -- The item, how many one craft makes on average, and the materials of a
--- learned recipe that makes armor or a weapon; nil for any other.
+-- learned recipe that makes armor, a weapon or a trade good; nil for any other.
 local function readRecipe(id)
 	local info = ts("GetRecipeInfo", id)
 	if type(info) ~= "table" or info.learned ~= true or info.isDummyRecipe == true then return nil end
@@ -57,7 +59,7 @@ local function readRecipe(id)
 	local item = type(s) == "table" and s.outputItemID
 	if type(item) ~= "number" then return nil end
 	local classID = select(6, C_Item.GetItemInfoInstant(item))
-	if not ns.DE_CLASSES[classID] then return nil end
+	if not ns.DE_CLASSES[classID] and classID ~= TRADE_GOODS then return nil end
 	local lo, hi = s.quantityMin or 1, s.quantityMax or s.quantityMin or 1
 	if lo < 1 then lo = 1 end
 	if hi < lo then hi = lo end
@@ -189,59 +191,93 @@ local function disenchanting(item, makes)
 	return out, math.floor(value * makes * CUT + 0.5), best
 end
 
--- A craft's cost: the data's, for everything it makes, else its materials
--- at their prices; nil when a material has none.
-local function craftCost(item, makes, mats)
-	local s = AD.GetStats(item)
-	if s and s.cost then return math.floor(s.cost * makes + 0.5), "data" end
-	if not mats then return nil end
-	local cost = 0
-	for _, m in ipairs(mats) do
-		local price = ns.MaterialPrice(m[1])
-		if not price then return nil end
-		cost = cost + price * m[2]
-	end
-	return math.floor(cost + 0.5), "materials"
+-- What one of a material costs: its price, or what a recipe you know makes
+-- it from (via[item]: { makes, mats, each }), whichever is less; nil with
+-- neither. True as the second value when it's the recipe's.
+local function materialCost(id, via)
+	local price, made = ns.MaterialPrice(id), via and via[id] and via[id].each
+	if made and (not price or made < price) then return made, true end
+	return price, false
 end
 
--- The material that costs a craft most (the first without prices): the one
+-- The material that costs a craft most (the first without a cost): the one
 -- you'd have, the cloth or leather, not the thread.
-local function dearest(mats)
+local function dearest(mats, via)
 	local best, most
 	for _, m in ipairs(mats or {}) do
-		local price = ns.MaterialPrice(m[1])
-		local v = price and price * m[2] or -1
+		local each = materialCost(m[1], via)
+		local v = each and each * m[2] or -1
 		if not most or v > most then best, most = m, v end
 	end
 	return best
 end
 
-local function craftRow(key, item, makes, mats, knownBy)
+-- A craft's cost: the data's, for everything it makes (it knows vendors'
+-- prices), or its materials at their costs (materialCost: a bolt you'd weave
+-- from cloth), whichever is less; nil with neither.
+local function craftCost(item, makes, mats, via)
+	local s = AD.GetStats(item)
+	local data = s and s.cost and math.floor(s.cost * makes + 0.5)
+	local own = mats and 0
+	for _, m in ipairs(mats or {}) do
+		local each = materialCost(m[1], via)
+		own = own and each and own + each * m[2] or nil
+	end
+	own = own and math.floor(own + 0.5)
+	if own and (not data or own < data) then return own, "materials" end
+	if data then return data, "data" end
+	return nil
+end
+
+local function craftRow(key, item, makes, mats, knownBy, makers)
 	local outcomes, worth, main = disenchanting(item, makes)
 	if not outcomes then return nil end
-	local cost, costFrom = craftCost(item, makes, mats)
+	local via
+	for _, m in ipairs(mats or {}) do
+		if makers and makers[m[1]] then
+			via = via or {}
+			via[m[1]] = makers[m[1]]
+		end
+	end
+	local cost, costFrom = craftCost(item, makes, mats, via)
 	return priced({ key = key, kind = "craft", item = item, makes = makes, mats = mats, knownBy = knownBy,
 		known = knownBy ~= nil, outcomes = outcomes, worth = worth, cost = cost, costFrom = costFrom, main = main,
-		dearest = dearest(mats) })
+		dearest = dearest(mats, via), via = via })
+end
+
+-- A material's cost for a shuffle's tooltip: what one costs and whether it's
+-- made by a recipe you know (r.via[item]).
+function ns.ShuffleMaterialCost(r, id) return materialCost(id, r.via) end
+
+local function have(id) return C_Item.GetItemCount(id, true) or 0 end
+
+-- How many times mats make something: by the ones you have (count(item)), so
+-- thread and the like you'd buy don't count, but none without main.
+local function times(mats, main, count)
+	local n
+	for _, m in ipairs(mats) do
+		local got = count(m[1])
+		if got > 0 or m == main then
+			local t = math.floor(got / m[2])
+			n = n and math.min(n, t) or t
+		end
+	end
+	return n or 0
 end
 
 -- How many times you could do a shuffle with what's in your bags and bank:
 -- by the materials you have, so thread and the like you'd buy don't count,
--- but none without its dearest material (or an essence's). Nil for crafts
--- whose materials aren't known (recipes you don't know).
+-- but none without its dearest material (or an essence's). A material a
+-- recipe you know makes counts what you could make of it too (bolts from your
+-- cloth). Nil for crafts whose materials aren't known (recipes you don't
+-- know).
 function ns.CanMake(r)
-	local function have(id) return C_Item.GetItemCount(id, true) or 0 end
 	if r.kind == "essence" then return math.floor(have(r.from) / r.count) end
 	if not r.dearest then return nil end
-	local n
-	for _, m in ipairs(r.mats) do
-		local got = have(m[1])
-		if got > 0 or m == r.dearest then
-			local times = math.floor(got / m[2])
-			n = n and math.min(n, times) or times
-		end
-	end
-	return n
+	return times(r.mats, r.dearest, function(id)
+		local v = r.via and r.via[id]
+		return have(id) + (v and math.floor(times(v.mats, v.dearest, have) * v.makes) or 0)
+	end)
 end
 
 -- Every shuffle, in no order: { key, kind ("craft" or "essence"), item (what
@@ -249,8 +285,10 @@ end
 -- out, after the cut), profit, margin (profit / cost), main (the item whose
 -- sales show), known (a character of yours can do it: a recipe one knows,
 -- or an essence), and for crafts mats ({ { item, count } }, for recipes you
--- know), dearest (the one of mats that costs most), knownBy (the characters,
--- A to Z), costFrom ("data" or "materials"),
+-- know), dearest (the one of mats that costs most), via (the mats a recipe
+-- you know makes: [item] = { makes, mats, each (what one costs that way),
+-- dearest }), knownBy (the characters, A to Z), costFrom ("data" or
+-- "materials"),
 -- outcomes ({ { item, chance %, count, price } }); for essences from (the
 -- essence that goes in) and count (how many go in). Profit and margin are nil
 -- when the cost or worth isn't known.
@@ -267,10 +305,23 @@ function ns.Shuffles()
 			end
 		end
 	end
+	-- what they make that another may use, by what one costs that way (the cheapest)
+	local makers = {}
+	for _, e in pairs(byRecipe) do
+		local r, each = e.r, 0
+		for _, m in ipairs(r.mats) do
+			local price = ns.MaterialPrice(m[1])
+			each = each and price and each + price * m[2] / r.makes or nil
+		end
+		local old = makers[r.item]
+		if not old or (each and (not old.each or each < old.each)) then
+			makers[r.item] = { makes = r.makes, mats = r.mats, each = each, dearest = dearest(r.mats) }
+		end
+	end
 	for id, e in pairs(byRecipe) do
 		table.sort(e.chars)
 		made[e.r.item] = true
-		local row = craftRow("r" .. id, e.r.item, e.r.makes, e.r.mats, e.chars)
+		local row = craftRow("r" .. id, e.r.item, e.r.makes, e.r.mats, e.chars, makers)
 		if row then out[#out + 1] = row end
 	end
 	-- other gear a recipe makes: the data has its cost
