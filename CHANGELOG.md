@@ -8,10 +8,22 @@ Notable changes to azeroth-digest. The format follows
 
 ### Changed
 
+- The addon's Shuffles tab counts materials your recipes make from what
+  you have: a Bolt of Mageweave you could weave from your Mageweave Cloth
+  adds to **Can make**, and a known recipe costs what its cloth does when
+  that's less than buying the bolts (the hover says which). One step only.
+  Open your professions once after updating so their trade-good recipes are
+  read.
 - The addon no longer adds its usual price to the line under Daylight UI's
   Sell tab price when Daylight's own undercut stands. It explains the price
   only when it changed it: under the floor, far above usual, or no one else
   selling.
+
+### Fixed
+
+- The Shuffles tab sorts by the column you pick. Recipes you know only
+  break ties, so a known recipe at 69c no longer sorts above an unknown
+  one at 22s.
 
 ## [0.19.1] - 2026-11-28
 
@@ -35,8 +47,7 @@ Notable changes to azeroth-digest. The format follows
   cut, the profit and margin, and how fast what comes out sells; hover for
   the materials and what it disenchants into. **My materials** shows what
   you can make from your bags and bank, how many times, and the profit in
-  all, counting materials your recipes make from what you have (bolts from
-  your cloth), and search finds crafts by a material's name too. **Forget** drops a
+  all, and search finds crafts by a material's name too. **Forget** drops a
   character's profession; one a character drops is forgotten when it logs
   in.
 
