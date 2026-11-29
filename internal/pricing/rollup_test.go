@@ -107,3 +107,60 @@ func TestRollUpSummarizesFinishedDaysAndPrunes(t *testing.T) {
 		t.Errorf("second RollUp = %+v, %v; want nothing to do", res, err)
 	}
 }
+
+// RollUp stores a day one auction house at a time: each house's rows count only its own snapshots.
+func TestRollUpSummarizesEachAuctionHouse(t *testing.T) {
+	sqlDB, err := db.Open(t.Context(), filepath.Join(t.TempDir(), "test.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { sqlDB.Close() })
+	now := time.Date(2026, 11, 6, 12, 20, 0, 0, time.UTC)
+	s := &pricing.Scraper{
+		Client: blizzard.NewClientWithHTTP(blizzard.RegionUS, "", nil), DB: sqlDB, Now: func() time.Time { return now },
+	}
+
+	hour := func(h int) time.Time { return time.Date(2026, 11, 5, h, 17, 20, 0, time.UTC) }
+	// Stored out of house order, to show the grouping doesn't depend on insert order.
+	storeSnapshot(t, sqlDB, 114, hour(1), listing{2, 70, 70, 1})
+	storeSnapshot(t, sqlDB, 113, hour(1), listing{2, 10, 10, 1})
+	storeSnapshot(t, sqlDB, 113, hour(2), listing{2, 30, 30, 1})
+	storeSnapshot(t, sqlDB, 114, hour(2), listing{3, 5, 5, 4})
+	storeSnapshot(t, sqlDB, 114, hour(3), listing{2, 90, 90, 1})
+
+	res, err := s.RollUp(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Days != 1 {
+		t.Fatalf("RollUp = %+v, want 1 day summarized", res)
+	}
+	for _, want := range []struct {
+		ah, item         int64
+		min              int64
+		snapshots, total int
+	}{
+		{113, 2, 10, 2, 2},
+		{114, 2, 70, 2, 3},
+		{114, 3, 5, 1, 3},
+	} {
+		var lowest sql.NullInt64
+		var snapshots, total int
+		err := sqlDB.QueryRowContext(t.Context(), `SELECT min_unit_buyout, snapshots, day_snapshots
+			FROM item_prices_daily WHERE auction_house_id = ? AND item_id = ? AND day = '2026-11-05'`,
+			want.ah, want.item).Scan(&lowest, &snapshots, &total)
+		if err != nil {
+			t.Fatalf("AH %d item %d: %v", want.ah, want.item, err)
+		}
+		if lowest.Int64 != want.min || snapshots != want.snapshots || total != want.total {
+			t.Errorf("AH %d item %d = min %v, listed in %d of %d snapshots; want min %d, %d of %d",
+				want.ah, want.item, lowest, snapshots, total, want.min, want.snapshots, want.total)
+		}
+	}
+	if n := count(t, sqlDB, `SELECT COUNT(*) FROM item_prices_daily`); n != 3 {
+		t.Errorf("daily rows = %d, want 3", n)
+	}
+	if n := count(t, sqlDB, `SELECT COUNT(*) FROM price_rollups WHERE day = '2026-11-05'`); n != 1 {
+		t.Errorf("Nov 5 marked rolled up %d times, want once", n)
+	}
+}

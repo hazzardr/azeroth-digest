@@ -135,7 +135,13 @@ type house struct {
 	kind string
 }
 
-// rollUpDay summarizes one UTC day's snapshots in a single transaction, and marks the day done.
+// rollUpDay summarizes one UTC day's snapshots one auction house at a time, then marks the day done. Holding a
+// whole region's day at once (about 290,000 variants, each with its hourly prices) took over 600 MB, which got
+// the process OOM-killed on a 1 GiB VM; one house is a small fraction of that.
+//
+// Each house is stored in its own transaction. That's safe because every reader of item_prices_daily asks for one
+// auction house at a time, so none sees a house half stored, and because UpsertDailyPrice overwrites: a day
+// interrupted partway isn't marked done, and the next run redoes it whole.
 func (s *Scraper) rollUpDay(ctx context.Context, region string, day time.Time) error {
 	q := db.New(s.DB)
 	snaps, err := q.ListDaySnapshots(ctx, db.ListDaySnapshotsParams{
@@ -144,18 +150,45 @@ func (s *Scraper) rollUpDay(ctx context.Context, region string, day time.Time) e
 	if err != nil {
 		return fmt.Errorf("list snapshots: %w", err)
 	}
-	perHouse, salesHouse, stats, err := readDay(ctx, q, snaps)
+	dayText := day.Format(dayLayout)
+	variants := 0
+	// ListDaySnapshots orders by auction house first, so each house's snapshots are one run.
+	for start := 0; start < len(snaps); {
+		end := start + 1
+		for end < len(snaps) && snaps[end].AuctionHouseID == snaps[start].AuctionHouseID {
+			end++
+		}
+		n, err := s.rollUpHouse(ctx, region, dayText, snaps[start:end])
+		if err != nil {
+			return fmt.Errorf("auction house %d: %w", snaps[start].AuctionHouseID, err)
+		}
+		variants += n
+		start = end
+	}
+	if err := q.InsertRollup(ctx, db.InsertRollupParams{Region: region, Day: dayText, RolledUpAt: s.now()}); err != nil {
+		return fmt.Errorf("mark day rolled up: %w", err)
+	}
+	slog.InfoContext(ctx, "prices rolled up", slog.String("region", region), slog.String("day", dayText),
+		slog.Int("snapshots", len(snaps)), slog.Int("variants", variants))
+	return nil
+}
+
+// rollUpHouse summarizes one auction house's snapshots of a day (both kinds) into item_prices_daily, in one
+// transaction, and returns how many variants it stored.
+func (s *Scraper) rollUpHouse(ctx context.Context, region, dayText string, snaps []db.ListDaySnapshotsRow) (
+	int, error,
+) {
+	perHouse, salesHouse, stats, err := readDay(ctx, db.New(s.DB), snaps)
 	if err != nil {
-		return err
+		return 0, err
 	}
 
 	tx, err := s.DB.BeginTx(ctx, nil)
 	if err != nil {
-		return fmt.Errorf("begin: %w", err)
+		return 0, fmt.Errorf("begin: %w", err)
 	}
 	defer tx.Rollback() //nolint:errcheck // no-op after Commit
 	qtx := db.New(tx)
-	dayText := day.Format(dayLayout)
 	for _, v := range sortedVariants(stats) {
 		st := stats[v]
 		h := house{v.ah, v.kind}
@@ -168,18 +201,13 @@ func (s *Scraper) rollUpDay(ctx context.Context, region string, day time.Time) e
 			Snapshots:        st.snapshots, DaySnapshots: total,
 			UnitsSold: st.sold, SalesSnapshots: salesHouse[h],
 		}); err != nil {
-			return fmt.Errorf("store item %d: %w", v.item, err)
+			return 0, fmt.Errorf("store item %d: %w", v.item, err)
 		}
 	}
-	if err := qtx.InsertRollup(ctx, db.InsertRollupParams{Region: region, Day: dayText, RolledUpAt: s.now()}); err != nil {
-		return fmt.Errorf("mark day rolled up: %w", err)
-	}
 	if err := tx.Commit(); err != nil {
-		return fmt.Errorf("commit: %w", err)
+		return 0, fmt.Errorf("commit: %w", err)
 	}
-	slog.InfoContext(ctx, "prices rolled up", slog.String("region", region), slog.String("day", dayText),
-		slog.Int("snapshots", len(snaps)), slog.Int("variants", len(stats)))
-	return nil
+	return len(stats), nil
 }
 
 // readDay gathers a day's hourly prices and estimated sales per variant, and counts each auction house's

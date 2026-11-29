@@ -6,6 +6,14 @@ Notable changes to azeroth-digest. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- The nightly price rollup no longer holds a whole region's day in memory.
+  It summarizes one auction house at a time, so its peak memory follows
+  the largest auction house instead of growing with every item variant the
+  region lists. It had reached about 630 MB and got the process OOM-killed
+  on a 1 GiB host.
+
 ## [0.19.0] - 2026-11-26
 
 ### Added
