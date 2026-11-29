@@ -927,21 +927,25 @@ local r = { key = "2589", itemID = 2589, classID = 7 }
 decided = { fresh = true, none = true, hint = "no price yet: you set it" }
 r.d = dlSell.Decide(r)
 assert(r.d.unit == 126 and r.d.azdg == "none" and r.d.hint == "no one else selling: AZDG usual", "no one selling")
-assert(dlSell.WhyOf(r):find("$126 each: no one else is selling it", 1, true), dlSell.WhyOf(r))
+assert(dlSell.WhyOf(r) == "|cffffcc00None listed|r: usual $126 · floor $126", dlSell.WhyOf(r))
 decided = { fresh = true, lowest = 120, unit = 119, hint = "1c under the cheapest" }
 r.d = dlSell.Decide(r)
 assert(r.d.unit == 126 and r.d.far and r.d.azdg == "floor" and r.d.hint == "under AZDG floor: hold?",
 	"under the floor: the usual price, to hold")
 
-assert(dlSell.WhyOf(r):find("($120) is under Azeroth Digest's floor ($126", 1, true), dlSell.WhyOf(r))
+assert(dlSell.WhyOf(r) == "|cffff4040Hold|r: cheapest $120 < floor $126 · usual $126", dlSell.WhyOf(r))
 decided = { fresh = true, lowest = 400, unit = 399 }
 r.d = dlSell.Decide(r)
 assert(r.d.unit == 189 and r.d.azdg == "cap" and not r.d.far and r.d.hint == "far above usual: AZDG cap",
 	"far above: the cap")
+assert(dlSell.WhyOf(r) == "|cffffcc00Capped|r: cheapest $400 > cap $189 · usual $126", dlSell.WhyOf(r))
 decided = { fresh = true, lowest = 150, unit = 149, hint = "1c under the cheapest" }
 r.d = dlSell.Decide(r)
 assert(r.d.unit == 149 and not r.d.azdg and r.d.hint == "1c under the cheapest", "its undercut stands")
-assert(dlSell.WhyOf(r) == "Theirs.", dlSell.WhyOf(r))
+assert(dlSell.WhyOf(r) == "|cff33dd33Good|r: $1 under $150 · usual $126 · floor $126", dlSell.WhyOf(r))
+decided = { fresh = true, lowest = 150, unit = 150 }
+r.d = dlSell.Decide(r)
+assert(dlSell.WhyOf(r) == "|cff33dd33Good|r: matches $150 · usual $126 · floor $126", dlSell.WhyOf(r))
 dlSell.edit = { unit = 500 }
 assert(dlSell.WhyOf(r) == "Theirs.", "a typed price is the player's")
 dlSell.edit = nil
@@ -953,13 +957,11 @@ AzerothDigestDB.groups.Herbs.operation = "Mats"
 decided = { fresh = true, lowest = 120, unit = 119 }
 r.d = dlSell.Decide(r)
 assert(r.d.unit == 130 and r.d.azdg == "floor" and not r.d.far and r.d.hint == "under AZDG floor: at floor")
-assert(dlSell.WhyOf(r) == "$130 each: the cheapest one up ($120) is under Azeroth Digest's floor ($130, 50% of the"
-	.. " 30-day median, at least $130), so the floor. Operation: Mats.", dlSell.WhyOf(r))
+assert(dlSell.WhyOf(r) == "|cffffcc00At floor|r: cheapest $120 < floor $130 (min) · usual $130 · Mats", dlSell.WhyOf(r))
 decided = { fresh = true, none = true }
 r.d = dlSell.Decide(r)
 assert(r.d.unit == 260 and r.d.hint == "no one else selling: AZDG cap")
-assert(dlSell.WhyOf(r) == "$260 each: no one else is selling it, so Azeroth Digest's cap (200% of the usual $130)."
-	.. " Operation: Mats.", dlSell.WhyOf(r))
+assert(dlSell.WhyOf(r) == "|cffffcc00None listed|r: cap $260 · usual $130 · Mats", dlSell.WhyOf(r))
 AzerothDigestDB.groups.Herbs.operation, ops.Mats = nil, nil
 -- left alone: before the search, yours, failed, a random-suffix variant, no history
 for _, case in ipairs({
@@ -1004,6 +1006,11 @@ assert(dlSell.Amount(q) == 30 and not q.azdgQuantity and dlSell.WhyOf(q) == "The
 ops.Mats = { keep = 10 }
 AzerothDigestDB.groups.Herbs.operation = "Mats"
 assert(dlSell.Amount(q) == 20 and dlSell.WhyOf(q) == "Theirs. Post 20 of 30: keeping 10.", dlSell.WhyOf(q))
+decided = { fresh = true, lowest = 150, unit = 149 }
+q.d = dlSell.Decide(q)
+assert(dlSell.WhyOf(q) == "|cff33dd33Good|r: $1 under $150 · usual $126 · floor $126 · Mats · Post 20 of 30: keeping 10",
+	dlSell.WhyOf(q))
+q.d = {}
 dlSell.edit = { qty = 5 }
 assert(dlSell.WhyOf(q) == "Theirs.", "an amount typed is the player's")
 dlSell.edit = nil

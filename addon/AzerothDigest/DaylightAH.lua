@@ -7,8 +7,9 @@
 --     is back: Azeroth Digest's usual price when no one else is selling,
 --     the usual price (in the warning color, to hold) when the cheapest is
 --     under the floor, the cap when it's far above. Otherwise its own
---     undercut stands (an operation's undercut is the planner's only), and
---     so does its line saying why.
+--     undercut stands (an operation's undercut is the planner's only).
+--     The line under it says, in short, whether it's a good post and the
+--     numbers: usual, floor, cap, the operation.
 --   * Its Sell tab's "How many" starts at what the operation's keep and
 --     postCap leave, when either is set.
 --   * The post planner docks beside its window while it's up.
@@ -79,38 +80,51 @@ function ns.DaylightSellPrice(r, d, ah)
 	end
 end
 
--- The Sell tab's sentence saying why, for a row whose price we changed
--- (d.azdg); for one we didn't, Daylight UI's own, untouched. With an
--- operation other than Default, our sentence ends naming it.
+-- The Sell tab's line under the price: a verdict, colored, then the numbers
+-- behind it, as "Hold: cheapest 95s < floor 1g08s · usual 1g25s · Herbs".
+-- The floor is tagged when something other than the 30-day median set it
+-- (mats, paid, DE, min); a group's operation other than Default ends it.
+-- Daylight UI's own sentence before the search, for your own listing, or
+-- without history (no d.azdgBasics).
+local GOOD, WARN, BAD = "ff33dd33", "ffffcc00", "ffff4040"
+local FLOOR_TAG = { min = "min", cost = "mats", paid = "paid", de = "DE" }
+
 function ns.DaylightSellWhy(d, theirs)
 	local b, m = d.azdgBasics, ns.FormatMoney
 	if not b then return theirs end
-	local r, out = b.rules, nil
-	local floorWhat = b.floorWhy
+	local r = b.rules
+	local tag = FLOOR_TAG[b.floorBy]
+	local floor = "floor " .. m(b.floor) .. (tag and " (" .. tag .. ")" or "")
+	local usual, cap = "usual " .. m(b.usual), "cap " .. m(b.cap)
+	local color, word, parts
 	if d.azdg == "none" then
-		if r.none == "cap" then
-			out = string.format("%s each: no one else is selling it, so Azeroth Digest's cap (%d%% of the usual %s).",
-				m(d.unit), r.capPct, m(b.usual))
-		else
-			out = string.format("%s each: no one else is selling it, so Azeroth Digest's usual price (%s, never"
-				.. " under %d%% of the 30-day).", m(d.unit), ns.ChoiceText("basis", r.basis), r.floorPct)
-		end
+		color, word = WARN, "None listed"
+		parts = r.none == "cap" and { cap, usual } or { usual, floor }
 	elseif d.azdg == "floor" then
-		if r.under == "floor" then
-			out = string.format("%s each: the cheapest one up (%s) is under Azeroth Digest's floor (%s, %s), so the"
-				.. " floor.", m(d.unit), m(d.lowest), m(b.floor), floorWhat)
-		else
-			out = string.format("%s each: the cheapest one up (%s) is under Azeroth Digest's floor (%s, %s), so the"
-				.. " usual price. You may want to hold it.", m(d.unit), m(d.lowest), m(b.floor), floorWhat)
-		end
+		color, word = BAD, "Hold"
+		if r.under == "floor" then color, word = WARN, "At floor" end
+		parts = { "cheapest " .. m(d.lowest) .. " < " .. floor, usual }
 	elseif d.azdg == "cap" then
-		out = string.format("%s each: the cheapest one up (%s) is far above usual, so Azeroth Digest's cap"
-			.. " (%d%% of the usual %s).", m(d.unit), m(d.lowest), r.capPct, m(b.usual))
+		color, word = WARN, "Capped"
+		parts = { "cheapest " .. m(d.lowest) .. " > " .. cap, usual }
+	elseif type(d.unit) == "number" then
+		color, word = GOOD, "Good"
+		local at
+		if type(d.lowest) ~= "number" then
+			at = m(d.unit)
+		elseif d.unit < d.lowest then
+			at = m(d.lowest - d.unit) .. " under " .. m(d.lowest)
+		elseif d.unit == d.lowest then
+			at = "matches " .. m(d.lowest)
+		else
+			at = m(d.unit - d.lowest) .. " over " .. m(d.lowest)
+		end
+		parts = { at, usual, floor }
 	else
 		return theirs
 	end
-	if b.group then out = out .. " Operation: " .. b.operation .. "." end
-	return out
+	if b.group then parts[#parts + 1] = b.operation end
+	return "|c" .. color .. word .. "|r: " .. table.concat(parts, " · ")
 end
 
 -- How many the Sell tab starts at: with keep or postCap set, no more than
@@ -154,7 +168,11 @@ local function wrapSellPage()
 			-- a price or amount the player typed is theirs to explain
 			if type(d) == "table" and d.azdgBasics and not (edit and edit.unit) then out = ns.DaylightSellWhy(d, out) end
 			local q = r.azdgQuantity
-			if q and q.why and type(out) == "string" and not (edit and edit.qty) then out = out .. " " .. q.why .. "." end
+			if q and q.why and type(out) == "string" and not (edit and edit.qty) then
+				-- after our line, one more part; after Daylight UI's sentence, one more sentence
+				local ours = type(d) == "table" and d.azdgBasics and not (edit and edit.unit)
+				out = out .. (ours and " · " .. q.why or " " .. q.why .. ".")
+			end
 			return out
 		end)
 	end

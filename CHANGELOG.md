@@ -6,6 +6,14 @@ Notable changes to azeroth-digest. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- The line under Daylight UI's Sell tab price is short now: a colored
+  verdict (Good, Hold, At floor, Capped, None listed), then the numbers,
+  as in `Hold: cheapest 95s < floor 1g08s · usual 1g25s · Herbs`. The
+  floor says what set it when it isn't the 30-day median (mats, paid, DE,
+  min). Ordinary posts show it too, instead of Daylight UI's sentence.
+
 ## [0.20.0] - 2026-11-29
 
 ### Changed

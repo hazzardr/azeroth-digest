@@ -201,10 +201,24 @@ gets the same rules once an item's search is back. With no one else selling,
 it uses the usual price from the bot's history. If the cheapest listing is
 under the floor, it posts at the usual price in the warning color (you may
 prefer to hold), and a price far above usual is capped. Otherwise Daylight
-UI's own undercut stands, and the line saying why adds the usual price. With
-**Keep in your bags** or **At most up at once** set, its How many starts at
-what they leave, and the line saying why says so. You still post with its
+UI's own undercut stands. With **Keep in your bags** or **At most up at
+once** set, its How many starts at what they leave. You still post with its
 Post button. A price you type yourself is left alone.
+
+The line under the price says in a word whether it's a good post, colored,
+then the numbers behind it:
+
+- `Good: 1c under 1g20s · usual 1g25s · floor 1g08s`
+- `Hold: cheapest 95s < floor 1g08s · usual 1g25s · Herbs` (red), or
+  `At floor: …` when the operation posts at the floor
+- `Capped: cheapest 3g > cap 1g88s · usual 1g25s`
+- `None listed: usual 1g25s · floor 1g08s`, or the cap when the operation
+  posts at it
+
+The floor is tagged when something other than the 30-day median set it:
+`(mats)`, `(paid)`, `(DE)` or `(min)`. A group's operation other than
+Default is named at the end, and then how many to post when a rule cut it
+(`Post 20 of 30: keeping 10`).
 
 Beside Daylight UI's window the planner starts closed, since the Sell tab
 has the same prices; the Planner button opens it, and it remembers that.
