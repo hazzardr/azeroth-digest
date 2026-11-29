@@ -6,6 +6,8 @@ Notable changes to azeroth-digest. The format follows
 
 ## [Unreleased]
 
+## [0.20.0] - 2026-11-29
+
 ### Changed
 
 - The addon's Shuffles tab counts materials your recipes make from what
@@ -597,7 +599,8 @@ prices and links each user's characters and professions.
 - **Releases** publish `azeroth-digest_Linux_x86_64.tar.gz` and a checksums
   file to Forgejo.
 
-[Unreleased]: https://code.brihome.me/brian/azeroth-digest/compare/v0.19.1...HEAD
+[Unreleased]: https://code.brihome.me/brian/azeroth-digest/compare/v0.20.0...HEAD
+[0.20.0]: https://code.brihome.me/brian/azeroth-digest/compare/v0.19.1...v0.20.0
 [0.19.1]: https://code.brihome.me/brian/azeroth-digest/compare/v0.19.0...v0.19.1
 [0.19.0]: https://code.brihome.me/brian/azeroth-digest/compare/v0.18.0...v0.19.0
 [0.18.0]: https://code.brihome.me/brian/azeroth-digest/compare/v0.17.0...v0.18.0
