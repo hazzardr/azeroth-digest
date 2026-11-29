@@ -6,6 +6,13 @@ Notable changes to azeroth-digest. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- The addon no longer adds its usual price to the line under Daylight UI's
+  Sell tab price when Daylight's own undercut stands. It explains the price
+  only when it changed it: under the floor, far above usual, or no one else
+  selling.
+
 ## [0.19.1] - 2026-11-28
 
 ### Fixed

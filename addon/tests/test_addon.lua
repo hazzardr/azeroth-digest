@@ -941,7 +941,7 @@ assert(r.d.unit == 189 and r.d.azdg == "cap" and not r.d.far and r.d.hint == "fa
 decided = { fresh = true, lowest = 150, unit = 149, hint = "1c under the cheapest" }
 r.d = dlSell.Decide(r)
 assert(r.d.unit == 149 and not r.d.azdg and r.d.hint == "1c under the cheapest", "its undercut stands")
-assert(dlSell.WhyOf(r) == "Theirs. Azeroth Digest's usual price: $126.", dlSell.WhyOf(r))
+assert(dlSell.WhyOf(r) == "Theirs.", dlSell.WhyOf(r))
 dlSell.edit = { unit = 500 }
 assert(dlSell.WhyOf(r) == "Theirs.", "a typed price is the player's")
 dlSell.edit = nil

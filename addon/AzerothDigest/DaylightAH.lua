@@ -8,7 +8,7 @@
 --     the usual price (in the warning color, to hold) when the cheapest is
 --     under the floor, the cap when it's far above. Otherwise its own
 --     undercut stands (an operation's undercut is the planner's only), and
---     its line saying why adds the usual price.
+--     so does its line saying why.
 --   * Its Sell tab's "How many" starts at what the operation's keep and
 --     postCap leave, when either is set.
 --   * The post planner docks beside its window while it's up.
@@ -80,8 +80,8 @@ function ns.DaylightSellPrice(r, d, ah)
 end
 
 -- The Sell tab's sentence saying why, for a row whose price we changed
--- (d.azdg); for one we didn't, Daylight UI's own with the usual price after.
--- With an operation other than Default, the sentence ends naming it.
+-- (d.azdg); for one we didn't, Daylight UI's own, untouched. With an
+-- operation other than Default, our sentence ends naming it.
 function ns.DaylightSellWhy(d, theirs)
 	local b, m = d.azdgBasics, ns.FormatMoney
 	if not b then return theirs end
@@ -106,8 +106,6 @@ function ns.DaylightSellWhy(d, theirs)
 	elseif d.azdg == "cap" then
 		out = string.format("%s each: the cheapest one up (%s) is far above usual, so Azeroth Digest's cap"
 			.. " (%d%% of the usual %s).", m(d.unit), m(d.lowest), r.capPct, m(b.usual))
-	elseif type(theirs) == "string" then
-		out = theirs .. " Azeroth Digest's usual price: " .. m(b.usual) .. "."
 	else
 		return theirs
 	end
