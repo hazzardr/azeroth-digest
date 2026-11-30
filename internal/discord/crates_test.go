@@ -13,7 +13,8 @@ import (
 func cratesReport() trends.CratesReport {
 	herbs, ingots := gamedata.Crates[0], gamedata.Crates[5]
 	return trends.CratesReport{
-		Market: trends.Markets[0], Followed: true, Level: 27, At: time.Date(2026, 11, 12, 14, 22, 0, 0, time.UTC),
+		LevelMarket: trends.LevelMarket{Market: trends.Markets[0], Followed: true, Level: 27},
+		At:          time.Date(2026, 11, 12, 14, 22, 0, 0, time.UTC),
 		Offers: []trends.CrateOffer{
 			{Crate: herbs, Price: 379, Listed: 169, Option: herbs.Options[0], OptionCost: 860},
 			{Crate: ingots, Price: 567, Listed: 1, Option: ingots.Options[0], OptionCost: 2960, Made: true},
@@ -43,7 +44,7 @@ func TestCratesCard(t *testing.T) {
 		change     func(*trends.CratesReport)
 	}{
 		{"unfollowed", "none of your characters trades there", func(r *trends.CratesReport) {
-			*r = trends.CratesReport{Unfollowed: []string{"Normal Alliance"}}
+			*r = trends.CratesReport{LevelMarket: trends.LevelMarket{Unfollowed: []string{"Normal Alliance"}}}
 		}},
 		{"too low", "need a level 10 character to fill, and your highest on PvP Horde is level 8",
 			func(r *trends.CratesReport) { r.Level, r.Offers = 8, nil }},

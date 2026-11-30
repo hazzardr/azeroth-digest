@@ -6,6 +6,14 @@ Notable changes to azeroth-digest. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- `/writs`: the cheapest supply camp reputation right now, buying a
+  Craftsman's Writ and the item it asks for: the 10 writs whose reputation
+  costs least, each with its item bought or made with your recipes, and who
+  takes the delivery. Writs pay reputation, not
+  Merchant's Favor. Run `mise run sync` after deploying to register it.
+
 ### Changed
 
 - The line under Daylight UI's Sell tab price is short now: a colored

@@ -161,6 +161,10 @@ linters:
       - legacy
       - std-error-handling
     rules:
+      # Hand-kept tables of game data: names repeat across rows.
+      - linters:
+          - goconst
+        path: internal/gamedata/(crates|writs)\.go
       - linters:
           - godot
         source: (noinspection|TODO)

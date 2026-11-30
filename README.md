@@ -131,6 +131,18 @@ Commands, all in the bot's DM except `/link`:
   What fills each crate and what it pays are from beta datamining
   (`gamedata.Crates`); Artisan crates are left out until their rewards are
   known.
+- `/writs` finds the cheapest supply camp reputation right now (Durotar
+  Supply and Logistics, or the Azeroth Commerce Authority): which
+  Craftsman's Writs to buy on the auction house and fill. Each writ's cost
+  is the writ plus its item (bought, with enough listed, or crafted with
+  your characters' recipes) over the reputation it gives (75, 125 or 200 by
+  tier), at the same prices as `/crates`. The Coin Pouch a delivery pays is
+  left out: the reputation is the point. Each order can be delivered once a day, so it lists the 10
+  cheapest, with a total for doing them all, and who takes each delivery
+  when it's known. It needs `/link` and a level 10 character, but no
+  professions chosen. The 150 orders, what they ask for and who takes them
+  are from fan sites' lists (`gamedata.Writs`). Sealed writs, which open
+  into a random order, are left out.
 - `/help` lists the commands, grouped by what they're for, with a line on
   each.
 

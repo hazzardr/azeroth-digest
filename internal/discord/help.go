@@ -57,6 +57,7 @@ var helpSections = []helpSection{
 		{"flips", "Items to buy when they're usually cheap and resell when they're usually expensive."},
 		{"remind", "A DM when it's time to buy or sell one of your crafts. `when:Off` stops them."},
 		{"crates", "The cheapest Merchant's Favor right now: which Waylaid Crate to buy and what to fill it with."},
+		{"writs", "The cheapest supply camp reputation right now: which Craftsman's Writs to buy and fill."},
 	}},
 	{"🎮 In the game", []helpEntry{
 		{"addon", "A token for the Azeroth Digest addon's sync, which brings these trends and your digest into " +
