@@ -22,6 +22,14 @@ Notable changes to azeroth-digest. The format follows
   floor says what set it when it isn't the 30-day median (mats, paid, DE,
   min). Ordinary posts show it too, instead of Daylight UI's sentence.
 
+### Fixed
+
+- Builds with golang.org/x/net v0.63.0 and golang.org/x/crypto v0.59.0,
+  past [GO-2026-6860](https://pkg.go.dev/vuln/GO-2026-6860),
+  [GO-2026-6866](https://pkg.go.dev/vuln/GO-2026-6866) and
+  [GO-2026-5932](https://pkg.go.dev/vuln/GO-2026-5932). Our code doesn't
+  call the affected functions, but released binaries contained them.
+
 ## [0.20.0] - 2026-11-29
 
 ### Changed
