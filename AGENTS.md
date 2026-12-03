@@ -19,7 +19,7 @@ lefthook runs them on commit.
 
 ## Deploy contract
 
-`docs/deploying.md` is what the `hosted` repo's Ansible relies on:
+`docs/deploying.md` is what deployments rely on:
 release asset names, environment variables, the listen address, `/healthz`,
 the data path and migrations. Update it in the same change as any of those.
 

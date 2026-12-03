@@ -9,8 +9,8 @@ name: Release
 # main only takes fast-forward merges of PRs whose CI passed (see ci.yml), so
 # the commit here is the one CI checked. So instead of testing again: check its
 # green CI status, re-run govulncheck (the vulnerability database moves even
-# when the code doesn't), then release to Forgejo, where brian/hosted's
-# release_binary role downloads it from, and open the version bump PR there.
+# when the code doesn't), then release to Forgejo, which the deployment
+# downloads from, and open the deployment's version bump PR.
 # A manual run retries a failed release of main's head.
 on:
     push:
@@ -128,8 +128,8 @@ jobs:
 
             - name: Run govulncheck
               if: steps.version.outputs.release == 'true'
-              # Job containers are capped at 2g with no swap (brian/hosted, the
-              # forgejo role's runner config). govulncheck's call graph over
+              # Job containers are capped at 2g with no swap (the runner's
+              # config). govulncheck's call graph over
               # modernc's sqlite peaks around 2.2g by default; a soft heap limit
               # holds it near 1.5g, at the cost of a few seconds of extra GC.
               env:
@@ -162,8 +162,8 @@ jobs:
             # people who download it there: the tag, the notes and GoReleaser's
             # archives, the addon zip and the checksums file. It reuses a release
             # already there and skips assets already uploaded. Without
-            # MIRROR_TOKEN, or on any failure, this only warns: hosted deploys
-            # from Forgejo's release, which is out, and a rerun of this workflow
+            # MIRROR_TOKEN, or on any failure, this only warns: the deployment
+            # uses Forgejo's release, which is out, and a rerun of this workflow
             # finds that released and stops before this step.
             - name: Publish the release on GitHub
               if: steps.version.outputs.release == 'true'
@@ -231,11 +231,9 @@ jobs:
                     })().catch((e) => console.log(`::warning::Publishing ${TAG} on GitHub failed: ${e.message}. Finish it by hand from the Forgejo release.`));
                   '
 
-            # The bump PR in brian/hosted, opened from claude's fork the way a
-            # hand-made one is: HOSTED_BUMP_TOKEN is the claude user's, which can
-            # push only to its own forks (no deploy runners or hosted secrets
-            # there) and open PRs, and close its own. A release that changes
-            # deploy contract (docs/deploying.md) or adds a migration says so in the PR.
+            # The deployment repo's version bump PR, opened from a fork with
+            # HOSTED_BUMP_TOKEN. A release that changes the deploy contract
+            # (docs/deploying.md) or adds a migration says so in the PR.
             # Older bump PRs from the fork still open are closed as superseded
             # (they'd conflict, or roll the version back), and their branches
             # deleted. Without the secret, or on any failure, this only warns:

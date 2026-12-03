@@ -62,7 +62,7 @@ run = "goose -dir migrations sqlite3 $AZDG_DB status"
 [tasks."db:prod"]
 description = "Open the production database in sqlite3, read-only, over ssh azdg: mise run db:prod [-- SQL]"
 usage = 'arg "[sql]" help="A statement to run and print, instead of opening the sqlite3 shell"'
-# Read-only, as you: hosted's azeroth_digest role gives brian a read ACL on the
+# Read-only, as you: the deployment gives your user a read ACL on the
 # database (the service user's directory is 0750). The timeout waits out the
 # hourly scrape's write lock instead of failing with "database is locked".
 # SQL goes to sqlite3 on stdin, not as an argument, so it needs no quoting and

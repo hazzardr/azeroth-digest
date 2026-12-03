@@ -11,9 +11,8 @@ jobs:
     check:
         name: Check
         runs-on: docker
-        # Built on devops (brian/hosted, roles/forgejo/files/go-ci-image): node
-        # for the JS actions plus Go, so there's no setup-go download. Keep its
-        # Go minor in step with go.mod.
+        # The runner's CI image: node for the JS actions plus Go, so there's no
+        # setup-go download. Keep its Go minor in step with go.mod.
         container:
             image: localhost/brihome-go-ci:1.27
         steps:
@@ -64,8 +63,8 @@ jobs:
                   install-mode: binary
 
             - name: Run govulncheck
-              # Job containers are capped at 2g with no swap (brian/hosted, the
-              # forgejo role's runner config). govulncheck's call graph over
+              # Job containers are capped at 2g with no swap (the runner's
+              # config). govulncheck's call graph over
               # modernc's sqlite peaks around 2.2g by default; a soft heap limit
               # holds it near 1.5g, at the cost of a few seconds of extra GC.
               env:

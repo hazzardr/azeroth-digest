@@ -1,7 +1,7 @@
 # yaml-language-server: $schema=https://goreleaser.com/static/schema.json
-# Releases go to Forgejo (code.brihome.me), where brian/hosted's
-# release_binary role downloads them: a linux tar.gz plus the checksums file
-# (azeroth-digest_<version>_checksums.txt) it verifies against. release.yml
+# Releases go to Forgejo (code.brihome.me), where deployments download them:
+# a linux tar.gz plus the checksums file
+# (azeroth-digest_<version>_checksums.txt) to verify it against. release.yml
 # then copies the release to the GitHub mirror.
 
 version: 2
