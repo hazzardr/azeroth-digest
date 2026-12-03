@@ -5,6 +5,7 @@ import (
 	stdlog "log"
 	"log/slog"
 	"os"
+	"runtime"
 	"time"
 
 	"azeroth-digest/cmd/cli"
@@ -45,8 +46,9 @@ func main() {
 	ctx, err := parser.Parse(args)
 	parser.FatalIfErrorf(err)
 
-	// The tray logs to the file whichever build runs it, so its Open log shows this run.
-	if logFile == nil && ctx.Command() == "addon tray" {
+	// On Windows the tray logs to the file whichever build runs it, so its Open log shows this run. Elsewhere
+	// there's no tray, and its error belongs on the terminal.
+	if logFile == nil && runtime.GOOS == "windows" && ctx.Command() == "addon tray" {
 		f, err := openLog()
 		if err != nil {
 			slog.Error("azeroth-digest failed", slog.Any("err", err))

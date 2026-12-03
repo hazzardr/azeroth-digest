@@ -30,6 +30,8 @@ jobs:
                   # Full history and tags: GitHub may be several pushes behind.
                   fetch-depth: 0
 
+            # origin/main, not HEAD: a manual run can start from any branch,
+            # and that branch mustn't become the public main.
             - name: Push main and tags
               env:
                   TOKEN: ${{ secrets.mirror_token }}
@@ -39,4 +41,5 @@ jobs:
                     echo "::warning::No MIRROR_TOKEN secret, so GitHub's mirror wasn't updated."
                     exit 0
                   fi
-                  git push "https://x-access-token:$TOKEN@$MIRROR" "HEAD:refs/heads/main" "refs/tags/v*:refs/tags/v*"
+                  git fetch -q origin main
+                  git push "https://x-access-token:$TOKEN@$MIRROR" "refs/remotes/origin/main:refs/heads/main" "refs/tags/v*:refs/tags/v*"

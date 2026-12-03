@@ -83,3 +83,23 @@ func TestLogFileStartsAfresh(t *testing.T) {
 		t.Errorf(".old holds %d bytes, want the old log's %d", n, cli.LogFileMax+1)
 	}
 }
+
+// TestLogFileRotateFails: when the log can't be moved aside (on Windows, another copy of the program has it
+// open), the older .old survives and logging carries on in the same file.
+func TestLogFileRotateFails(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "sync.log")
+	// A folder where .old goes makes the rename fail here, as an open file does on Windows.
+	if err := os.MkdirAll(filepath.Join(path+".old", "keep"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	l := openLog(t, path)
+	writeLog(t, l, "one\n")
+	writeLog(t, l, strings.Repeat("x", cli.LogFileMax)+"\n") // past the limit: tries to rotate
+	if _, err := os.Stat(filepath.Join(path+".old", "keep")); err != nil {
+		t.Errorf("a failed rotation lost what .old held: %v", err)
+	}
+	writeLog(t, l, "two\n")
+	if got := readFile(t, path); !strings.HasPrefix(got, "one\n") || !strings.HasSuffix(got, "two\n") {
+		t.Errorf("after a failed rotation the log holds %d bytes; want everything appended", len(got))
+	}
+}

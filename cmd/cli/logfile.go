@@ -3,7 +3,6 @@ package cli
 import (
 	"errors"
 	"fmt"
-	"io/fs"
 	"os"
 	"path/filepath"
 	"runtime/debug"
@@ -63,17 +62,15 @@ func (l *LogFile) open() error {
 	return nil
 }
 
-// rotate moves the log to .old and opens a new one. Windows won't rename a file that's open, so it closes every
-// handle of its own first, the runtime's crash copy included. If the rename still fails (another copy of the
-// program has the log open), it carries on appending and tries again another LogFileMax later.
+// rotate moves the log to .old, replacing an older one, and opens a new one. Windows won't rename a file that's
+// open, so it closes every handle of its own first, the runtime's crash copy included. If the rename still fails
+// (another copy of the program has the log open), the old .old is kept, and it carries on appending and tries
+// again another LogFileMax later.
 func (l *LogFile) rotate() {
 	_ = debug.SetCrashOutput(nil, debug.CrashOptions{}) // closes the runtime's copy of the handle
 	_ = l.f.Close()
-	old := l.path + ".old"
-	renamed := false
-	if err := os.Remove(old); err == nil || errors.Is(err, fs.ErrNotExist) {
-		renamed = os.Rename(l.path, old) == nil
-	}
+	// One step, so .old goes only if the log takes its place: os.Rename replaces the target on Windows too.
+	renamed := os.Rename(l.path, l.path+".old") == nil
 	if err := l.open(); err != nil {
 		l.f = nil // nowhere left to log; Write reports it
 		return
