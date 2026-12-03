@@ -26,6 +26,11 @@ Notable changes to azeroth-digest. The format follows
 
 ### Changed
 
+- The deploy contract moved from the README's Deploying section to
+  [docs/deploying.md](docs/deploying.md), unchanged but for this release's
+  additions. The README is now a short introduction; the full command
+  reference is [docs/commands.md](docs/commands.md), and running a copy is
+  [docs/development.md](docs/development.md).
 - The line under Daylight UI's Sell tab price is short now: a colored
   verdict (Good, Hold, At floor, Capped, None listed), then the numbers,
   as in `Hold: cheapest 95s < floor 1g08s · usual 1g25s · Herbs`. The

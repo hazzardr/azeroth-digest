@@ -235,7 +235,7 @@ jobs:
             # hand-made one is: HOSTED_BUMP_TOKEN is the claude user's, which can
             # push only to its own forks (no deploy runners or hosted secrets
             # there) and open PRs, and close its own. A release that changes
-            # README's Deploying section or adds a migration says so in the PR.
+            # deploy contract (docs/deploying.md) or adds a migration says so in the PR.
             # Older bump PRs from the fork still open are closed as superseded
             # (they'd conflict, or roll the version back), and their branches
             # deleted. Without the secret, or on any failure, this only warns:
@@ -277,8 +277,17 @@ jobs:
                       echo "**Migrations:** this release adds database migrations, which run when it starts."
                       echo
                     fi
-                    if [ "$(git show "v$PREVIOUS:README.md" | sed -n '/^## Deploying/,$p')" != "$(sed -n '/^## Deploying/,$p' README.md)" ]; then
-                      echo "**Deploy contract changed:** README's Deploying section differs from v$PREVIOUS. Check whether the role needs more than this bump:"
+                    # The contract's text without its heading: docs/deploying.md, or in
+                    # releases older than that file, the README's Deploying section.
+                    contract() {
+                      if git cat-file -e "$1:docs/deploying.md" 2>/dev/null; then
+                        git show "$1:docs/deploying.md" | sed 1d
+                      else
+                        git show "$1:README.md" | sed -n '/^## Deploying/,$p' | sed 1d
+                      fi
+                    }
+                    if [ "$(contract "v$PREVIOUS")" != "$(contract HEAD)" ]; then
+                      echo "**Deploy contract changed:** docs/deploying.md differs from v$PREVIOUS. Check whether the role needs more than this bump:"
                       echo "https://code.brihome.me/brian/azeroth-digest/compare/v$PREVIOUS...v$VERSION"
                       echo
                     fi

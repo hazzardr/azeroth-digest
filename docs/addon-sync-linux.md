@@ -84,19 +84,28 @@ To keep it in every terminal, add that line to `~/.bashrc`, or in fish run
 
 ## 3. Install the addon
 
-The addon is two folders in the repo's `addon/`: `AzerothDigest` (the addon)
-and `AzerothDigest_Data` (its data, which the sync replaces). `make dev`
-copies both into `$WOW_ADDONS_F`. If you already have the repo, skip the
-`git clone` and `cd` into your copy's `addon/` instead:
+The addon is `AzerothDigest.zip` in the same release: two folders,
+`AzerothDigest` (the addon) and `AzerothDigest_Data` (its data, which the
+sync replaces). In the same terminal as steps 1 and 2 (it uses `$base`,
+`$version` and `$WOW_ADDONS_F`), this checks it and extracts both:
 
 ```sh
-git clone https://code.brihome.me/brian/azeroth-digest.git ~/src/azeroth-digest
-cd ~/src/azeroth-digest/addon && make dev
+curl -fsSLO "$base/AzerothDigest.zip"
+grep ' AzerothDigest.zip$' "azeroth-digest_${version}_checksums.txt" | sha256sum -c -
+unzip -o AzerothDigest.zip -d "$WOW_ADDONS_F"
 ```
 
-`make dev` replaces the addon's code and never overwrites a synced
-`Data.lua`, so run it again after a `git pull` to update the addon. The sync
-in step 5 fails until this is done: it won't create the data folder itself.
+To update the addon later, extract only `AzerothDigest`: the zip's
+`AzerothDigest_Data/Data.lua` is an empty placeholder, and extracting it over
+a synced one empties the addon until the next sync:
+
+```sh
+unzip -o AzerothDigest.zip 'AzerothDigest/*' -d "$WOW_ADDONS_F"
+```
+
+From a clone of the repo, `make dev` in its `addon/` does the same, and never
+overwrites a synced `Data.lua`. The sync in step 5 fails until the addon is
+installed: it won't create the data folder itself.
 
 ## 4. Settings
 
