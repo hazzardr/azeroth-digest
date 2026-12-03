@@ -3,6 +3,12 @@
 A Discord bot for WoW: Forever. It snapshots auction house prices from the
 Battle.net API every hour into SQLite.
 
+It's developed at
+[code.brihome.me/brian/azeroth-digest](https://code.brihome.me/brian/azeroth-digest).
+[github.com/hazzardr/azeroth-digest](https://github.com/hazzardr/azeroth-digest)
+is a read-only mirror of `main` and the releases: download from either, and
+open issues on GitHub if you like, but it takes no pull requests.
+
 ## Running locally
 
 Install the tools with `mise install`, copy `.env.example` to `.env` and fill
@@ -259,8 +265,8 @@ and run `azeroth-digest serve`. They can rely on the following.
   without its `v`) holding its SHA-256 sum. The same release also has
   Windows (`azeroth-digest_Windows_x86_64.zip`) and macOS
   (`azeroth-digest_Darwin_x86_64.tar.gz`, `azeroth-digest_Darwin_arm64.tar.gz`)
-  builds, for `addon sync` on the computer that plays; the checksums file
-  lists them all.
+  builds, for `addon sync` on the computer that plays, and the game addon,
+  `AzerothDigest.zip`; the checksums file lists them all.
 - **Configuration** is environment variables only:
 
   | Variable | In production |
@@ -305,7 +311,10 @@ and run `azeroth-digest serve`. They can rely on the following.
   | `fail` | The database is failing | `503` |
 
   Restart or fail a deploy only on `503`; alert on `warn` if you like. Failure
-  details go to the log, not the response.
+  details go to the log, not the response. The checks run at most once every
+  10 seconds: a request within that answers the last result again, each
+  check's `time` saying when it ran. That way anyone calling the public
+  `/healthz` can't spend the Battle.net API quota the scrape needs.
 - **Startup:** the same checks run after the Discord login, and any failure,
   `warn` included, stops the process with status 1 before it serves or
   scrapes. A bad Discord token or Battle.net secret therefore fails the deploy

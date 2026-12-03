@@ -158,6 +158,79 @@ jobs:
               env:
                   GITEA_TOKEN: ${{ secrets.goreleaser_token }}
 
+            # The same release on the public GitHub mirror (see mirror.yml), for
+            # people who download it there: the tag, the notes and GoReleaser's
+            # archives, the addon zip and the checksums file. It reuses a release
+            # already there and skips assets already uploaded. Without
+            # MIRROR_TOKEN, or on any failure, this only warns: hosted deploys
+            # from Forgejo's release, which is out, and a rerun of this workflow
+            # finds that released and stops before this step.
+            - name: Publish the release on GitHub
+              if: steps.version.outputs.release == 'true'
+              env:
+                  TOKEN: ${{ secrets.mirror_token }}
+                  TAG: v${{ steps.version.outputs.version }}
+                  MIRROR: hazzardr/azeroth-digest
+                  FORGEJO_RELEASE: https://code.brihome.me/${{ github.repository }}/releases/tag/v${{ steps.version.outputs.version }}
+              run: |
+                  if [ -z "$TOKEN" ]; then
+                    echo "::warning::No MIRROR_TOKEN secret, so $TAG isn't on GitHub. Upload it there by hand."
+                    exit 0
+                  fi
+                  # The tag carries its commit, in case mirror.yml hasn't pushed main yet.
+                  git push -q "https://x-access-token:$TOKEN@github.com/$MIRROR.git" "refs/tags/$TAG" ||
+                    { echo "::warning::Pushing $TAG to GitHub failed, so it isn't released there."; exit 0; }
+                  node -e '
+                    const fs = require("fs");
+                    const path = require("path");
+                    const { TOKEN, TAG, MIRROR, FORGEJO_RELEASE } = process.env;
+                    const headers = {
+                      Authorization: `Bearer ${TOKEN}`,
+                      Accept: "application/vnd.github+json",
+                      "X-GitHub-Api-Version": "2022-11-28",
+                      "User-Agent": "azeroth-digest-release",
+                    };
+                    const api = (method, url, body, type = "application/json") => fetch(url, {
+                      method,
+                      headers: body ? { ...headers, "Content-Type": type } : headers,
+                      body: body && type === "application/json" ? JSON.stringify(body) : body,
+                    });
+                    const fail = (what, res, text) => {
+                      throw new Error(`${what}: HTTP ${res.status} ${(text || "").slice(0, 300)}`);
+                    };
+                    (async () => {
+                      const repo = `https://api.github.com/repos/${MIRROR}`;
+                      let res = await api("GET", `${repo}/releases/tags/${TAG}`);
+                      let release;
+                      if (res.ok) {
+                        release = await res.json();
+                        console.log(`${TAG} is already on GitHub; adding any missing assets.`);
+                      } else if (res.status === 404) {
+                        const notes = fs.readFileSync("/tmp/release-notes.md", "utf8");
+                        res = await api("POST", `${repo}/releases`, {
+                          tag_name: TAG,
+                          name: TAG,
+                          body: `${notes}\n---\n\nMirrored from [Forgejo](${FORGEJO_RELEASE}).\n`,
+                        });
+                        if (!res.ok) fail("create the release", res, await res.text());
+                        release = await res.json();
+                        console.log(`Created ${release.html_url}`);
+                      } else {
+                        fail("look up the release", res, await res.text());
+                      }
+                      const have = new Set((release.assets || []).map((a) => a.name));
+                      const files = fs.readdirSync("dist").filter((f) =>
+                        /\.(tar\.gz|zip)$/.test(f) || f.endsWith("_checksums.txt"));
+                      for (const name of files) {
+                        if (have.has(name)) continue;
+                        const upload = release.upload_url.replace(/\{.*\}$/, "") + `?name=${encodeURIComponent(name)}`;
+                        const up = await api("POST", upload, fs.readFileSync(path.join("dist", name)), "application/octet-stream");
+                        if (!up.ok) fail(`upload ${name}`, up, await up.text());
+                        console.log(`Uploaded ${name}`);
+                      }
+                    })().catch((e) => console.log(`::warning::Publishing ${TAG} on GitHub failed: ${e.message}. Finish it by hand from the Forgejo release.`));
+                  '
+
             # The bump PR in brian/hosted, opened from claude's fork the way a
             # hand-made one is: HOSTED_BUMP_TOKEN is the claude user's, which can
             # push only to its own forks (no deploy runners or hosted secrets

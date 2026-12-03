@@ -8,6 +8,10 @@ Notable changes to azeroth-digest. The format follows
 
 ### Added
 
+- Releases include the game addon as `AzerothDigest.zip`: its two folders,
+  to extract into `Interface/AddOns`.
+- Releases are also published on the read-only GitHub mirror,
+  [hazzardr/azeroth-digest](https://github.com/hazzardr/azeroth-digest).
 - `/writs`: the cheapest supply camp reputation right now, buying a
   Craftsman's Writ and the item it asks for: the 10 writs whose reputation
   costs least, each with its item bought or made with your recipes, and who
@@ -29,6 +33,9 @@ Notable changes to azeroth-digest. The format follows
   [GO-2026-6866](https://pkg.go.dev/vuln/GO-2026-6866) and
   [GO-2026-5932](https://pkg.go.dev/vuln/GO-2026-5932). Our code doesn't
   call the affected functions, but released binaries contained them.
+- `/healthz` runs its checks at most once every 10 seconds and answers with
+  the last result in between, so calling it again and again can't use up the
+  Battle.net API quota the hourly scrape needs.
 
 ## [0.20.0] - 2026-11-29
 

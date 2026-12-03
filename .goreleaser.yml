@@ -1,7 +1,8 @@
 # yaml-language-server: $schema=https://goreleaser.com/static/schema.json
 # Releases go to Forgejo (code.brihome.me), where brian/hosted's
 # release_binary role downloads them: a linux tar.gz plus the checksums file
-# (azeroth-digest_<version>_checksums.txt) it verifies against.
+# (azeroth-digest_<version>_checksums.txt) it verifies against. release.yml
+# then copies the release to the GitHub mirror.
 
 version: 2
 
@@ -40,6 +41,21 @@ archives:
           {{- else if eq .Arch "386" }}i386
           {{- else }}{{ .Arch }}{{ end }}
           {{- if .Arm }}v{{ .Arm }}{{ end }}
+    # The game addon, no binary: AzerothDigest/ and AzerothDigest_Data/ (its
+    # placeholder Data.lua) at the root, to extract into Interface/AddOns. The
+    # name has no version, so .../releases/latest/download/AzerothDigest.zip
+    # always gets the newest.
+    - id: addon
+      meta: true
+      formats: ["zip"]
+      name_template: AzerothDigest
+      files:
+          - src: addon/AzerothDigest/*
+            dst: AzerothDigest
+            strip_parent: true
+          - src: addon/AzerothDigest_Data/*
+            dst: AzerothDigest_Data
+            strip_parent: true
 
 changelog:
     sort: asc

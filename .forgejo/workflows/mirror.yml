@@ -1,0 +1,42 @@
+name: Mirror
+
+# Pushes main and the v* tags to the public GitHub mirror
+# (github.com/hazzardr/azeroth-digest), so its code is current; release.yml
+# publishes each release there too. Only main and tags: not feature branches
+# or refs/pull/*, which is why this isn't a Forgejo push mirror (that pushes
+# every ref). GitHub has Actions and pull requests turned off, so nothing runs
+# there; issues are open.
+#
+# MIRROR_TOKEN is a GitHub fine-grained token for that one repository with
+# Contents: read and write. Without it this only warns. The pushes aren't
+# forced: if GitHub's main has moved on its own, this fails instead of
+# overwriting it.
+on:
+    push:
+        branches:
+            - main
+    workflow_dispatch:
+
+jobs:
+    mirror:
+        name: Mirror to GitHub
+        runs-on: docker
+        container:
+            image: localhost/brihome-go-ci:1.27
+        steps:
+            - name: Checkout
+              uses: https://github.com/actions/checkout@v4
+              with:
+                  # Full history and tags: GitHub may be several pushes behind.
+                  fetch-depth: 0
+
+            - name: Push main and tags
+              env:
+                  TOKEN: ${{ secrets.mirror_token }}
+                  MIRROR: github.com/hazzardr/azeroth-digest.git
+              run: |
+                  if [ -z "$TOKEN" ]; then
+                    echo "::warning::No MIRROR_TOKEN secret, so GitHub's mirror wasn't updated."
+                    exit 0
+                  fi
+                  git push "https://x-access-token:$TOKEN@$MIRROR" "HEAD:refs/heads/main" "refs/tags/v*:refs/tags/v*"

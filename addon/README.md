@@ -14,9 +14,17 @@ disenchanting tables that players measured (item levels up to 65, epics to
 
 ## Install
 
-Copy `AzerothDigest` and `AzerothDigest_Data` into `Interface/AddOns`, or set
-`WOW_ADDONS_F` to that folder and run `make dev` here. `make dev` never
-replaces a synced `Data.lua`.
+Download `AzerothDigest.zip` from the latest release, on
+[Forgejo](https://code.brihome.me/brian/azeroth-digest/releases/latest) or
+[GitHub](https://github.com/hazzardr/azeroth-digest/releases/latest), and
+extract it into `Interface/AddOns`: it holds both folders, `AzerothDigest` and
+`AzerothDigest_Data`. To update, replace only `AzerothDigest`. The zip's
+`AzerothDigest_Data/Data.lua` is an empty placeholder, and extracting it
+over a synced one empties the addon until the next sync.
+
+From a clone, copy the two folders yourself, or set `WOW_ADDONS_F` to
+`Interface/AddOns` and run `make dev` here. `make dev` never replaces a synced
+`Data.lua`.
 
 ## Data
 
