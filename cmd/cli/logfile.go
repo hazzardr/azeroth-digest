@@ -6,13 +6,15 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"runtime/debug"
+	"sync"
 )
 
-// LogFileMax is the size past which OpenLogFile starts the log afresh, keeping the old one beside it as .old.
+// LogFileMax is the size past which a LogFile starts afresh, keeping the previous log beside it as .old.
 const LogFileMax = 1 << 20
 
-// LogPath is where the Windows build with no console window (azeroth-digest-sync.exe) logs:
-// %LOCALAPPDATA%\azeroth-digest\sync.log, or the user cache folder's equivalent elsewhere.
+// LogPath is where the Windows tray and azeroth-digest-sync.exe log: %LOCALAPPDATA%\azeroth-digest\sync.log, or
+// the user cache folder's equivalent elsewhere.
 func LogPath() (string, error) {
 	dir, err := os.UserCacheDir()
 	if err != nil {
@@ -21,24 +23,90 @@ func LogPath() (string, error) {
 	return filepath.Join(dir, "azeroth-digest", "sync.log"), nil
 }
 
-// OpenLogFile opens path to append to, creating it and its folder. A log over LogFileMax is moved to path.old
-// first (replacing an older one), so a sync left running for years keeps at most about 2 MiB of logs.
-func OpenLogFile(path string) (*os.File, error) {
+// LogFile appends to a log file for a program with no console. Past LogFileMax it moves the log to path.old
+// (replacing an older one) and starts afresh, checking as it writes, so a tray left running for months keeps at
+// most about 2 MiB. The Go runtime's crash traces go to it too. Safe for several loggers at once.
+type LogFile struct {
+	mu   sync.Mutex
+	path string
+	f    *os.File
+	size int64
+}
+
+// OpenLogFile opens path to append to, creating it and its folder, and starts afresh if it's already too big.
+func OpenLogFile(path string) (*LogFile, error) {
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return nil, fmt.Errorf("log folder: %w", err)
 	}
-	if st, err := os.Stat(path); err == nil && st.Size() > LogFileMax {
-		old := path + ".old"
-		if err := os.Remove(old); err != nil && !errors.Is(err, fs.ErrNotExist) {
-			return nil, fmt.Errorf("remove old log: %w", err)
-		}
-		if err := os.Rename(path, old); err != nil {
-			return nil, fmt.Errorf("move log aside: %w", err)
-		}
+	l := &LogFile{path: path}
+	if err := l.open(); err != nil {
+		return nil, err
 	}
-	f, err := os.OpenFile(path, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600)
+	if l.size > LogFileMax {
+		l.rotate()
+	}
+	return l, nil
+}
+
+func (l *LogFile) open() error {
+	f, err := os.OpenFile(l.path, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600)
 	if err != nil {
-		return nil, fmt.Errorf("open log: %w", err)
+		return fmt.Errorf("open log: %w", err)
 	}
-	return f, nil
+	st, err := f.Stat()
+	if err != nil {
+		_ = f.Close()
+		return fmt.Errorf("open log: %w", err)
+	}
+	l.f, l.size = f, st.Size()
+	_ = debug.SetCrashOutput(f, debug.CrashOptions{}) // best effort: logging works without it
+	return nil
+}
+
+// rotate moves the log to .old and opens a new one. Windows won't rename a file that's open, so it closes every
+// handle of its own first, the runtime's crash copy included. If the rename still fails (another copy of the
+// program has the log open), it carries on appending and tries again another LogFileMax later.
+func (l *LogFile) rotate() {
+	_ = debug.SetCrashOutput(nil, debug.CrashOptions{}) // closes the runtime's copy of the handle
+	_ = l.f.Close()
+	old := l.path + ".old"
+	renamed := false
+	if err := os.Remove(old); err == nil || errors.Is(err, fs.ErrNotExist) {
+		renamed = os.Rename(l.path, old) == nil
+	}
+	if err := l.open(); err != nil {
+		l.f = nil // nowhere left to log; Write reports it
+		return
+	}
+	if !renamed {
+		l.size = 0
+	}
+}
+
+// Write appends p, starting afresh first if p would take the log past LogFileMax.
+func (l *LogFile) Write(p []byte) (int, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if l.f != nil && l.size > 0 && l.size+int64(len(p)) > LogFileMax {
+		l.rotate()
+	}
+	if l.f == nil {
+		return 0, errors.New("log file closed")
+	}
+	n, err := l.f.Write(p)
+	l.size += int64(n)
+	return n, err
+}
+
+// Close closes the log.
+func (l *LogFile) Close() error {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if l.f == nil {
+		return nil
+	}
+	_ = debug.SetCrashOutput(nil, debug.CrashOptions{})
+	err := l.f.Close()
+	l.f = nil
+	return err
 }

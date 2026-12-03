@@ -4,8 +4,9 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"strings"
 	"time"
-	"unicode/utf8"
+	"unicode/utf16"
 
 	"azeroth-digest/internal/addon"
 )
@@ -34,17 +35,31 @@ func (s Status) Text() string {
 	}
 }
 
-// Tooltip is the text on hovering the icon. Windows shows at most 127 characters of it.
+// Tooltip is the text on hovering the icon. Windows holds at most 127 UTF-16 units of it.
 func (s Status) Tooltip() string {
 	return clip("Azeroth Digest: "+s.Text(), 127)
 }
 
+// clip shortens s to at most n UTF-16 units, the way Windows counts, ending it with … if it cut anything.
+// Every rune counts as at least one, so it stays within n runes too.
 func clip(s string, n int) string {
-	if utf8.RuneCountInString(s) <= n {
+	units := 0
+	for _, r := range s {
+		units += utf16.RuneLen(r)
+	}
+	if units <= n {
 		return s
 	}
-	r := []rune(s)
-	return string(r[:n-1]) + "…"
+	units = 1 // the …
+	var b strings.Builder
+	for _, r := range s {
+		if units+utf16.RuneLen(r) > n {
+			break
+		}
+		units += utf16.RuneLen(r)
+		b.WriteRune(r)
+	}
+	return b.String() + "…"
 }
 
 // SyncOnce reads the settings at path and runs one sync with them, logging how it went.

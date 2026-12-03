@@ -5,12 +5,15 @@ package tray
 
 import (
 	"bufio"
+	"bytes"
+	"context"
 	"errors"
 	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 )
 
 // The settings file's names, the same as addon sync's environment variables.
@@ -37,20 +40,27 @@ func SettingsPath() (string, error) {
 	return filepath.Join(dir, "azeroth-digest", "sync.env"), nil
 }
 
+// ErrUTF16 is a settings file Notepad saved as "UTF-16" ("Unicode" in older Notepads), which ReadSettings can't
+// read: it reads UTF-8, with or without a byte order mark.
+var ErrUTF16 = errors.New("settings saved as UTF-16: in Notepad, Save As with Encoding UTF-8")
+
 // ReadSettings reads NAME=value lines. Blank lines and # comments are skipped, as are names it doesn't know;
 // spaces around the name and value, and quotes around the value, are dropped; a name set twice keeps the last.
 // A missing file is no settings at all, not an error.
 func ReadSettings(path string) (Settings, error) {
 	var s Settings
-	f, err := os.Open(path)
+	body, err := os.ReadFile(path)
 	if errors.Is(err, fs.ErrNotExist) {
 		return s, nil
 	}
 	if err != nil {
 		return s, fmt.Errorf("read settings: %w", err)
 	}
-	defer f.Close()
-	sc := bufio.NewScanner(f)
+	if bytes.HasPrefix(body, []byte{0xFF, 0xFE}) || bytes.HasPrefix(body, []byte{0xFE, 0xFF}) {
+		return s, ErrUTF16
+	}
+	body = bytes.TrimPrefix(body, []byte{0xEF, 0xBB, 0xBF}) // Notepad's "UTF-8 with BOM"
+	sc := bufio.NewScanner(bytes.NewReader(body))
 	for sc.Scan() {
 		line := strings.TrimSpace(sc.Text())
 		if line == "" || strings.HasPrefix(line, "#") {
@@ -101,8 +111,8 @@ func (s Settings) Check() error {
 }
 
 const template = `# Azeroth Digest sync settings. Fill in the URL and token that /addon shows
-# in your DMs with the bot, check the AddOns folder, then save and close
-# Notepad: the tray syncs as soon as you do. No quotes needed.
+# in your DMs with the bot, check the AddOns folder, then save (Ctrl+S): the
+# tray syncs within a couple of seconds. No quotes needed.
 
 # The bot's URL, e.g. https://azdg.bricloud.net
 ` + KeyURL + `=
@@ -133,4 +143,39 @@ func WriteTemplate(path string) (bool, error) {
 		return false, fmt.Errorf("write settings: %w", err)
 	}
 	return true, f.Close()
+}
+
+// Watch calls changed whenever the file at path is saved: its modification time or size differs from the last
+// look, every interval, until ctx ends. A file that's deleted, then created again, counts as a change. Polling
+// rather than waiting for Notepad to close, because Windows 11's Notepad hands a file to a window that's already
+// open and exits at once.
+func Watch(ctx context.Context, path string, every time.Duration, changed func()) {
+	type seen struct {
+		mod  time.Time
+		size int64
+		ok   bool
+	}
+	look := func() seen {
+		st, err := os.Stat(path)
+		if err != nil {
+			return seen{}
+		}
+		return seen{mod: st.ModTime(), size: st.Size(), ok: true}
+	}
+	last := look()
+	ticker := time.NewTicker(every)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+		}
+		if now := look(); now != last {
+			last = now
+			if now.ok {
+				changed()
+			}
+		}
+	}
 }

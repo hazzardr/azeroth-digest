@@ -17,6 +17,7 @@ import (
 	"testing"
 	"testing/synctest"
 	"time"
+	"unicode/utf16"
 
 	"azeroth-digest/internal/tray"
 )
@@ -48,6 +49,83 @@ func TestReadSettings(t *testing.T) {
 		strings.Join(missing.Names, ",") != "AZDG_ADDON_URL,AZDG_ADDON_TOKEN" {
 		t.Errorf("Check with URL and token blank = %v", err)
 	}
+}
+
+func TestReadSettingsEncodings(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "sync.env")
+	// Notepad's "UTF-8 with BOM", with the template's comments deleted: the BOM sits on the first setting.
+	body := "\uFEFFAZDG_ADDON_URL=https://azdg.example\r\nAZDG_ADDON_TOKEN=t\r\nAZDG_ADDONS_DIR=x\r\n"
+	if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if s, err := tray.ReadSettings(path); err != nil || s.URL != "https://azdg.example" {
+		t.Errorf("UTF-8 with BOM: %+v, %v; want the URL read", s, err)
+	}
+	// Notepad's "UTF-16 LE" ("Unicode"): a BOM, then two bytes a character.
+	wide := []byte{0xFF, 0xFE}
+	for _, c := range "AZDG_ADDON_URL=x\r\n" {
+		wide = append(wide, byte(c), 0)
+	}
+	if err := os.WriteFile(path, wide, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := tray.ReadSettings(path); !errors.Is(err, tray.ErrUTF16) {
+		t.Errorf("UTF-16: %v, want ErrUTF16", err)
+	}
+	st := tray.SyncOnce(t.Context(), path)
+	if !strings.Contains(st.Text(), "UTF-8") {
+		t.Errorf("status %q should say to save as UTF-8", st.Text())
+	}
+}
+
+func TestWatch(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "sync.env")
+	if err := os.WriteFile(path, []byte("AZDG_ADDON_TOKEN=a\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	synctest.Test(t, func(t *testing.T) {
+		ctx, cancel := context.WithCancel(t.Context())
+		var changes atomic.Int32
+		done := make(chan struct{})
+		go func() {
+			tray.Watch(ctx, path, 2*time.Second, func() { changes.Add(1) })
+			close(done)
+		}()
+		tick := func(want int32, when string) {
+			t.Helper()
+			time.Sleep(2 * time.Second)
+			synctest.Wait()
+			if n := changes.Load(); n != want {
+				t.Errorf("%s: %d changes, want %d", when, n, want)
+			}
+		}
+		save := func(body string, mod time.Time) {
+			t.Helper()
+			if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Chtimes(path, mod, mod); err != nil {
+				t.Fatal(err)
+			}
+		}
+		base := time.Date(2026, 12, 3, 12, 0, 0, 0, time.UTC)
+
+		tick(0, "untouched")
+		save("AZDG_ADDON_TOKEN=b\n", base) // same size, new time: a save
+		tick(1, "after a save")
+		tick(1, "nothing more")
+		save("AZDG_ADDON_TOKEN=bb\n", base) // same time, new size
+		tick(2, "after a save within the same second")
+		if err := os.Remove(path); err != nil {
+			t.Fatal(err)
+		}
+		tick(2, "deleted: nothing to sync with")
+		save("AZDG_ADDON_TOKEN=c\n", base.Add(time.Hour))
+		tick(3, "created again")
+
+		cancel()
+		<-done
+	})
 }
 
 func TestWriteTemplate(t *testing.T) {
@@ -93,6 +171,11 @@ func TestStatusText(t *testing.T) {
 	long := tray.Status{At: at, Err: errors.New(strings.Repeat("é", 300))}
 	if n := len([]rune(long.Text())); n != 100 {
 		t.Errorf("a long error's status is %d characters, want 100", n)
+	}
+	// Windows counts the tooltip in UTF-16 units, and characters outside the BMP take two.
+	emoji := tray.Status{At: at, Err: errors.New(strings.Repeat("🐉", 100))}
+	if n := len(utf16.Encode([]rune(emoji.Tooltip()))); n > 127 {
+		t.Errorf("an emoji error's tooltip is %d UTF-16 units, want at most 127", n)
 	}
 	if tip := long.Tooltip(); len([]rune(tip)) > 127 || !strings.HasPrefix(tip, "Azeroth Digest: Sync failed") {
 		t.Errorf("a long error's tooltip is %q (%d characters), want at most Windows' 127", tip, len([]rune(tip)))

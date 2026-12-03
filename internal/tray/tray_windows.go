@@ -23,6 +23,8 @@ var iconPNG []byte
 const (
 	// Every is how often the tray syncs. The bot rebuilds its file once an hour, so most runs get a 304.
 	Every = 30 * time.Minute
+	// watchEvery is how often the tray looks for a saved settings file, to sync with it straight away.
+	watchEvery = 2 * time.Second
 	// runKey's runValue starts the tray at sign-in: per user, so no administrator, and Task Manager's Startup
 	// apps lists it.
 	runKey   = `Software\Microsoft\Windows\CurrentVersion\Run`
@@ -85,7 +87,7 @@ func ready(icon []byte, path, logPath string, first bool) {
 	m.status.Disable()
 	systray.AddSeparator()
 	m.syncNow = systray.AddMenuItem("Sync now", "Download the bot's file now if it changed")
-	m.settings = systray.AddMenuItem("Edit settings…", "Open the settings in Notepad; it syncs when you close it")
+	m.settings = systray.AddMenuItem("Edit settings…", "Open the settings in Notepad; it syncs when you save them")
 	m.openLog = systray.AddMenuItem("Open log", "Each sync's result, and errors in full")
 	systray.AddSeparator()
 	m.signIn = systray.AddMenuItemCheckbox("Start at sign-in", "Start this when you sign in to Windows",
@@ -105,22 +107,26 @@ func ready(icon []byte, path, logPath string, first bool) {
 		m.status.SetTitle(s.Text())
 		systray.SetTooltip(s.Tooltip())
 	})
-	// Notepad isn't tied to ctx: quitting the tray mustn't close settings someone is still editing.
+	// Saving the settings, in Notepad or anything else, syncs with them.
+	go Watch(ctx, path, watchEvery, syncSoon)
+	// Notepad isn't tied to ctx: quitting the tray mustn't close settings someone is still editing. Nor does the
+	// tray wait for it: Windows 11's Notepad may hand the file to an open window and exit at once.
 	notepad := context.WithoutCancel(ctx)
+	open := func(file string) {
+		cmd := exec.CommandContext(notepad, "notepad.exe", file)
+		if err := cmd.Start(); err != nil {
+			slog.Warn("open in Notepad", slog.String("file", file), slog.Any("err", err))
+			return
+		}
+		_ = cmd.Wait() // only to release the process; how Notepad exits says nothing
+	}
 	edit := func() {
 		if _, err := WriteTemplate(path); err != nil { // deleted since: start again from the template
 			slog.Warn("settings template", slog.Any("err", err))
 		}
-		if err := exec.CommandContext(notepad, "notepad.exe", path).Run(); err != nil {
-			slog.Warn("open settings in Notepad", slog.Any("err", err))
-		}
-		syncSoon()
+		open(path)
 	}
-	showLog := func() {
-		if err := exec.CommandContext(notepad, "notepad.exe", logPath).Run(); err != nil {
-			slog.Warn("open log in Notepad", slog.Any("err", err))
-		}
-	}
+	showLog := func() { open(logPath) }
 	if first {
 		go edit()
 	}

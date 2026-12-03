@@ -66,7 +66,7 @@ AZDG_ADDON_TOKEN=azdg_...
 AZDG_ADDONS_DIR=C:\Program Files (x86)\World of Warcraft\_forever_\Interface\AddOns
 ```
 
-Save and close Notepad: the tray syncs straight away. Click its icon: the top
+Save (Ctrl+S): within a couple of seconds the tray syncs. Click its icon: the top
 line should say `Updated at ...: /reload in the game`. In the game, `/reload`
 and type `/azdg`: it names the market and how old the data is. If the addon
 doesn't load at all, check it's ticked in the AddOns list on the character
@@ -82,7 +82,7 @@ there's nothing to restart.
 |---|---|
 | The top line | How the last sync went, and when |
 | Sync now | Download the bot's file now, if it changed |
-| Edit settings… | Open the settings in Notepad; it syncs when you close it |
+| Edit settings… | Open the settings in Notepad; saving them syncs |
 | Open log | `%LOCALAPPDATA%\azeroth-digest\sync.log`: every sync, and errors in full |
 | Start at sign-in | Start the tray when you sign in to Windows. Task Manager's Startup apps lists it as "Azeroth Digest sync" |
 | Quit | Stop syncing until you start it again |
@@ -106,6 +106,7 @@ The top line shows the error, and **Open log** has it in full:
 | Error | What to do |
 |---|---|
 | `Needs its settings` | A setting is blank: **Edit settings…** |
+| `settings saved as UTF-16` | Notepad saved the file as UTF-16 ("Unicode"). **File > Save As**, set **Encoding** to UTF-8, and save over it |
 | `no AzerothDigest_Data folder in ...: install the addon first` | `AZDG_ADDONS_DIR` is wrong, or step 2 wasn't done |
 | `the bot refused the token (401)` | The token is wrong, was replaced or was deleted (`/addon do:Turn off`, or unlinking). `/addon do:New token` makes a new one; paste it in with **Edit settings…** |
 | `the bot has no data yet (503)` | The bot just restarted; the next sync gets it |
