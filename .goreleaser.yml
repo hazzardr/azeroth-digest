@@ -11,36 +11,62 @@ gitea_urls:
     download: https://code.brihome.me
 
 builds:
-    - env:
+    # The server is linux/amd64. The others are for `azeroth-digest addon
+    # sync` on the computer that plays.
+    - id: azeroth-digest
+      env:
           - CGO_ENABLED=0
       goos:
           - linux
-          - windows
           - darwin
       goarch:
           - amd64
           - arm64
-      # The server is linux/amd64. The others are for `azeroth-digest addon
-      # sync` on the computer that plays.
       ignore:
           - goos: linux
             goarch: arm64
-          - goos: windows
-            goarch: arm64
+    - id: windows
+      env:
+          - CGO_ENABLED=0
+      goos:
+          - windows
+      goarch:
+          - amd64
+    # azeroth-digest-sync.exe, beside azeroth-digest.exe in the Windows zip:
+    # the same program linked as a GUI app, so `addon sync --every 1h` started
+    # at login opens no console window. With no console it logs to
+    # %LOCALAPPDATA%\azeroth-digest\sync.log (main.go's noConsole).
+    # docs/addon-sync-windows.md sets it up.
+    - id: windows-sync
+      binary: azeroth-digest-sync
+      env:
+          - CGO_ENABLED=0
+      goos:
+          - windows
+      goarch:
+          - amd64
+      ldflags:
+          - -s -w -H=windowsgui -X main.noConsole=true
 
 archives:
-    - formats: ["tar.gz"]
-      format_overrides:
-          - goos: windows
-            formats: ["zip"]
+    - id: azeroth-digest
+      builds: [azeroth-digest]
+      formats: ["tar.gz"]
       # Matches `uname`, e.g. azeroth-digest_Linux_x86_64.tar.gz.
-      name_template: >-
+      name_template: &platform >-
           {{ .ProjectName }}_
           {{- title .Os }}_
           {{- if eq .Arch "amd64" }}x86_64
           {{- else if eq .Arch "386" }}i386
           {{- else }}{{ .Arch }}{{ end }}
           {{- if .Arm }}v{{ .Arm }}{{ end }}
+    # azeroth-digest_Windows_x86_64.zip: both Windows builds. An archive of its
+    # own because GoReleaser wants the same number of binaries on every
+    # platform of one archive.
+    - id: windows
+      builds: [windows, windows-sync]
+      formats: ["zip"]
+      name_template: *platform
     # The game addon, no binary: AzerothDigest/ and AzerothDigest_Data/ (its
     # placeholder Data.lua) at the root, to extract into Interface/AddOns. The
     # name has no version, so .../releases/latest/download/AzerothDigest.zip

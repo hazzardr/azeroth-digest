@@ -32,8 +32,10 @@ The game can't download anything, so `azeroth-digest addon sync` does, with
 the token `/addon` gives you in the bot's DMs: it
 downloads the bot's file into `AzerothDigest_Data/Data.lua` every hour. The
 game reads it at login or `/reload`. The format is in
-[docs/addon-data.md](../docs/addon-data.md); setting the sync up on Linux
-(Proton or Wine) is in [docs/addon-sync-linux.md](../docs/addon-sync-linux.md).
+[docs/addon-data.md](../docs/addon-data.md); setting the sync up is in
+[docs/addon-sync-linux.md](../docs/addon-sync-linux.md) on Linux (Proton or
+Wine) and [docs/addon-sync-windows.md](../docs/addon-sync-windows.md) on
+Windows.
 
 ## The window
 
