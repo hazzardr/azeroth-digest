@@ -124,6 +124,35 @@ func TestHealthzReusesResult(t *testing.T) {
 	})
 }
 
+// TestHealthzCallerGivesUp: a request waiting while another runs the checks leaves when its caller hangs up,
+// instead of waiting for that run to finish.
+func TestHealthzCallerGivesUp(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		checks := []web.Check{{Name: "battlenet", Run: func(context.Context) error {
+			time.Sleep(5 * time.Second) // a slow upstream
+			return nil
+		}}}
+		routes := (&web.Server{Checks: checks}).Routes()
+		first := make(chan struct{})
+		go func() {
+			routes.ServeHTTP(httptest.NewRecorder(),
+				httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/healthz", nil))
+			close(first)
+		}()
+		synctest.Wait() // the first request is running the checks
+
+		ctx, cancel := context.WithCancel(t.Context())
+		cancel()
+		start := time.Now()
+		rr := httptest.NewRecorder()
+		routes.ServeHTTP(rr, httptest.NewRequestWithContext(ctx, http.MethodGet, "/healthz", nil))
+		if waited := time.Since(start); waited != 0 || rr.Body.Len() != 0 {
+			t.Errorf("a hung-up caller waited %v and got %q; want it gone at once with nothing", waited, rr.Body)
+		}
+		<-first
+	})
+}
+
 func TestCheckAll(t *testing.T) {
 	checks := []web.Check{
 		{Name: "database", Critical: true, Run: func(context.Context) error { return nil }},

@@ -151,7 +151,11 @@ func healthz(checks []Check) http.HandlerFunc {
 		ran    time.Time
 	)
 	return func(w http.ResponseWriter, r *http.Request) {
-		turn <- struct{}{}
+		select {
+		case turn <- struct{}{}:
+		case <-r.Context().Done(): // the caller gave up while another request ran the checks
+			return
+		}
 		if ran.IsZero() || time.Since(ran) >= HealthTTL {
 			// Not the request's own context: the result is shared, so one caller hanging up mustn't fail it.
 			health = runHealth(context.WithoutCancel(r.Context()), checks)
