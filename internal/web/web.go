@@ -135,37 +135,61 @@ type CheckResult struct {
 	Time   time.Time `json:"time"`
 }
 
-// healthz runs every check. The overall status is the worst one: "fail" (503) if a critical check failed,
-// "warn" (200) if only non-critical ones did, "pass" (200) otherwise. Error details go to the log, not the
-// response, which needs no sign-in.
+// HealthTTL is how long /healthz reuses its last result. /healthz needs no sign-in and its battlenet check is
+// a Battle.net API request, so without it every request from anyone would spend the API quota the hourly
+// scrape needs. Requests that arrive while the checks run wait for that run instead of starting their own.
+const HealthTTL = 10 * time.Second
+
+// healthz runs every check, at most once per HealthTTL. The overall status is the worst one: "fail" (503) if a
+// critical check failed, "warn" (200) if only non-critical ones did, "pass" (200) otherwise. Error details go
+// to the log, not the response, which needs no sign-in. Each check's time is when it last ran.
 func healthz(checks []Check) http.HandlerFunc {
+	// turn is a lock around the result: a channel, not a sync.Mutex, so testing/synctest sees waiters as blocked.
+	var (
+		turn   = make(chan struct{}, 1)
+		health Health
+		ran    time.Time
+	)
 	return func(w http.ResponseWriter, r *http.Request) {
-		health := Health{Status: StatusPass, Checks: make(map[string][]CheckResult, len(checks))}
-		for i, err := range RunChecks(r.Context(), checks) {
-			result := CheckResult{Status: StatusPass, Time: time.Now().UTC()}
-			if err != nil {
-				result.Status = StatusWarn
-				if checks[i].Critical {
-					result.Status = StatusFail
-				}
-				slog.ErrorContext(r.Context(), "health check failed",
-					slog.String("check", checks[i].Name), slog.String("status", result.Status), slog.Any("err", err))
-			}
-			health.Checks[checks[i].Name] = []CheckResult{result}
-			if result.Status == StatusFail || (result.Status == StatusWarn && health.Status == StatusPass) {
-				health.Status = result.Status
-			}
+		turn <- struct{}{}
+		if ran.IsZero() || time.Since(ran) >= HealthTTL {
+			// Not the request's own context: the result is shared, so one caller hanging up mustn't fail it.
+			health = runHealth(context.WithoutCancel(r.Context()), checks)
+			ran = time.Now()
 		}
+		h := health
+		<-turn
 
 		code := http.StatusOK
-		if health.Status == StatusFail {
+		if h.Status == StatusFail {
 			code = http.StatusServiceUnavailable
 		}
 		w.Header().Set("Content-Type", "application/health+json")
 		w.Header().Set("Cache-Control", "no-store")
 		w.WriteHeader(code)
-		if err := json.MarshalWrite(w, health, json.Deterministic(true)); err != nil {
+		if err := json.MarshalWrite(w, h, json.Deterministic(true)); err != nil {
 			slog.ErrorContext(r.Context(), "write health response", slog.Any("err", err))
 		}
 	}
+}
+
+// runHealth runs every check once and sums them up as /healthz reports them, logging each failure.
+func runHealth(ctx context.Context, checks []Check) Health {
+	health := Health{Status: StatusPass, Checks: make(map[string][]CheckResult, len(checks))}
+	for i, err := range RunChecks(ctx, checks) {
+		result := CheckResult{Status: StatusPass, Time: time.Now().UTC()}
+		if err != nil {
+			result.Status = StatusWarn
+			if checks[i].Critical {
+				result.Status = StatusFail
+			}
+			slog.ErrorContext(ctx, "health check failed",
+				slog.String("check", checks[i].Name), slog.String("status", result.Status), slog.Any("err", err))
+		}
+		health.Checks[checks[i].Name] = []CheckResult{result}
+		if result.Status == StatusFail || (result.Status == StatusWarn && health.Status == StatusPass) {
+			health.Status = result.Status
+		}
+	}
+	return health
 }

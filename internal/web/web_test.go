@@ -7,7 +7,11 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
+	"testing/synctest"
+	"time"
 
 	"azeroth-digest/internal/web"
 )
@@ -18,9 +22,9 @@ func TestHealthz(t *testing.T) {
 		{Name: "database", Critical: true, Run: func(context.Context) error { return dbErr }},
 		{Name: "discord", Run: func(context.Context) error { return discordErr }},
 	}
-	routes := (&web.Server{Checks: checks}).Routes()
 	get := func(t *testing.T) (int, web.Health, string) {
 		t.Helper()
+		routes := (&web.Server{Checks: checks}).Routes() // a fresh one: /healthz reuses its last result
 		rr := httptest.NewRecorder()
 		routes.ServeHTTP(rr, httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/healthz", nil))
 		if ct := rr.Header().Get("Content-Type"); ct != "application/health+json" {
@@ -68,6 +72,56 @@ func TestHealthz(t *testing.T) {
 			}
 		})
 	}
+}
+
+// TestHealthzReusesResult: anyone can call /healthz and its battlenet check spends API quota, so the checks run
+// at most once per HealthTTL, and requests that arrive while they run share that run.
+func TestHealthzReusesResult(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		var runs atomic.Int32
+		var down atomic.Bool
+		checks := []web.Check{{Name: "battlenet", Run: func(context.Context) error {
+			runs.Add(1)
+			time.Sleep(time.Second) // a slow upstream, so other requests arrive while it runs
+			if down.Load() {
+				return errors.New("battle.net down")
+			}
+			return nil
+		}}}
+		routes := (&web.Server{Checks: checks}).Routes()
+		status := func() string {
+			rr := httptest.NewRecorder()
+			routes.ServeHTTP(rr, httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/healthz", nil))
+			var h web.Health
+			if err := json.Unmarshal(rr.Body.Bytes(), &h); err != nil {
+				t.Fatalf("decode %q: %v", rr.Body.String(), err)
+			}
+			return h.Status
+		}
+
+		var wg sync.WaitGroup
+		for range 5 {
+			wg.Go(func() {
+				if got := status(); got != web.StatusPass {
+					t.Errorf("status = %s, want pass", got)
+				}
+			})
+		}
+		wg.Wait()
+		if n := runs.Load(); n != 1 {
+			t.Fatalf("5 requests at once ran the checks %d times, want 1", n)
+		}
+
+		down.Store(true)
+		time.Sleep(web.HealthTTL - 2*time.Second) // 1s after the run finished: still fresh
+		if got := status(); got != web.StatusPass || runs.Load() != 1 {
+			t.Errorf("within HealthTTL: status %s after %d runs, want the cached pass after 1", got, runs.Load())
+		}
+		time.Sleep(2 * time.Second)
+		if got := status(); got != web.StatusWarn || runs.Load() != 2 {
+			t.Errorf("after HealthTTL: status %s after %d runs, want a fresh warn after 2", got, runs.Load())
+		}
+	})
 }
 
 func TestCheckAll(t *testing.T) {
