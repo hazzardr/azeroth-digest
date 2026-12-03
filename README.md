@@ -249,7 +249,7 @@ AZDG_ADDONS_DIR="<WoW>/_forever_/Interface/AddOns" azeroth-digest addon sync --e
 `--every` keeps it running; without it, it syncs once. Get the token with
 `/addon` in the bot's DMs; its downloads carry your digest. On Linux (Proton or Wine), a systemd
 user timer is tidier: [docs/addon-sync-linux.md](docs/addon-sync-linux.md). On Windows,
-`azeroth-digest-sync.exe` runs it at sign-in with no window:
+`azeroth-digest-sync.exe` is a tray app that runs it from sign-in:
 [docs/addon-sync-windows.md](docs/addon-sync-windows.md). The game reads a new file at login
 or `/reload`. `azeroth-digest addon export --out Data.lua` writes the same
 file from a local database (`--digest-for <Discord user ID>` adds that
@@ -266,7 +266,7 @@ and run `azeroth-digest serve`. They can rely on the following.
   the archive root, and `azeroth-digest_<version>_checksums.txt` (the tag
   without its `v`) holding its SHA-256 sum. The same release also has
   Windows (`azeroth-digest_Windows_x86_64.zip`, with `azeroth-digest.exe` and
-  `azeroth-digest-sync.exe`, the same program with no console window) and macOS
+  `azeroth-digest-sync.exe`, the tray app) and macOS
   (`azeroth-digest_Darwin_x86_64.tar.gz`, `azeroth-digest_Darwin_arm64.tar.gz`)
   builds, for `addon sync` on the computer that plays, and the game addon,
   `AzerothDigest.zip`; the checksums file lists them all.

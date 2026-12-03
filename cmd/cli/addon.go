@@ -14,11 +14,13 @@ import (
 	"azeroth-digest/internal/blizzard"
 	"azeroth-digest/internal/db"
 	"azeroth-digest/internal/link"
+	"azeroth-digest/internal/tray"
 	"azeroth-digest/internal/trends"
 )
 
 type AddonCommand struct {
 	Sync   AddonSyncCommand   `cmd:"" help:"Download the addon's price history into the game's AddOns folder."`
+	Tray   AddonTrayCommand   `cmd:"" help:"Windows: sync from a tray icon (azeroth-digest-sync.exe runs this)."`
 	Export AddonExportCommand `cmd:"" help:"Write the addon's data file from a database, as serve builds it."`
 }
 
@@ -65,6 +67,17 @@ func (a *AddonSyncCommand) Run() error {
 		case <-time.After(a.Every):
 		}
 	}
+}
+
+// AddonTrayCommand is the Windows tray: azeroth-digest-sync.exe runs it when started with no arguments.
+type AddonTrayCommand struct{}
+
+func (AddonTrayCommand) Run() error {
+	logPath, err := LogPath()
+	if err != nil {
+		return err
+	}
+	return tray.Run(logPath)
 }
 
 // AddonExportCommand writes the data file serve would build, for a look at it or to copy into the game by hand.

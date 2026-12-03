@@ -12,10 +12,11 @@ Notable changes to azeroth-digest. The format follows
   to extract into `Interface/AddOns`.
 - Releases are also published on the read-only GitHub mirror,
   [hazzardr/azeroth-digest](https://github.com/hazzardr/azeroth-digest).
-- The Windows zip has `azeroth-digest-sync.exe` beside `azeroth-digest.exe`:
-  the same program with no console window, which logs to
-  `%LOCALAPPDATA%\azeroth-digest\sync.log`, so `addon sync --every 30m` can
-  start at sign-in without a window. Setting it up:
+- A Windows tray app for the addon sync: `azeroth-digest-sync.exe`, in the
+  Windows zip beside `azeroth-digest.exe`. Double-click it and it sits by the
+  clock, syncs every 30 minutes and starts at sign-in; its menu shows the
+  last sync and syncs now, edits its settings (a file it opens in Notepad),
+  opens its log or quits. `addon tray` is the command it runs. Setting it up:
   [docs/addon-sync-windows.md](docs/addon-sync-windows.md).
 - `/writs`: the cheapest supply camp reputation right now, buying a
   Craftsman's Writ and the item it asks for: the 10 writs whose reputation

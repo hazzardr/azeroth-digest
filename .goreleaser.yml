@@ -33,10 +33,10 @@ builds:
       goarch:
           - amd64
     # azeroth-digest-sync.exe, beside azeroth-digest.exe in the Windows zip:
-    # the same program linked as a GUI app, so `addon sync --every 1h` started
-    # at login opens no console window. With no console it logs to
-    # %LOCALAPPDATA%\azeroth-digest\sync.log (main.go's noConsole).
-    # docs/addon-sync-windows.md sets it up.
+    # the same program linked as a GUI app, so it opens no console window.
+    # Started with no arguments it runs the tray (`addon tray`), and with no
+    # console it logs to %LOCALAPPDATA%\azeroth-digest\sync.log (main.go's
+    # noConsole). docs/addon-sync-windows.md sets it up.
     - id: windows-sync
       binary: azeroth-digest-sync
       env:
